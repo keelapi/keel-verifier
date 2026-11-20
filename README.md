@@ -388,6 +388,32 @@ identity-provider facts the coverage relied on (gateway-asserted,
 Keel-authenticated). Standing approvals never cover Work, so Work packs keep
 requiring `v7` and reject `v8`.
 
+## Passkey Step-Up Evidence
+
+A Keel step-up is a WebAuthn assertion, with user verification, over a
+challenge that commits to one purpose and one `terms_digest`. Keel's export
+`GET /v1/projects/{project_id}/standing-approvals/{approval_id}/step-up-evidence`
+(profile `keel.step_up_evidence.v1`) carries each step-up row, the terms it
+signed, the version or transition that used it, the key's registration
+attestation when Keel holds one, and a Keel-signed credential status manifest.
+
+```bash
+keel-verify step-up-evidence step-up-evidence.json
+keel-verify step-up-evidence step-up-evidence.json --require-attestation
+```
+
+Per step-up the verifier reports `step_up.assertion.v1` (the signature over
+the exact terms), `step_up.credential_status.v1` (Keel's signed record of whose
+key it is and that it was active) and `step_up.credential_attestation.v1`
+(admitted hardware model; not supportable on a Keel export today, because the
+registration `clientDataJSON` needed to check the attestation signature is not
+kept). These are verifier-local results, not claim-registry ids. With all
+three supported the summary is: "A registered hardware security key of an
+admitted model, with user verification reported by the key, signed these exact
+approval terms." The verifier never establishes that a human read the terms,
+who held the key, that the endpoint was uncompromised, the identity-provider
+facts at enrollment, or revocation after the manifest's `computed_at`.
+
 ## Workflow Intent Verification
 
 `keel-verify export` understands `keel.workflow_evidence/v1` artifacts emitted alongside evidence exports. During the 3.x transition it also accepts the legacy `keel.vanta.workflow_evidence/v1` name with a deprecation warning. When the signed export manifest includes a `sibling_artifacts.workflow_evidence` entry, the verifier checks the sibling file hash, export signature, workflow declaration signatures, workflow amendment signatures, amendment version ordering, declaration `effective_intent_hash`, and any permit `workflow_state_json` snapshots in the main evidence.

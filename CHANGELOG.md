@@ -1,5 +1,41 @@
 # Changelog
 
+## Unreleased
+
+### Passkey step-up evidence
+
+- New `keel-verify step-up-evidence FILE` for Keel's step-up evidence export
+  (profile `keel.step_up_evidence.v1`). A JSON file with that profile is
+  detected automatically. Nothing changes for any other input.
+- For each step-up it reports three results. They are this verifier's own
+  checks, not claim-registry ids:
+  - `step_up.assertion.v1`: the challenge recomputes from the commitment;
+    `clientDataJSON` is a `webauthn.get` over it from the recorded origin; the
+    authenticator data names the recorded RP ID and carries UP and UV and the
+    recorded counter; the ES256 or EdDSA signature verifies under the exported
+    public key; the terms hash to `terms_digest` and name the standing-approval
+    action that used the step-up.
+  - `step_up.credential_status.v1`: Keel's credential status manifest is
+    signed by a `permit_binding_signing` key that a signed Keel trust root
+    pins. It records this key as the user's authority-capable credential,
+    active when the step-up was verified, and its status at `computed_at`.
+  - `step_up.credential_attestation.v1` (optional, `--require-attestation`):
+    a packed `x5c` attestation of this credential and key for this RP, an
+    AAGUID admitted exactly once in an admission snapshot that the signed
+    manifest (or `--admission-snapshot-hash`) pins, and a certificate path to
+    that entry's trust anchor. The attestation signature needs the
+    registration `clientDataJSON`. Keel exports do not carry it, so on a Keel
+    export this result stops at `insufficient_evidence`
+    (`STEP_UP_ATTESTATION_SIGNATURE_UNCHECKED`) with every other check listed.
+- The default verdict needs the first two. Every result lists what it does
+  not establish: that a human read the terms, who held the key, that the
+  endpoint was uncompromised, the identity-provider facts at the key's
+  enrollment, revocation after the manifest's `computed_at`, how user
+  verification was performed, that Keel redeemed the step-up once, and that
+  the named action took effect.
+- Test vector: `tests/fixtures/step_up/`, a byte-identical copy of a keel-api
+  test export (see `SOURCE.md`).
+
 ## 3.38.1 (2026-11-30)
 
 ### Approval evidence
