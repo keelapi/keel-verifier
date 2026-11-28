@@ -1,0 +1,1445 @@
+{
+  "body": {
+    "artifact_ref": {
+      "canonical_url": "https://api.keelapi.com/v1/permits/f16b38ec-da21-42da-87ca-cff8a2063a15/bundle?profile=permit-exact.v4",
+      "digest": "sha256:8ccfb98def8eb34510cfdb882b40a07d07ee3860696b831a69936382d626e53c",
+      "id": "f16b38ec-da21-42da-87ca-cff8a2063a15",
+      "path": "/v1/permits/f16b38ec-da21-42da-87ca-cff8a2063a15/bundle?profile=permit-exact.v4",
+      "region": "us-west-1",
+      "schema_version": "artifact_ref.v1",
+      "type": "decision_evidence",
+      "urn": "urn:x-keel:artifact:decision_evidence:f16b38ec-da21-42da-87ca-cff8a2063a15"
+    },
+    "authorization_facts": {
+      "action": "payment.refund",
+      "amount_minor": 500,
+      "connector_contract_hash": "c1df6bfbb1695586e8fac86e7b3880de95e60e3d4869a44131205d62861acabd",
+      "connector_identity": "stripe",
+      "currency": "USD",
+      "decision_trace_hash": "cfdc39c7f785af35f76823881451ecbf035272b5cbb7a91b541068206dc17d05",
+      "enforcement_mode": "enforced_in_path",
+      "fact_profile_id": "keel.facts.refund_exact.v2",
+      "idempotency_digest": "sha256:f9190c111975ce2bfc361d7098b8189a28cd42f220d2040773d3138eb891af6c",
+      "max_uses": 1,
+      "operation": "call.tools",
+      "original_payment_reference_commitment": {
+        "digest": "sha256:a425e6156f7fa482564fbf5a484ff9ed174da86f887c5583038aedc7ed512d88",
+        "method": "keel.salted_sha256_jcs.v1"
+      },
+      "payer_reference_commitment": {
+        "digest": "sha256:9a9eb417b6c9ba86cbd3055f861ebdaf536d89a6ee97c54dbe9b8eae7052c576",
+        "method": "keel.salted_sha256_jcs.v1"
+      },
+      "payment_reference_kind": "payment_intent",
+      "payment_state_digest": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+      "preflight_expires_at": "2026-11-28T10:03:46Z",
+      "preflight_observed_at": "2026-11-28T09:58:46Z",
+      "preflight_snapshot_digest": "sha256:4d3520f87d258463f91fd7e5c69e3511200de5480f73a07efb1a4d89404640f3",
+      "provider_api_version": "stripe-2025-12-15.clover",
+      "provider_environment": "test",
+      "refund_application_fee": false,
+      "refund_reason": "requested_by_customer",
+      "refundable_amount_minor_before": 2000,
+      "request_digest": "sha256:41fd44c0019ad2aa7a54e50de6ae9ccdbbe414f665ab098bb821971690e9c2a9",
+      "reverse_transfer": false,
+      "tool_arguments_hash": "370bd93e082a6a65e76f791adffa6a67c59a72ad5c3351bfc81a14b7e8d165d5",
+      "tool_schema_hash": "1f29d6349c154f32840932dfa8ca210ac9145ab0294ebf9cd36fc06af9ec62c1",
+      "version": "keel.transactional_cx_exact_facts.v1"
+    },
+    "bounded_use_transitions": [],
+    "contract_pins": {
+      "authorization_facts_schema": {
+        "artifact_id": "keel.permit.refund_exact.v2.schema",
+        "media_type": "application/json",
+        "sha256": "sha256:189f6a5ecc05ee719526acaf06e0be35db513496d949d1ac663b162611868d24",
+        "version": "draft-2020-12"
+      },
+      "claim_registry": {
+        "artifact_id": "keel.verifier_claim_registry.v2",
+        "media_type": "application/json",
+        "sha256": "sha256:b21b06402a55ee38ffeafadee8fe491aef786e2a7b29650c762efc7cbe2f1344",
+        "version": "verifier-claims.v2"
+      },
+      "fact_profile_entry_digest": "sha256:9ac1f834ee2fa0b3e63d94579ec93421a88036fa517efd34d5b1eebf2705f850",
+      "fact_profile_registry": {
+        "artifact_id": "keel.permit.fact_profile_registry",
+        "media_type": "application/json",
+        "sha256": "sha256:3b07874af30026e1dbb8f308c596743e75468e83a342b8e6411c3cde46634ab2",
+        "version": "keel.fact_profile_registry.v16"
+      },
+      "provider_receipt_semantics": {
+        "artifact_id": "keel.provider.receipt_state.v1",
+        "media_type": "application/json",
+        "sha256": "sha256:9fb425c075b853295be0af0fefd80508a2cf2f78901872b76f5aba14bebdaa26",
+        "version": "1"
+      },
+      "semantic_selector_entry_digest": "sha256:c51b1f1e3d35d5213f512b8bc07583d638d53763ecc1a38fc110c5c316889f4a",
+      "semantic_selector_registry": {
+        "artifact_id": "keel.permit.semantic_selector_registry",
+        "media_type": "application/json",
+        "sha256": "sha256:e88388b90b171beff08bc75d6eef724319823db1fa399f750fea7e23dccd0acb",
+        "version": "keel.semantic_selector_registry.v18"
+      },
+      "universal_semantics": {
+        "artifact_id": "keel.permit.universal_verification.v1",
+        "media_type": "application/json",
+        "sha256": "sha256:13f86e51433620e5a3d53ccc343f097663a8455c39e58c2cfa8a35e556fe5262",
+        "version": "v1"
+      }
+    },
+    "decision_state": {
+      "decision": "allow",
+      "status": "completed"
+    },
+    "declared_claims": [
+      "permit.decision.v1",
+      "permit.type.v1",
+      "permit.exact_target.v1",
+      "permit.material_request.v1"
+    ],
+    "does_not_establish": [
+      "dispatch occurred",
+      "Permit validity or revocation state at dispatch",
+      "bounded or single use at dispatch",
+      "replay prevention at dispatch",
+      "provider acceptance or completion",
+      "external real-world outcome"
+    ],
+    "enforcement_evidence": null,
+    "generated_at": "2026-11-28T09:58:47.846139+00:00",
+    "permit_decision": {
+      "artifact_ref": {
+        "canonical_url": "https://api.keelapi.com/v1/permits/f16b38ec-da21-42da-87ca-cff8a2063a15",
+        "digest": "sha256:5638446d120fc6073d2ee3d5941bc73531fce2ac04a9b63a22a14ce336502511",
+        "id": "f16b38ec-da21-42da-87ca-cff8a2063a15",
+        "path": "/v1/permits/f16b38ec-da21-42da-87ca-cff8a2063a15",
+        "region": "us-west-1",
+        "schema_version": "artifact_ref.v1",
+        "type": "decision_evidence",
+        "urn": "urn:x-keel:artifact:decision_evidence:f16b38ec-da21-42da-87ca-cff8a2063a15"
+      },
+      "artifact_type": "permit_decision_binding",
+      "artifact_version": "permit.decision.v1",
+      "binding_canonical_hash": "1a136266e9011f5ce170401dbf1ed6e17011885fedc815a3d06faab0981e6191",
+      "binding_issued_at": "2026-11-28T09:58:46.648451+00:00",
+      "binding_key_id": "10aa84179720f7ad",
+      "binding_signature": "ed25519:2LKS3LD1stOJZjFcXuXIN7LmYmckevMVpcxRoZSWrLBZSJeSpLM8nXospB0UoD0lk/2SaA0t4eL4U30sDPgpAw==",
+      "binding_version": "v7",
+      "canonical_payload": {
+        "account_id": null,
+        "action_name": "mcp.tool.call",
+        "authority_chain_digest": null,
+        "authority_delta": null,
+        "binding_key_id": "10aa84179720f7ad",
+        "binding_project_anchor_hash": null,
+        "binding_session_event_hash": null,
+        "binding_session_id": null,
+        "binding_version": "v7",
+        "constraints": {
+          "mcp_decision_inputs_v1": {
+            "decision_input_policy_snapshot_hash": "883f293563bf64342c8d742b464b7ee92e2e6791f3776aa44b76f245cd65d1f9",
+            "trusted_action_envelope_hash": "31f9320c82a44f270bf185be1fa27fc85a9a75f44bbcac263be5ae934c67f66e"
+          },
+          "permit_lifetime": {
+            "limiting_source": "platform_default"
+          },
+          "positive_authority_v1": {
+            "mandatory_constraints_evaluated": true,
+            "policy_id": "300bdb58-698f-4d39-ae72-918e77dc654c",
+            "rule_index": 0,
+            "source": "customer_policy",
+            "version": "keel.positive_authority.v1"
+          },
+          "schema_version": 1
+        },
+        "decision": "allow",
+        "delegation_policy_hash": null,
+        "expires_at": "2026-11-28T15:58:46.648451+00:00",
+        "final_request_hash": "41fd44c0019ad2aa7a54e50de6ae9ccdbbe414f665ab098bb821971690e9c2a9",
+        "inherits_from": null,
+        "is_dry_run": false,
+        "issued_at": "2026-11-28T09:58:46.648451+00:00",
+        "model": "stripe-test-fintech",
+        "operation": "call.tools",
+        "org_id": null,
+        "parent_permit_id": null,
+        "permit_chain_role": "session_root",
+        "permit_id": "f16b38ec-da21-42da-87ca-cff8a2063a15",
+        "policy_id": "300bdb58-698f-4d39-ae72-918e77dc654c",
+        "policy_snapshot_hash": "847307a7b40d4a15bdca75f930356b22f1581397c822f8a81ff6aefb230e913e",
+        "policy_version": "1",
+        "project_id": "e43c6098-db47-4704-953e-22a8364ea95b",
+        "provider": "mcp",
+        "quota_reservation_id": null,
+        "reason": "policy.rule_allowed",
+        "request_fingerprint": "2b6f9d08bbc6a844f69445187e811e68614f12094ac18d985c732d9ac7fe05f7",
+        "resource_attributes_canonical_hash": "f913e663707b9a6a9fa0caa2b1fe06fe67338b0f4a10657ee6b01f07a43df429",
+        "routing": {
+          "fallback_chain": [],
+          "fallback_occurred": false,
+          "reason_code": "explicit_request",
+          "reason_metadata": {
+            "decision_trace_hash": "cfdc39c7f785af35f76823881451ecbf035272b5cbb7a91b541068206dc17d05",
+            "mcp_decision_id": "81efb1f0-ba3c-4841-925a-5c64711f606d",
+            "mcp_server_id": "9f432071-2bb0-4444-a29b-962989c5fc94",
+            "proxy_request_id": "97cdaa85-8ec3-48f8-8e8f-ba4d5eab0f28"
+          },
+          "requested_model": "stripe-test-fintech",
+          "requested_provider": "mcp",
+          "selected_model": "stripe-test-fintech",
+          "selected_provider": "mcp"
+        },
+        "spend_scope_hash": null,
+        "subject_id": "c7240eac-1882-4387-8c37-e515f6abdd95",
+        "subject_type": "agent"
+      },
+      "expected_decision": "allow",
+      "resource_attributes_json": {
+        "approval_requirement": {
+          "auth": {
+            "hardware_key": false,
+            "methods": [],
+            "mfa": "optional"
+          },
+          "eligible": {},
+          "review_document": "optional",
+          "separation_of_duties": [],
+          "threshold": 0,
+          "timeout": "PT900S"
+        },
+        "asset_summary": {
+          "mcp": {
+            "connector_contract_hash": "c1df6bfbb1695586e8fac86e7b3880de95e60e3d4869a44131205d62861acabd",
+            "connector_contract_version": "keel.connector.execution.v1",
+            "connector_identity": "stripe",
+            "connector_version": "test-1",
+            "decision_trace_hash": "cfdc39c7f785af35f76823881451ecbf035272b5cbb7a91b541068206dc17d05",
+            "fact_provenance": {
+              "connector_contract_hash": "c1df6bfbb1695586e8fac86e7b3880de95e60e3d4869a44131205d62861acabd",
+              "fact_sources": {
+                "action_access_level": "keel.action_access_registry",
+                "action_risk_tags": "keel.action_access_registry",
+                "amount_minor": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                "connector_identity": "mcp_server.connector_identity",
+                "connector_version": "mcp_tool_contracts.connector_version",
+                "currency": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                "idempotency_digest": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                "max_uses": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                "payer_reference": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                "payer_reference_commitment": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                "payment_intent_reference_commitment": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                "payment_intent_state_digest": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                "payment_intent_status": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                "payment_reference": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                "platform_account_digest": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                "preflight_expires_at": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                "preflight_observed_at": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                "preflight_snapshot_digest": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                "provider_api_version": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                "provider_environment": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                "provider_instance_reference_commitment": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                "refund_reason": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                "remaining_refundable_amount_minor": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                "target_is_dedicated_demo": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                "tool_arguments_hash": "keel.normalized_tool_arguments",
+                "tool_name": "mcp.tools/list.name",
+                "tool_schema_hash": "mcp.tools/list.inputSchema"
+              },
+              "kind": "keel.mcp.fact-provenance.v1",
+              "mcp_server_id": "9f432071-2bb0-4444-a29b-962989c5fc94",
+              "preflight_verification": {
+                "snapshot_digest": "sha256:4d3520f87d258463f91fd7e5c69e3511200de5480f73a07efb1a4d89404640f3",
+                "verified_at": "2026-11-28T09:58:46.457801+00:00",
+                "version": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1"
+              },
+              "schema_source": "mcp.tools/list",
+              "tool_contract_id": "13c68c95-6bf6-461b-b53b-6dd30347ca56",
+              "tool_schema_hash": "1f29d6349c154f32840932dfa8ca210ac9145ab0294ebf9cd36fc06af9ec62c1",
+              "verified_at": "2026-11-28T09:58:46.247774"
+            },
+            "mcp_decision_id": "81efb1f0-ba3c-4841-925a-5c64711f606d",
+            "mcp_runtime_config_hash": "3f678b73fac6b80800f52fc4a7f097e06f7bca860ce1be4331746dc386a128ad",
+            "mcp_server_id": "9f432071-2bb0-4444-a29b-962989c5fc94",
+            "normalized_tool_arguments_hash_version": "mcp_tool_arguments_sha256_v1",
+            "requested_action": "mcp.tool.call",
+            "semantic_adapter_version": "keel.mcp.semantic-facts.v4",
+            "server_slug": "stripe-test-fintech",
+            "tool_arguments_hash": "370bd93e082a6a65e76f791adffa6a67c59a72ad5c3351bfc81a14b7e8d165d5",
+            "tool_name": "stripe.refund.create",
+            "tool_schema_hash": "1f29d6349c154f32840932dfa8ca210ac9145ab0294ebf9cd36fc06af9ec62c1",
+            "transport": "streamable_http",
+            "trusted_facts": {
+              "action_access_level": "write",
+              "action_risk_tags": [
+                "refund",
+                "spend",
+                "value_movement"
+              ],
+              "amount_minor": 500,
+              "connector_identity": "stripe",
+              "connector_version": "test-1",
+              "currency": "USD",
+              "idempotency_digest": "sha256:f9190c111975ce2bfc361d7098b8189a28cd42f220d2040773d3138eb891af6c",
+              "max_uses": 1,
+              "payer_reference": "stripe:platform_merchant",
+              "payer_reference_commitment": {
+                "digest": "sha256:9a9eb417b6c9ba86cbd3055f861ebdaf536d89a6ee97c54dbe9b8eae7052c576",
+                "method": "keel.salted_sha256_jcs.v1"
+              },
+              "payment_intent_reference_commitment": {
+                "digest": "sha256:a425e6156f7fa482564fbf5a484ff9ed174da86f887c5583038aedc7ed512d88",
+                "method": "keel.salted_sha256_jcs.v1"
+              },
+              "payment_intent_state_digest": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+              "payment_intent_status": "succeeded",
+              "payment_reference": "pi_demo_refund_artifact",
+              "platform_account_digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888",
+              "preflight_expires_at": "2026-11-28T10:03:46Z",
+              "preflight_observed_at": "2026-11-28T09:58:46Z",
+              "preflight_snapshot_digest": "sha256:4d3520f87d258463f91fd7e5c69e3511200de5480f73a07efb1a4d89404640f3",
+              "provider_api_version": "stripe-2025-12-15.clover",
+              "provider_environment": "provider_sandbox",
+              "provider_instance_reference_commitment": {
+                "digest": "sha256:566de84513b0de8178c65a0eeaf18258b3655d137741c39b3872e0ea80a3c594",
+                "method": "keel.salted_sha256_jcs.v1"
+              },
+              "refund_reason": "requested_by_customer",
+              "remaining_refundable_amount_minor": 2000,
+              "target_is_dedicated_demo": true,
+              "tool_arguments_hash": "370bd93e082a6a65e76f791adffa6a67c59a72ad5c3351bfc81a14b7e8d165d5",
+              "tool_name": "stripe.refund.create",
+              "tool_schema_hash": "1f29d6349c154f32840932dfa8ca210ac9145ab0294ebf9cd36fc06af9ec62c1"
+            },
+            "typed_absence": {
+              "durable_replay_sources": {
+                "gds_column": "governance_decision_snapshots.authorizer_input_json",
+                "historical_sidecar": "governance_decision_authorizer_input.authorizer_input_json",
+                "mcp_tool_decision_trace": "mcp_tool_decisions.typed_absence_jsonb",
+                "realtime_turn_trace": "realtime_turn_authorization_traces.authorizer_input_json",
+                "retained_sources": [
+                  "governance_decision_snapshots.canonical_request_json",
+                  "governance_decision_snapshots.condition_context_snapshot_json",
+                  "governance_decision_snapshots.policy_snapshot_json",
+                  "governance_decision_snapshots.engine_context_json"
+                ]
+              },
+              "field_contract_version": "p2_mcp_action_envelope_v1",
+              "generated_at": "2026-11-28T09:58:46.457801+00:00",
+              "items": [
+                {
+                  "path": "tenant.org_id",
+                  "reason": "mcp_authorizer_input_missing_field",
+                  "seam": "mcp.call",
+                  "state": "unknown",
+                  "timestamp": "2026-11-28T09:58:46.457801+00:00"
+                },
+                {
+                  "path": "tenant.account_id",
+                  "reason": "mcp_authorizer_input_missing_field",
+                  "seam": "mcp.call",
+                  "state": "unknown",
+                  "timestamp": "2026-11-28T09:58:46.457801+00:00"
+                },
+                {
+                  "path": "tenant.plan",
+                  "reason": "mcp_authorizer_input_missing_field",
+                  "seam": "mcp.call",
+                  "state": "unknown",
+                  "timestamp": "2026-11-28T09:58:46.457801+00:00"
+                },
+                {
+                  "path": "principal.scopes",
+                  "reason": "mcp_authorizer_input_missing_field",
+                  "seam": "mcp.call",
+                  "state": "unknown",
+                  "timestamp": "2026-11-28T09:58:46.457801+00:00"
+                },
+                {
+                  "path": "principal.roles",
+                  "reason": "mcp_authorizer_input_missing_field",
+                  "seam": "mcp.call",
+                  "state": "unknown",
+                  "timestamp": "2026-11-28T09:58:46.457801+00:00"
+                },
+                {
+                  "path": "principal.groups",
+                  "reason": "mcp_authorizer_input_missing_field",
+                  "seam": "mcp.call",
+                  "state": "unknown",
+                  "timestamp": "2026-11-28T09:58:46.457801+00:00"
+                },
+                {
+                  "path": "principal.teams",
+                  "reason": "mcp_authorizer_input_missing_field",
+                  "seam": "mcp.call",
+                  "state": "unknown",
+                  "timestamp": "2026-11-28T09:58:46.457801+00:00"
+                },
+                {
+                  "path": "policy.policy_snapshot_hash",
+                  "reason": "mcp_authorizer_input_missing_field",
+                  "seam": "mcp.call",
+                  "state": "unknown",
+                  "timestamp": "2026-11-28T09:58:46.457801+00:00"
+                },
+                {
+                  "path": "policy.policy_version",
+                  "reason": "mcp_authorizer_input_missing_field",
+                  "seam": "mcp.call",
+                  "state": "unknown",
+                  "timestamp": "2026-11-28T09:58:46.457801+00:00"
+                },
+                {
+                  "path": "parent.permit_id",
+                  "reason": "mcp_trace_has_no_parent_permit",
+                  "seam": "mcp.call",
+                  "state": "not_applicable",
+                  "timestamp": "2026-11-28T09:58:46.457801+00:00"
+                },
+                {
+                  "path": "parent.authorization_effect",
+                  "reason": "mcp_trace_has_no_parent_permit",
+                  "seam": "mcp.call",
+                  "state": "not_applicable",
+                  "timestamp": "2026-11-28T09:58:46.457801+00:00"
+                },
+                {
+                  "path": "parent.effect_version",
+                  "reason": "mcp_trace_has_no_parent_permit",
+                  "seam": "mcp.call",
+                  "state": "not_applicable",
+                  "timestamp": "2026-11-28T09:58:46.457801+00:00"
+                },
+                {
+                  "path": "parent.authority_envelope_hash",
+                  "reason": "mcp_trace_has_no_parent_permit",
+                  "seam": "mcp.call",
+                  "state": "not_applicable",
+                  "timestamp": "2026-11-28T09:58:46.457801+00:00"
+                }
+              ],
+              "kind": "authorizer_input_typed_absence_manifest.v1",
+              "seam_id": "mcp.call"
+            }
+          }
+        },
+        "assurance_profile": {
+          "provided_evidence": [],
+          "required_assurance": {
+            "hardware_key": false,
+            "phishing_resistant": false,
+            "quorum": 0,
+            "timestamp": false
+          }
+        },
+        "callback_url": null,
+        "connector_type": "mcp_registry",
+        "estimated_input_tokens": 0,
+        "estimated_output_tokens": 0,
+        "execution_mode": "sync",
+        "generate_text_exact_candidate_v1": null,
+        "image_request": null,
+        "inputs": [],
+        "max_output_tokens_requested": null,
+        "modality": "text",
+        "model": "stripe-test-fintech",
+        "mpp_dispatch_digest": null,
+        "operation": "call.tools",
+        "payment_classification_v1": {
+          "classification": {
+            "class": "value_movement",
+            "provenance": {
+              "input": {
+                "digest": "sha256:53a379bd84c982b72e93f832e442cd8d77d682b923bf397f5e5d861a0c16edef",
+                "profile": "keel.registered_tool_classification_input.v1"
+              },
+              "registry": {
+                "artifact_digest": "sha256:c46b8bd165ef16c284621e5349b22e5621fe66c4a25a3c8b18c8d88e20de76d0",
+                "artifact_id": "keel.permit.value_movement_classification.v1",
+                "artifact_version": "v1"
+              }
+            },
+            "subject": {
+              "canonical_tool_name": "stripe.refund.create",
+              "connector_identity": "stripe",
+              "kind": "registered_tool"
+            }
+          },
+          "control": {
+            "mode": "enforced_in_path"
+          },
+          "invocation": {
+            "canonical_tool_name": "stripe.refund.create",
+            "connector_identity": "stripe",
+            "operation": "call.tools",
+            "transport": "mcp"
+          }
+        },
+        "permit_authorization_facts_v1": {
+          "action": "payment.refund",
+          "amount_minor": 500,
+          "connector_contract_hash": "c1df6bfbb1695586e8fac86e7b3880de95e60e3d4869a44131205d62861acabd",
+          "connector_identity": "stripe",
+          "currency": "USD",
+          "decision_trace_hash": "cfdc39c7f785af35f76823881451ecbf035272b5cbb7a91b541068206dc17d05",
+          "enforcement_mode": "enforced_in_path",
+          "fact_profile_id": "keel.facts.refund_exact.v2",
+          "idempotency_digest": "sha256:f9190c111975ce2bfc361d7098b8189a28cd42f220d2040773d3138eb891af6c",
+          "max_uses": 1,
+          "operation": "call.tools",
+          "original_payment_reference_commitment": {
+            "digest": "sha256:a425e6156f7fa482564fbf5a484ff9ed174da86f887c5583038aedc7ed512d88",
+            "method": "keel.salted_sha256_jcs.v1"
+          },
+          "payer_reference_commitment": {
+            "digest": "sha256:9a9eb417b6c9ba86cbd3055f861ebdaf536d89a6ee97c54dbe9b8eae7052c576",
+            "method": "keel.salted_sha256_jcs.v1"
+          },
+          "payment_reference_kind": "payment_intent",
+          "payment_state_digest": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+          "preflight_expires_at": "2026-11-28T10:03:46Z",
+          "preflight_observed_at": "2026-11-28T09:58:46Z",
+          "preflight_snapshot_digest": "sha256:4d3520f87d258463f91fd7e5c69e3511200de5480f73a07efb1a4d89404640f3",
+          "provider_api_version": "stripe-2025-12-15.clover",
+          "provider_environment": "test",
+          "refund_application_fee": false,
+          "refund_reason": "requested_by_customer",
+          "refundable_amount_minor_before": 2000,
+          "request_digest": "sha256:41fd44c0019ad2aa7a54e50de6ae9ccdbbe414f665ab098bb821971690e9c2a9",
+          "reverse_transfer": false,
+          "tool_arguments_hash": "370bd93e082a6a65e76f791adffa6a67c59a72ad5c3351bfc81a14b7e8d165d5",
+          "tool_schema_hash": "1f29d6349c154f32840932dfa8ca210ac9145ab0294ebf9cd36fc06af9ec62c1",
+          "version": "keel.transactional_cx_exact_facts.v1"
+        },
+        "permit_semantic_binding_v2": {
+          "action_name": "stripe.refund.create",
+          "authorization_facts_canonicalization": "rfc8785",
+          "authorization_facts_digest": "sha256:29537d7873b69b28b933d8f1913d09438a851ca02833a26769d81cd16f6ed7f8",
+          "authorization_facts_schema_digest": "sha256:189f6a5ecc05ee719526acaf06e0be35db513496d949d1ac663b162611868d24",
+          "chain_role": "session_root",
+          "claim_registry_digest": "sha256:b21b06402a55ee38ffeafadee8fe491aef786e2a7b29650c762efc7cbe2f1344",
+          "claim_registry_version": "verifier-claims.v2",
+          "derived_at": "2026-11-28T09:58:46.648451Z",
+          "fact_profile_entry_digest": "sha256:9ac1f834ee2fa0b3e63d94579ec93421a88036fa517efd34d5b1eebf2705f850",
+          "fact_profile_id": "keel.facts.refund_exact.v2",
+          "fact_profile_registry_digest": "sha256:3b07874af30026e1dbb8f308c596743e75468e83a342b8e6411c3cde46634ab2",
+          "fact_profile_registry_version": "keel.fact_profile_registry.v16",
+          "governed_surface": "mcp_tool",
+          "non_authorizing_presentation_profile_id": "payment_refund_execute.r1",
+          "operation": "call.tools",
+          "selector_entry_digest": "sha256:c51b1f1e3d35d5213f512b8bc07583d638d53763ecc1a38fc110c5c316889f4a",
+          "selector_registry_digest": "sha256:e88388b90b171beff08bc75d6eef724319823db1fa399f750fea7e23dccd0acb",
+          "selector_registry_version": "keel.semantic_selector_registry.v18",
+          "semantic_id": "keel.action.payment_refund.v2",
+          "trusted_source_kind": "action_verb_execute",
+          "universal_semantics_digest": "sha256:13f86e51433620e5a3d53ccc343f097663a8455c39e58c2cfa8a35e556fe5262",
+          "universal_semantics_id": "keel.permit.universal_verification.v1",
+          "version": "keel.permit_semantic_binding.v2"
+        },
+        "policy_name": "mcp_allow_stripe-test-fintech",
+        "prompt_content_hash": null,
+        "provider": "mcp",
+        "resource_id": "mcp_tool_call:9f432071-2bb0-4444-a29b-962989c5fc94:stripe.refund.create",
+        "resource_type": "mcp_tool_call",
+        "routing": null,
+        "rule_text": "{\"action\":\"allow\",\"if\":{\"field\":\"model\",\"op\":\"eq\",\"value\":\"stripe-test-fintech\"}}",
+        "tenant_id": "e43c6098-db47-4704-953e-22a8364ea95b",
+        "work_binding_v1": null,
+        "work_binding_v2": null,
+        "work_resource_digest": null
+      }
+    },
+    "permit_id": "f16b38ec-da21-42da-87ca-cff8a2063a15",
+    "permit_receipt": {
+      "action": {
+        "action_name": "mcp.tool.call",
+        "resource_attributes_json": {
+          "approval_requirement": {
+            "auth": {
+              "hardware_key": false,
+              "methods": [],
+              "mfa": "optional"
+            },
+            "eligible": {},
+            "review_document": "optional",
+            "separation_of_duties": [],
+            "threshold": 0,
+            "timeout": "PT900S"
+          },
+          "asset_summary": {
+            "mcp": {
+              "connector_contract_hash": "c1df6bfbb1695586e8fac86e7b3880de95e60e3d4869a44131205d62861acabd",
+              "connector_contract_version": "keel.connector.execution.v1",
+              "connector_identity": "stripe",
+              "connector_version": "test-1",
+              "decision_trace_hash": "cfdc39c7f785af35f76823881451ecbf035272b5cbb7a91b541068206dc17d05",
+              "fact_provenance": {
+                "connector_contract_hash": "c1df6bfbb1695586e8fac86e7b3880de95e60e3d4869a44131205d62861acabd",
+                "fact_sources": {
+                  "action_access_level": "keel.action_access_registry",
+                  "action_risk_tags": "keel.action_access_registry",
+                  "amount_minor": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                  "connector_identity": "mcp_server.connector_identity",
+                  "connector_version": "mcp_tool_contracts.connector_version",
+                  "currency": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                  "idempotency_digest": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                  "max_uses": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                  "payer_reference": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                  "payer_reference_commitment": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                  "payment_intent_reference_commitment": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                  "payment_intent_state_digest": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                  "payment_intent_status": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                  "payment_reference": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                  "platform_account_digest": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                  "preflight_expires_at": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                  "preflight_observed_at": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                  "preflight_snapshot_digest": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                  "provider_api_version": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                  "provider_environment": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                  "provider_instance_reference_commitment": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                  "refund_reason": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                  "remaining_refundable_amount_minor": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                  "target_is_dedicated_demo": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1",
+                  "tool_arguments_hash": "keel.normalized_tool_arguments",
+                  "tool_name": "mcp.tools/list.name",
+                  "tool_schema_hash": "mcp.tools/list.inputSchema"
+                },
+                "kind": "keel.mcp.fact-provenance.v1",
+                "mcp_server_id": "9f432071-2bb0-4444-a29b-962989c5fc94",
+                "preflight_verification": {
+                  "snapshot_digest": "sha256:4d3520f87d258463f91fd7e5c69e3511200de5480f73a07efb1a4d89404640f3",
+                  "verified_at": "2026-11-28T09:58:46.457801+00:00",
+                  "version": "mcp.gateway_goal3a_portfolio_preflight_hmac.v1"
+                },
+                "schema_source": "mcp.tools/list",
+                "tool_contract_id": "13c68c95-6bf6-461b-b53b-6dd30347ca56",
+                "tool_schema_hash": "1f29d6349c154f32840932dfa8ca210ac9145ab0294ebf9cd36fc06af9ec62c1",
+                "verified_at": "2026-11-28T09:58:46.247774"
+              },
+              "mcp_decision_id": "81efb1f0-ba3c-4841-925a-5c64711f606d",
+              "mcp_runtime_config_hash": "3f678b73fac6b80800f52fc4a7f097e06f7bca860ce1be4331746dc386a128ad",
+              "mcp_server_id": "9f432071-2bb0-4444-a29b-962989c5fc94",
+              "normalized_tool_arguments_hash_version": "mcp_tool_arguments_sha256_v1",
+              "requested_action": "mcp.tool.call",
+              "semantic_adapter_version": "keel.mcp.semantic-facts.v4",
+              "server_slug": "stripe-test-fintech",
+              "tool_arguments_hash": "370bd93e082a6a65e76f791adffa6a67c59a72ad5c3351bfc81a14b7e8d165d5",
+              "tool_name": "stripe.refund.create",
+              "tool_schema_hash": "1f29d6349c154f32840932dfa8ca210ac9145ab0294ebf9cd36fc06af9ec62c1",
+              "transport": "streamable_http",
+              "trusted_facts": {
+                "action_access_level": "write",
+                "action_risk_tags": [
+                  "refund",
+                  "spend",
+                  "value_movement"
+                ],
+                "amount_minor": 500,
+                "connector_identity": "stripe",
+                "connector_version": "test-1",
+                "currency": "USD",
+                "idempotency_digest": "sha256:f9190c111975ce2bfc361d7098b8189a28cd42f220d2040773d3138eb891af6c",
+                "max_uses": 1,
+                "payer_reference": "stripe:platform_merchant",
+                "payer_reference_commitment": {
+                  "digest": "sha256:9a9eb417b6c9ba86cbd3055f861ebdaf536d89a6ee97c54dbe9b8eae7052c576",
+                  "method": "keel.salted_sha256_jcs.v1"
+                },
+                "payment_intent_reference_commitment": {
+                  "digest": "sha256:a425e6156f7fa482564fbf5a484ff9ed174da86f887c5583038aedc7ed512d88",
+                  "method": "keel.salted_sha256_jcs.v1"
+                },
+                "payment_intent_state_digest": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+                "payment_intent_status": "succeeded",
+                "payment_reference": "pi_demo_refund_artifact",
+                "platform_account_digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888",
+                "preflight_expires_at": "2026-11-28T10:03:46Z",
+                "preflight_observed_at": "2026-11-28T09:58:46Z",
+                "preflight_snapshot_digest": "sha256:4d3520f87d258463f91fd7e5c69e3511200de5480f73a07efb1a4d89404640f3",
+                "provider_api_version": "stripe-2025-12-15.clover",
+                "provider_environment": "provider_sandbox",
+                "provider_instance_reference_commitment": {
+                  "digest": "sha256:566de84513b0de8178c65a0eeaf18258b3655d137741c39b3872e0ea80a3c594",
+                  "method": "keel.salted_sha256_jcs.v1"
+                },
+                "refund_reason": "requested_by_customer",
+                "remaining_refundable_amount_minor": 2000,
+                "target_is_dedicated_demo": true,
+                "tool_arguments_hash": "370bd93e082a6a65e76f791adffa6a67c59a72ad5c3351bfc81a14b7e8d165d5",
+                "tool_name": "stripe.refund.create",
+                "tool_schema_hash": "1f29d6349c154f32840932dfa8ca210ac9145ab0294ebf9cd36fc06af9ec62c1"
+              },
+              "typed_absence": {
+                "durable_replay_sources": {
+                  "gds_column": "governance_decision_snapshots.authorizer_input_json",
+                  "historical_sidecar": "governance_decision_authorizer_input.authorizer_input_json",
+                  "mcp_tool_decision_trace": "mcp_tool_decisions.typed_absence_jsonb",
+                  "realtime_turn_trace": "realtime_turn_authorization_traces.authorizer_input_json",
+                  "retained_sources": [
+                    "governance_decision_snapshots.canonical_request_json",
+                    "governance_decision_snapshots.condition_context_snapshot_json",
+                    "governance_decision_snapshots.policy_snapshot_json",
+                    "governance_decision_snapshots.engine_context_json"
+                  ]
+                },
+                "field_contract_version": "p2_mcp_action_envelope_v1",
+                "generated_at": "2026-11-28T09:58:46.457801+00:00",
+                "items": [
+                  {
+                    "path": "tenant.org_id",
+                    "reason": "mcp_authorizer_input_missing_field",
+                    "seam": "mcp.call",
+                    "state": "unknown",
+                    "timestamp": "2026-11-28T09:58:46.457801+00:00"
+                  },
+                  {
+                    "path": "tenant.account_id",
+                    "reason": "mcp_authorizer_input_missing_field",
+                    "seam": "mcp.call",
+                    "state": "unknown",
+                    "timestamp": "2026-11-28T09:58:46.457801+00:00"
+                  },
+                  {
+                    "path": "tenant.plan",
+                    "reason": "mcp_authorizer_input_missing_field",
+                    "seam": "mcp.call",
+                    "state": "unknown",
+                    "timestamp": "2026-11-28T09:58:46.457801+00:00"
+                  },
+                  {
+                    "path": "principal.scopes",
+                    "reason": "mcp_authorizer_input_missing_field",
+                    "seam": "mcp.call",
+                    "state": "unknown",
+                    "timestamp": "2026-11-28T09:58:46.457801+00:00"
+                  },
+                  {
+                    "path": "principal.roles",
+                    "reason": "mcp_authorizer_input_missing_field",
+                    "seam": "mcp.call",
+                    "state": "unknown",
+                    "timestamp": "2026-11-28T09:58:46.457801+00:00"
+                  },
+                  {
+                    "path": "principal.groups",
+                    "reason": "mcp_authorizer_input_missing_field",
+                    "seam": "mcp.call",
+                    "state": "unknown",
+                    "timestamp": "2026-11-28T09:58:46.457801+00:00"
+                  },
+                  {
+                    "path": "principal.teams",
+                    "reason": "mcp_authorizer_input_missing_field",
+                    "seam": "mcp.call",
+                    "state": "unknown",
+                    "timestamp": "2026-11-28T09:58:46.457801+00:00"
+                  },
+                  {
+                    "path": "policy.policy_snapshot_hash",
+                    "reason": "mcp_authorizer_input_missing_field",
+                    "seam": "mcp.call",
+                    "state": "unknown",
+                    "timestamp": "2026-11-28T09:58:46.457801+00:00"
+                  },
+                  {
+                    "path": "policy.policy_version",
+                    "reason": "mcp_authorizer_input_missing_field",
+                    "seam": "mcp.call",
+                    "state": "unknown",
+                    "timestamp": "2026-11-28T09:58:46.457801+00:00"
+                  },
+                  {
+                    "path": "parent.permit_id",
+                    "reason": "mcp_trace_has_no_parent_permit",
+                    "seam": "mcp.call",
+                    "state": "not_applicable",
+                    "timestamp": "2026-11-28T09:58:46.457801+00:00"
+                  },
+                  {
+                    "path": "parent.authorization_effect",
+                    "reason": "mcp_trace_has_no_parent_permit",
+                    "seam": "mcp.call",
+                    "state": "not_applicable",
+                    "timestamp": "2026-11-28T09:58:46.457801+00:00"
+                  },
+                  {
+                    "path": "parent.effect_version",
+                    "reason": "mcp_trace_has_no_parent_permit",
+                    "seam": "mcp.call",
+                    "state": "not_applicable",
+                    "timestamp": "2026-11-28T09:58:46.457801+00:00"
+                  },
+                  {
+                    "path": "parent.authority_envelope_hash",
+                    "reason": "mcp_trace_has_no_parent_permit",
+                    "seam": "mcp.call",
+                    "state": "not_applicable",
+                    "timestamp": "2026-11-28T09:58:46.457801+00:00"
+                  }
+                ],
+                "kind": "authorizer_input_typed_absence_manifest.v1",
+                "seam_id": "mcp.call"
+              }
+            }
+          },
+          "assurance_profile": {
+            "provided_evidence": [],
+            "required_assurance": {
+              "hardware_key": false,
+              "phishing_resistant": false,
+              "quorum": 0,
+              "timestamp": false
+            }
+          },
+          "callback_url": null,
+          "connector_type": "mcp_registry",
+          "estimated_input_tokens": 0,
+          "estimated_output_tokens": 0,
+          "execution_mode": "sync",
+          "generate_text_exact_candidate_v1": null,
+          "image_request": null,
+          "inputs": [],
+          "max_output_tokens_requested": null,
+          "modality": "text",
+          "model": "stripe-test-fintech",
+          "mpp_dispatch_digest": null,
+          "operation": "call.tools",
+          "payment_classification_v1": {
+            "classification": {
+              "class": "value_movement",
+              "provenance": {
+                "input": {
+                  "digest": "sha256:53a379bd84c982b72e93f832e442cd8d77d682b923bf397f5e5d861a0c16edef",
+                  "profile": "keel.registered_tool_classification_input.v1"
+                },
+                "registry": {
+                  "artifact_digest": "sha256:c46b8bd165ef16c284621e5349b22e5621fe66c4a25a3c8b18c8d88e20de76d0",
+                  "artifact_id": "keel.permit.value_movement_classification.v1",
+                  "artifact_version": "v1"
+                }
+              },
+              "subject": {
+                "canonical_tool_name": "stripe.refund.create",
+                "connector_identity": "stripe",
+                "kind": "registered_tool"
+              }
+            },
+            "control": {
+              "mode": "enforced_in_path"
+            },
+            "invocation": {
+              "canonical_tool_name": "stripe.refund.create",
+              "connector_identity": "stripe",
+              "operation": "call.tools",
+              "transport": "mcp"
+            }
+          },
+          "permit_authorization_facts_v1": {
+            "action": "payment.refund",
+            "amount_minor": 500,
+            "connector_contract_hash": "c1df6bfbb1695586e8fac86e7b3880de95e60e3d4869a44131205d62861acabd",
+            "connector_identity": "stripe",
+            "currency": "USD",
+            "decision_trace_hash": "cfdc39c7f785af35f76823881451ecbf035272b5cbb7a91b541068206dc17d05",
+            "enforcement_mode": "enforced_in_path",
+            "fact_profile_id": "keel.facts.refund_exact.v2",
+            "idempotency_digest": "sha256:f9190c111975ce2bfc361d7098b8189a28cd42f220d2040773d3138eb891af6c",
+            "max_uses": 1,
+            "operation": "call.tools",
+            "original_payment_reference_commitment": {
+              "digest": "sha256:a425e6156f7fa482564fbf5a484ff9ed174da86f887c5583038aedc7ed512d88",
+              "method": "keel.salted_sha256_jcs.v1"
+            },
+            "payer_reference_commitment": {
+              "digest": "sha256:9a9eb417b6c9ba86cbd3055f861ebdaf536d89a6ee97c54dbe9b8eae7052c576",
+              "method": "keel.salted_sha256_jcs.v1"
+            },
+            "payment_reference_kind": "payment_intent",
+            "payment_state_digest": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+            "preflight_expires_at": "2026-11-28T10:03:46Z",
+            "preflight_observed_at": "2026-11-28T09:58:46Z",
+            "preflight_snapshot_digest": "sha256:4d3520f87d258463f91fd7e5c69e3511200de5480f73a07efb1a4d89404640f3",
+            "provider_api_version": "stripe-2025-12-15.clover",
+            "provider_environment": "test",
+            "refund_application_fee": false,
+            "refund_reason": "requested_by_customer",
+            "refundable_amount_minor_before": 2000,
+            "request_digest": "sha256:41fd44c0019ad2aa7a54e50de6ae9ccdbbe414f665ab098bb821971690e9c2a9",
+            "reverse_transfer": false,
+            "tool_arguments_hash": "370bd93e082a6a65e76f791adffa6a67c59a72ad5c3351bfc81a14b7e8d165d5",
+            "tool_schema_hash": "1f29d6349c154f32840932dfa8ca210ac9145ab0294ebf9cd36fc06af9ec62c1",
+            "version": "keel.transactional_cx_exact_facts.v1"
+          },
+          "permit_semantic_binding_v2": {
+            "action_name": "stripe.refund.create",
+            "authorization_facts_canonicalization": "rfc8785",
+            "authorization_facts_digest": "sha256:29537d7873b69b28b933d8f1913d09438a851ca02833a26769d81cd16f6ed7f8",
+            "authorization_facts_schema_digest": "sha256:189f6a5ecc05ee719526acaf06e0be35db513496d949d1ac663b162611868d24",
+            "chain_role": "session_root",
+            "claim_registry_digest": "sha256:b21b06402a55ee38ffeafadee8fe491aef786e2a7b29650c762efc7cbe2f1344",
+            "claim_registry_version": "verifier-claims.v2",
+            "derived_at": "2026-11-28T09:58:46.648451Z",
+            "fact_profile_entry_digest": "sha256:9ac1f834ee2fa0b3e63d94579ec93421a88036fa517efd34d5b1eebf2705f850",
+            "fact_profile_id": "keel.facts.refund_exact.v2",
+            "fact_profile_registry_digest": "sha256:3b07874af30026e1dbb8f308c596743e75468e83a342b8e6411c3cde46634ab2",
+            "fact_profile_registry_version": "keel.fact_profile_registry.v16",
+            "governed_surface": "mcp_tool",
+            "non_authorizing_presentation_profile_id": "payment_refund_execute.r1",
+            "operation": "call.tools",
+            "selector_entry_digest": "sha256:c51b1f1e3d35d5213f512b8bc07583d638d53763ecc1a38fc110c5c316889f4a",
+            "selector_registry_digest": "sha256:e88388b90b171beff08bc75d6eef724319823db1fa399f750fea7e23dccd0acb",
+            "selector_registry_version": "keel.semantic_selector_registry.v18",
+            "semantic_id": "keel.action.payment_refund.v2",
+            "trusted_source_kind": "action_verb_execute",
+            "universal_semantics_digest": "sha256:13f86e51433620e5a3d53ccc343f097663a8455c39e58c2cfa8a35e556fe5262",
+            "universal_semantics_id": "keel.permit.universal_verification.v1",
+            "version": "keel.permit_semantic_binding.v2"
+          },
+          "policy_name": "mcp_allow_stripe-test-fintech",
+          "prompt_content_hash": null,
+          "provider": "mcp",
+          "resource_id": "mcp_tool_call:9f432071-2bb0-4444-a29b-962989c5fc94:stripe.refund.create",
+          "resource_type": "mcp_tool_call",
+          "routing": null,
+          "rule_text": "{\"action\":\"allow\",\"if\":{\"field\":\"model\",\"op\":\"eq\",\"value\":\"stripe-test-fintech\"}}",
+          "tenant_id": "e43c6098-db47-4704-953e-22a8364ea95b",
+          "work_binding_v1": null,
+          "work_binding_v2": null,
+          "work_resource_digest": null
+        },
+        "resource_inputs_json": null,
+        "resource_modality": "text",
+        "resource_model": "stripe-test-fintech",
+        "resource_operation": "call.tools",
+        "resource_provider": "mcp"
+      },
+      "action_access": null,
+      "actor": {
+        "actor_ref": null,
+        "identity": null,
+        "initiated_by_credential_id": "37f19810-428e-4244-9d7f-1f69c48b38fc",
+        "initiated_by_principal_id": "c7240eac-1882-4387-8c37-e515f6abdd95",
+        "initiated_by_principal_subject": "agent:c7240eac-1882-4387-8c37-e515f6abdd95",
+        "initiated_by_principal_type": "agent",
+        "session_id": null,
+        "subject_id": "c7240eac-1882-4387-8c37-e515f6abdd95",
+        "subject_type": "agent"
+      },
+      "cost": {
+        "actual_cost_usd_micros": null,
+        "actual_input_tokens": 0,
+        "actual_output_tokens": 0,
+        "actual_total_tokens": 0,
+        "actual_usage_json": {
+          "metrics": [
+            {
+              "estimated": false,
+              "metadata": {},
+              "meter": "requests",
+              "quantity": 1,
+              "unit": "count"
+            }
+          ],
+          "normalized": {
+            "requests": 1
+          }
+        },
+        "estimated_input_tokens": 0,
+        "estimated_output_tokens": 0,
+        "latest_usage_ledger": {
+          "actual_input_tokens": 0,
+          "actual_output_tokens": 0,
+          "budget_envelope_id": null,
+          "cost_usd": null,
+          "created_at": "2026-11-28T09:58:47.179142",
+          "currency": "USD",
+          "decision": "allow",
+          "error_code": null,
+          "error_message": null,
+          "estimated_final": false,
+          "estimated_input_tokens": 0,
+          "estimated_output_tokens": 0,
+          "http_status": 200,
+          "id": "1f3e8091-cc36-4a59-8079-c7dd3ee6450e",
+          "idempotency_key": "mcp-call-stripe-refund-artifact-001",
+          "metadata_json": {
+            "accounting_confidence": "authoritative",
+            "accounting_disposition": "verified_final",
+            "accounting_resolution_reason": "trusted_usage",
+            "accounting_resolution_source": "provider_usage",
+            "accounting_resolution_status": "resolved",
+            "authorized_model": "stripe-test-fintech",
+            "connector_id": "9f432071-2bb0-4444-a29b-962989c5fc94",
+            "connector_type": "mcp_registry",
+            "execution_mode": "sync",
+            "fallback_usage": {
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "total_tokens": 0
+            },
+            "final_billed_usage": {
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "total_tokens": 0
+            },
+            "keel_runtime_latency_ms": {
+              "pipeline_stage_ms": {
+                "auth": 0,
+                "constraint_enforcement": 0,
+                "dispatch": 188,
+                "emit": 11,
+                "firewall": 0,
+                "ledger": 14,
+                "mcp_call_shadow_enforcement": 1,
+                "mcp_pre_dispatch": 13,
+                "normalize": 0,
+                "permit_request": 1,
+                "reconcile": 8,
+                "response": 0,
+                "routing": 335
+              }
+            },
+            "model_reconciliation": {
+              "alias_allowed": false,
+              "alias_family": null,
+              "authoritative_model": "stripe-test-fintech",
+              "model_mismatch": false
+            },
+            "pricing": {
+              "completion_per_1k_usd": "0",
+              "connector_type": "mcp_registry",
+              "cost_source": "unavailable",
+              "prompt_per_1k_usd": "0",
+              "provider": "mcp",
+              "quality": "placeholder",
+              "resolved_key": "stripe-test-fintech",
+              "source": "KEEL_PRICING_MCP_UNPRICED_REQUESTS"
+            },
+            "provider_model": "stripe-test-fintech",
+            "provider_reported_usage": {
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "total_tokens": 0
+            },
+            "provider_reported_usage_raw": {
+              "completion_tokens": 0,
+              "prompt_tokens": 0,
+              "requests": 1,
+              "total_tokens": 0
+            },
+            "provider_usage_authoritative": true,
+            "provider_usage_status": "accepted",
+            "requested_model": "stripe-test-fintech",
+            "routing": {
+              "decided_at": "2026-11-28T09:58:46.592641Z",
+              "decision_id": "01M8GSFKJ0924ZAAYJWTVD9H9J",
+              "estimated_cost_usd_micros": 0,
+              "fallback_chain": [],
+              "fallback_occurred": false,
+              "latency_target_ms": null,
+              "policy_id": "300bdb58-698f-4d39-ae72-918e77dc654c",
+              "policy_version": "1",
+              "priority": null,
+              "reason_code": "explicit_request",
+              "reason_metadata": {
+                "attempt_count": 1,
+                "attempt_history": [
+                  {
+                    "attempt": 1,
+                    "model": "stripe-test-fintech",
+                    "provider": "mcp",
+                    "status": "attempt_started"
+                  },
+                  {
+                    "attempt": 1,
+                    "model": "stripe-test-fintech",
+                    "permit_id": "f16b38ec-da21-42da-87ca-cff8a2063a15",
+                    "provider": "mcp",
+                    "status": "provider_call_started"
+                  }
+                ],
+                "decision_trace_hash": "cfdc39c7f785af35f76823881451ecbf035272b5cbb7a91b541068206dc17d05",
+                "last_attempt_outcome": "provider_call_started",
+                "mcp_decision_id": "81efb1f0-ba3c-4841-925a-5c64711f606d",
+                "mcp_server_id": "9f432071-2bb0-4444-a29b-962989c5fc94",
+                "proxy_request_id": "97cdaa85-8ec3-48f8-8e8f-ba4d5eab0f28"
+              },
+              "requested_model": "stripe-test-fintech",
+              "requested_provider": "mcp",
+              "selected_model": "stripe-test-fintech",
+              "selected_provider": "mcp",
+              "task_type": null
+            },
+            "token_estimate": {
+              "estimated_from": "mcp_request_meter",
+              "input_tokens": 0
+            }
+          },
+          "model": "stripe-test-fintech",
+          "permit_id": "f16b38ec-da21-42da-87ca-cff8a2063a15",
+          "project_id": "e43c6098-db47-4704-953e-22a8364ea95b",
+          "provider": "mcp",
+          "request_id": "01M8GSFKB8H2N3ZS7ZM0XR6D45",
+          "served_from_cache": false,
+          "status": "completed"
+        },
+        "max_output_tokens_requested": null,
+        "usage_log": null,
+        "usage_reported_at": "2026-11-28T09:58:47.144532",
+        "usage_source": "caller_report",
+        "usage_verification_method": "caller_report",
+        "usage_verification_status": "unverified",
+        "usage_verification_updated_at": "2026-11-28T09:58:47.144545"
+      },
+      "decision": {
+        "created_at": "2026-11-28T09:58:46.648451",
+        "decision": "allow",
+        "reason": "policy.rule_allowed",
+        "status": "completed"
+      },
+      "dispatch_target": {
+        "connector_display_name": null,
+        "connector_id": null,
+        "connector_type": null,
+        "mcp_server_id": "9f432071-2bb0-4444-a29b-962989c5fc94",
+        "operation": "call.tools",
+        "requested_model": "stripe-test-fintech",
+        "requested_provider": "mcp",
+        "routing": {
+          "decided_at": "2026-11-28T09:58:46.592641Z",
+          "decision_id": "01M8GSFKJ0924ZAAYJWTVD9H9J",
+          "estimated_cost_usd_micros": null,
+          "fallback_chain": [],
+          "fallback_occurred": false,
+          "latency_target_ms": null,
+          "policy_id": null,
+          "policy_version": null,
+          "priority": null,
+          "reason_code": "explicit_request",
+          "reason_metadata": {
+            "decision_trace_hash": "cfdc39c7f785af35f76823881451ecbf035272b5cbb7a91b541068206dc17d05",
+            "mcp_decision_id": "81efb1f0-ba3c-4841-925a-5c64711f606d",
+            "mcp_server_id": "9f432071-2bb0-4444-a29b-962989c5fc94",
+            "proxy_request_id": "97cdaa85-8ec3-48f8-8e8f-ba4d5eab0f28"
+          },
+          "requested_model": "stripe-test-fintech",
+          "requested_provider": "mcp",
+          "selected_model": "stripe-test-fintech",
+          "selected_provider": "mcp",
+          "task_type": null
+        },
+        "selected_model": "stripe-test-fintech",
+        "selected_provider": "mcp"
+      },
+      "format": "json",
+      "generated_at": "2026-11-28T09:58:47.823859Z",
+      "permit_id": "f16b38ec-da21-42da-87ca-cff8a2063a15",
+      "policy": {
+        "authorizer_input_hash": null,
+        "decision_input_policy_snapshot_hash": "883f293563bf64342c8d742b464b7ee92e2e6791f3776aa44b76f245cd65d1f9",
+        "decision_input_policy_snapshot_id": "psnap_01m8gsfkf2prrhxeb781j8wsfy",
+        "issued_policy_snapshot_hash": "847307a7b40d4a15bdca75f930356b22f1581397c822f8a81ff6aefb230e913e",
+        "policy_id": "300bdb58-698f-4d39-ae72-918e77dc654c",
+        "policy_snapshot_hash": "883f293563bf64342c8d742b464b7ee92e2e6791f3776aa44b76f245cd65d1f9",
+        "policy_version": "1"
+      },
+      "project_id": "e43c6098-db47-4704-953e-22a8364ea95b",
+      "provider_attestation_receipts": [],
+      "receipt_type": "permit_receipt",
+      "record": {
+        "id": "5699a829-7744-48e9-9036-e400e0d8ff34",
+        "kind": "governance_record",
+        "state": "closed"
+      },
+      "record_children": {
+        "governance_event_ids": [
+          "gev_01m8gsfkhcqphkjt8wj7r7hd5j",
+          "gev_01m8gsfksteyaysqej87yyfh8h",
+          "gev_01m8gsfkyhx3kncgw6c03e9y3e",
+          "gev_01m8gsfm1wf7q4d3tj5bby4pvr",
+          "gev_01m8gsfm3n0m1tpngc52agzr9p",
+          "gev_01m8gsfm3va63p25v14e60p0d2",
+          "gev_01m8gsfm73xhvfp9kzvd3wk6nh",
+          "gev_01m8gsfm7swt5f9yvs68a42yg5",
+          "gev_01m8gsfm86s9c0nzb52q43evne"
+        ],
+        "mcp_decision_ids": [
+          "81efb1f0-ba3c-4841-925a-5c64711f606d"
+        ],
+        "permit_ids": [
+          "f16b38ec-da21-42da-87ca-cff8a2063a15"
+        ]
+      },
+      "request_hashes": {
+        "binding_canonical_hash": "1a136266e9011f5ce170401dbf1ed6e17011885fedc815a3d06faab0981e6191",
+        "binding_request_canonical_version": "v6",
+        "binding_request_hash": "41fd44c0019ad2aa7a54e50de6ae9ccdbbe414f665ab098bb821971690e9c2a9",
+        "closure_canonical_hash": "647e3d6c7bae968de046cdf324b18844e17e817e98582d41ee2724fbd4f7e0fb",
+        "request_fingerprint": "2b6f9d08bbc6a844f69445187e811e68614f12094ac18d985c732d9ac7fe05f7",
+        "resource_attributes_canonical_hash": "f913e663707b9a6a9fa0caa2b1fe06fe67338b0f4a10657ee6b01f07a43df429"
+      },
+      "result_digests": {
+        "bound_execution_record_hashes": [],
+        "client_response_digest_v1": "de691a0cd462550f444e0e863b6b3eed62ffb4a0f02c10fc09c34fcedcde4ba5",
+        "closure_canonical_hash": "647e3d6c7bae968de046cdf324b18844e17e817e98582d41ee2724fbd4f7e0fb",
+        "closure_status": "closed",
+        "dispatch_request_digest_v1": "41fd44c0019ad2aa7a54e50de6ae9ccdbbe414f665ab098bb821971690e9c2a9",
+        "provider_attestation_digests": [],
+        "provider_receipt_fingerprints": [],
+        "provider_response_digest_v1": "34e24b0a3415bd47b2bf09ec1603f9947526b25503e06610801c5b65827f7e0b"
+      },
+      "schema_version": 1,
+      "signatures": {
+        "audit_attestation": null,
+        "binding_key_id": "10aa84179720f7ad",
+        "binding_signature": "ed25519:2LKS3LD1stOJZjFcXuXIN7LmYmckevMVpcxRoZSWrLBZSJeSpLM8nXospB0UoD0lk/2SaA0t4eL4U30sDPgpAw==",
+        "binding_signatures": [
+          {
+            "algorithm": "ed25519",
+            "key_id": "10aa84179720f7ad",
+            "signature": "ed25519:2LKS3LD1stOJZjFcXuXIN7LmYmckevMVpcxRoZSWrLBZSJeSpLM8nXospB0UoD0lk/2SaA0t4eL4U30sDPgpAw==",
+            "signed_at": "2026-11-28T09:58:46.648451+00:00"
+          }
+        ],
+        "binding_version": "v7",
+        "closure_signature_b64": "6QcymIcImdnMKbFXwv0IEqlONT4Jskg17g/xpEe26qOka9XTJj4UaoYSAmpbpTVnUOKwMCoj7+yyFDqudEVXBw==",
+        "closure_signatures": [
+          {
+            "algorithm": "ed25519",
+            "key_id": "10aa84179720f7ad",
+            "signature": "ed25519:6QcymIcImdnMKbFXwv0IEqlONT4Jskg17g/xpEe26qOka9XTJj4UaoYSAmpbpTVnUOKwMCoj7+yyFDqudEVXBw==",
+            "signed_at": "2026-11-28T09:58:47.298340+00:00"
+          }
+        ],
+        "counter_signature": null,
+        "operator_approval": null,
+        "revocation_signature": null
+      },
+      "standing_approval": null,
+      "timestamps": {
+        "binding_expires_at": "2026-11-28T15:58:46.648451",
+        "binding_issued_at": "2026-11-28T09:58:46.648451",
+        "closure_signed_at": "2026-11-28T09:58:47.298340",
+        "expires_at": "2026-11-28T15:58:46.648451",
+        "first_dispatch_at": "2026-11-28T09:58:47.018827",
+        "permit_created_at": "2026-11-28T09:58:46.648451",
+        "revoked_at": null,
+        "usage_reported_at": "2026-11-28T09:58:47.144532"
+      },
+      "verification_status": {
+        "basis": "signed_governed_execution_closure",
+        "caller_reported": true,
+        "caveats": [
+          "This receipt exposes proof material; this endpoint does not run signature verification.",
+          "Usage or cost fields are caller-reported unless reconciled by separate evidence."
+        ],
+        "independently_verifiable": true,
+        "missing": [],
+        "status": "independently_verifiable",
+        "summary": "Signed governed-execution closure proof material is present; dispatch and response digests are independently verifiable against the closure signature."
+      }
+    },
+    "profile": "keel.permit_exact/v4",
+    "profile_version": 4,
+    "project_id": "e43c6098-db47-4704-953e-22a8364ea95b",
+    "provider_receipts": [
+      {
+        "dispatch_id": "01M8GSFKB8H2N3ZS7ZM0XR6D45",
+        "does_not_establish": [
+          "provider completion",
+          "settlement",
+          "external real-world outcome"
+        ],
+        "evidence_digest": "sha256:9307d2fe0ed01e4e0f329786aeb68383d73d6940a0ba62488ea2a7d7e463633e",
+        "exact_request_digest": "sha256:41fd44c0019ad2aa7a54e50de6ae9ccdbbe414f665ab098bb821971690e9c2a9",
+        "observed_at": "2026-11-28T09:58:47.117753Z",
+        "operation": "call.tools",
+        "permit_id": "f16b38ec-da21-42da-87ca-cff8a2063a15",
+        "previous_receipt_digest": null,
+        "project_id": "e43c6098-db47-4704-953e-22a8364ea95b",
+        "provider": "mcp",
+        "provider_http_status": 200,
+        "reason_code": null,
+        "receipt_id": "managed_61d63b14-c858-4263-bcce-76bb76a2bdd8_1",
+        "receipt_sequence": 1,
+        "semantic_id": "keel.action.payment_refund.v2",
+        "source_class": "provider_response",
+        "state": "accepted",
+        "version": "keel.provider_receipt.v1"
+      }
+    ],
+    "review_transition": {
+      "status": "not_present"
+    },
+    "scope_evidence": [],
+    "selective_disclosures": [
+      {
+        "audience": "authorized",
+        "disclosed_at": "2026-11-28T09:58:47.845191+00:00",
+        "disclosure_id": "disclosure_f16b38ec-da21-42da-87ca-cff8a2063a15_authorized",
+        "expires_at": null,
+        "fact_profile_id": "keel.facts.refund_exact.v2",
+        "fields": [
+          {
+            "disposition": "cleartext",
+            "path": "/connector_identity",
+            "value": "stripe"
+          },
+          {
+            "disposition": "cleartext",
+            "path": "/connector_contract_hash",
+            "value": "c1df6bfbb1695586e8fac86e7b3880de95e60e3d4869a44131205d62861acabd"
+          },
+          {
+            "disposition": "cleartext",
+            "path": "/tool_schema_hash",
+            "value": "1f29d6349c154f32840932dfa8ca210ac9145ab0294ebf9cd36fc06af9ec62c1"
+          },
+          {
+            "disposition": "cleartext",
+            "path": "/decision_trace_hash",
+            "value": "cfdc39c7f785af35f76823881451ecbf035272b5cbb7a91b541068206dc17d05"
+          },
+          {
+            "disposition": "cleartext",
+            "path": "/tool_arguments_hash",
+            "value": "370bd93e082a6a65e76f791adffa6a67c59a72ad5c3351bfc81a14b7e8d165d5"
+          },
+          {
+            "disposition": "cleartext",
+            "path": "/request_digest",
+            "value": "sha256:41fd44c0019ad2aa7a54e50de6ae9ccdbbe414f665ab098bb821971690e9c2a9"
+          },
+          {
+            "disposition": "cleartext",
+            "path": "/provider_environment",
+            "value": "test"
+          },
+          {
+            "disposition": "cleartext",
+            "path": "/provider_api_version",
+            "value": "stripe-2025-12-15.clover"
+          },
+          {
+            "disposition": "cleartext",
+            "path": "/preflight_observed_at",
+            "value": "2026-11-28T09:58:46Z"
+          },
+          {
+            "disposition": "cleartext",
+            "path": "/preflight_expires_at",
+            "value": "2026-11-28T10:03:46Z"
+          },
+          {
+            "disposition": "cleartext",
+            "path": "/preflight_snapshot_digest",
+            "value": "sha256:4d3520f87d258463f91fd7e5c69e3511200de5480f73a07efb1a4d89404640f3"
+          },
+          {
+            "disposition": "cleartext",
+            "path": "/idempotency_digest",
+            "value": "sha256:f9190c111975ce2bfc361d7098b8189a28cd42f220d2040773d3138eb891af6c"
+          },
+          {
+            "disposition": "cleartext",
+            "path": "/max_uses",
+            "value": 1
+          },
+          {
+            "disposition": "cleartext",
+            "path": "/payment_reference_kind",
+            "value": "payment_intent"
+          },
+          {
+            "commitment": {
+              "digest": "sha256:a425e6156f7fa482564fbf5a484ff9ed174da86f887c5583038aedc7ed512d88",
+              "method": "keel.salted_sha256_jcs.v1"
+            },
+            "disposition": "commitment",
+            "path": "/original_payment_reference_commitment"
+          },
+          {
+            "commitment": {
+              "digest": "sha256:9a9eb417b6c9ba86cbd3055f861ebdaf536d89a6ee97c54dbe9b8eae7052c576",
+              "method": "keel.salted_sha256_jcs.v1"
+            },
+            "disposition": "commitment",
+            "path": "/payer_reference_commitment"
+          },
+          {
+            "disposition": "cleartext",
+            "path": "/amount_minor",
+            "value": 500
+          },
+          {
+            "disposition": "cleartext",
+            "path": "/refundable_amount_minor_before",
+            "value": 2000
+          },
+          {
+            "disposition": "cleartext",
+            "path": "/currency",
+            "value": "USD"
+          },
+          {
+            "disposition": "cleartext",
+            "path": "/refund_reason",
+            "value": "requested_by_customer"
+          },
+          {
+            "disposition": "cleartext",
+            "path": "/refund_application_fee",
+            "value": false
+          },
+          {
+            "disposition": "cleartext",
+            "path": "/reverse_transfer",
+            "value": false
+          },
+          {
+            "disposition": "cleartext",
+            "path": "/payment_state_digest",
+            "value": "sha256:9999999999999999999999999999999999999999999999999999999999999999"
+          }
+        ],
+        "permit_id": "f16b38ec-da21-42da-87ca-cff8a2063a15",
+        "reason": "Authorized exact-Permit evidence projection",
+        "version": "keel.permit_selective_disclosure.v1"
+      }
+    ],
+    "semantic_binding": {
+      "action_name": "stripe.refund.create",
+      "authorization_facts_canonicalization": "rfc8785",
+      "authorization_facts_digest": "sha256:29537d7873b69b28b933d8f1913d09438a851ca02833a26769d81cd16f6ed7f8",
+      "authorization_facts_schema_digest": "sha256:189f6a5ecc05ee719526acaf06e0be35db513496d949d1ac663b162611868d24",
+      "chain_role": "session_root",
+      "claim_registry_digest": "sha256:b21b06402a55ee38ffeafadee8fe491aef786e2a7b29650c762efc7cbe2f1344",
+      "claim_registry_version": "verifier-claims.v2",
+      "derived_at": "2026-11-28T09:58:46.648451Z",
+      "fact_profile_entry_digest": "sha256:9ac1f834ee2fa0b3e63d94579ec93421a88036fa517efd34d5b1eebf2705f850",
+      "fact_profile_id": "keel.facts.refund_exact.v2",
+      "fact_profile_registry_digest": "sha256:3b07874af30026e1dbb8f308c596743e75468e83a342b8e6411c3cde46634ab2",
+      "fact_profile_registry_version": "keel.fact_profile_registry.v16",
+      "governed_surface": "mcp_tool",
+      "non_authorizing_presentation_profile_id": "payment_refund_execute.r1",
+      "operation": "call.tools",
+      "selector_entry_digest": "sha256:c51b1f1e3d35d5213f512b8bc07583d638d53763ecc1a38fc110c5c316889f4a",
+      "selector_registry_digest": "sha256:e88388b90b171beff08bc75d6eef724319823db1fa399f750fea7e23dccd0acb",
+      "selector_registry_version": "keel.semantic_selector_registry.v18",
+      "semantic_id": "keel.action.payment_refund.v2",
+      "trusted_source_kind": "action_verb_execute",
+      "universal_semantics_digest": "sha256:13f86e51433620e5a3d53ccc343f097663a8455c39e58c2cfa8a35e556fe5262",
+      "universal_semantics_id": "keel.permit.universal_verification.v1",
+      "version": "keel.permit_semantic_binding.v2"
+    }
+  },
+  "schema_version": "keel.evidence_bundle/v1",
+  "signature_envelope": {
+    "content_hash": "sha256:b1565641716875252bd41f4ac7cfca7e02e4c44794500817b4fa7a3a28a2f5af",
+    "public_key": "BSYfO4uF5nD96xgrlCoJzLCI9nhPpinrcCYJ9Ywpvm8=",
+    "public_key_id": "sha256:da7cbaade6c3ed22628b44092ee7c8af",
+    "signature": "mnjMt+nF2sj7hfDsjTwEfXLPYCF5EwIItmp5uWBsNlQUTzWCJcwDtQBf+j6N5k7m7cWq7HOboa1J5vYJ43qxCA==",
+    "tsa_attempts": [],
+    "tsa_receipts": []
+  }
+}
