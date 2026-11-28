@@ -1,0 +1,102 @@
+# AI Permit evidence contract v1
+
+This contract defines the bytes an issuer signs and an offline verifier checks. The executable examples are the signed files in `tests/fixtures/evidence_contract_v1/`. Use its local `key_manifest.json` as the trust input. Its public keys authorize test data only. The generator creates fresh Ed25519 key pairs, a tenant HMAC key and per-field salts for each run. Only public keys and the selected synthetic openings are serialized.
+
+## Decision and review
+
+The existing `body.permit_decision` carries a `permit.decision.v1` signature. Its canonical payload binds the permit ID, policy, request fingerprint and `resource_attributes_canonical_hash`. Recompute the latter over RFC 8785 JSON Canonicalization Scheme (JCS) bytes of `permit_decision.resource_attributes_json`. Verify the native binding hash and Ed25519 signature with the trusted permit-binding key under the native binding version. The decision hash in this contract is the existing unprefixed lowercase `binding_canonical_hash`. New evidence belongs in the signed resource attributes. The receipt can repeat them for display. A verifier reads the copy authenticated by the decision and checks any duplicate it uses.
+
+| Signed attribute | Meaning |
+| --- | --- |
+| `tenant_id`, `requester_principal_id` | Tenant scope and the authenticated requester's stable ID used for separation of duties. The tenant must match the signed organization ID when supplied. |
+| `approval_requirement` | The policy's requirement fixed before review. An explicit threshold of zero means approval is unnecessary. |
+| `reviewed_document_digest` | `sha256:` plus lowercase hex SHA-256 of JCS of the server's exact review content. For a string, canonicalize the string itself. The review UI displays the supplied content unchanged. |
+| `review_transaction_digest` | The same digest operation over the object with exactly `tenant_id`, `permit_id`, `request_fingerprint` and `reviewed_document_digest`. The fingerprint is the signed canonical payload's string, verbatim. The digest preimage excludes the decision hash to avoid a cycle. |
+| `assurance_profile` | `required_assurance` and `provided_evidence`, described below. |
+
+The approval requirement has these fields.
+
+| Field | Meaning |
+| --- | --- |
+| `threshold` | Nonnegative integer giving the number of eligible approvals required. An absent requirement on a legacy permit is reported as “approval requirement: not established for this permit version”. |
+| `eligible` | `idp`, `idp_issuer`, immutable `group` ID and optional `group_name` display label. Omit sensitive group names. Compare issuer and immutable ID for eligibility. |
+| `auth` | `methods` is the allowed list drawn from `okta_sso`, `webauthn_passkey`, `webauthn_hardware` and `keel_operator_key`. `mfa` is `required` or `optional`. `hardware_key` is a boolean. |
+| `separation_of_duties` | A list of applicable rules. `not_requester` compares authenticated principal IDs. `distinct_approvers` requires distinct accounts. `distinct_people` requires trusted person-level identity mapping and cannot be established from account IDs alone. |
+| `timeout`, `review_document` | ISO 8601 positive duration for review, and `required` or `optional`. Approval must be within both the review window starting at issuance and the permit validity window. Require fresh authenticated sign-in within the policy's timeout at approval. All instants carry UTC offsets. |
+
+Generate each tenant's HMAC key separately using cryptographically secure randomness. The stable principal ID is the ASCII prefix `hmac-sha256:` followed by lowercase hexadecimal HMAC-SHA-256 under that key over JCS bytes of the two-element array `[idp_issuer, subject]` from the validated credential. Inputs are exact, case-sensitive strings. Use the same derivation for a human requester and approver. Keep the key and raw subject private. A stable ID establishes account equality within a tenant across sign-ins and disclosure modes. Changing the key changes the IDs.
+
+## Approval statement
+
+Append one signed statement to the existing `body.scope_evidence` array per approver. Its `version` is `permit.idp_approval.v1`. The statement is a flat object. Hash the JCS of **all** its fields except `canonical_hash` and `signature`. Store the result as `canonical_hash` with the `sha256:` prefix. The Keel signing key signs the UTF-8 bytes of that complete prefixed hash. Encode `signature` as `ed25519:` plus padded standard Base64. Resolve `issuer_key_id` in the trusted manifest under purpose `permit_binding_signing` at `signed_at`. Verify the recomputed hash and the signature independently of the export envelope.
+
+| Signed fields | Meaning |
+| --- | --- |
+| `version`, `issuer_key_id`, `provenance` | Keel is the issuer of the validation record. Provenance is `Attested by Keel`. |
+| `tenant_id`, `permit_id`, `approval_id` | Tenant and permit must match the signed decision. Each approval has a distinct immutable ID. |
+| `permit_decision_hash`, `review_transaction_digest`, `reviewed_document_digest` | All three must match the authenticated decision and review. Recompute the transaction digest using the exact signed inputs above. Preserve the historical reviewed hash when linking to an execution Permit. |
+| `approver` | `principal_id`, `idp_issuer`, and `display_commitment` to the identity value captured at approval. Capture names, emails, or raw subjects for authorized disclosure only. |
+| `eligibility` | Immutable `group`, boolean `eligible`, `checked_at`, and `source` (for example `okta_groups_claim`). Eligibility is the issuer's recorded check. |
+| `method`, `sign_in` | The validated sign-in method and `auth_time`, `amr`, `acr` when returned, and `id_token_digest` (prefixed SHA-256 of the original compact token's ASCII bytes). Record only returned correlation IDs as `session_id_commitment` or `transaction_id_commitment`. |
+| `decision`, `signed_at` | `approve` or `reject`, and the server-recorded UTC approval time. Only valid approvals count toward quorum. |
+| `hardware` | For hardware credentials only, `aaguid`, `model`, `attested`. Verifying a hardware model requires independently verified attestation evidence. |
+
+The server fixes the request, review content and transaction digest before issuing a single-use challenge. At approval, verify the challenge, current server-side identity and eligibility, credential freshness, transaction binding and separation of duties. Consumption and recording are atomic. A replay carries no second approval. The statement records claims validated by Keel. Customer IdP records can corroborate sign-in. A logged sign-in alone gives no evidence of clicking Approve. P0 relies on Keel's UI displaying the fixed content. WebAuthn and operator approvals use their existing versioned signature formats. Their provenance depends on each checked signature.
+
+### A held decision and its successor
+
+For a held Permit, the approval's `permit_id`, decision hash, reviewed-document digest and transaction digest always identify the original signed held decision. Preserve the original approval bytes and signature across transitions and exports. When the same permit changes state, verify its native signed review transition against the held decision. When Keel issues a distinct successor ALLOW, the export must carry the original signed decision, approvals, and successor decision. In the existing MCP journey format these decisions are in `reviewed_permit_bundle` and `execution_permit_bundle`. Verify the transition and both decision bindings. The successor's signed `mcp_review_resume_v1.reviewed_permit_id` must select the held permit, the project and tenant must match, and the existing journey linkage must establish the same action, fact profile and exact request digest. Recompute the review transaction digest using the **held** permit ID and fingerprint, then independently check the approval requirement and transaction against that reviewed decision. The successor must satisfy its own signed requirements as well. Report the historical approval as authorizing the reviewed transaction only when this chain verifies. A required parent proof that is missing leaves the successor incomplete. A positively conflicting signed link violates the requirement.
+
+## Commitments and disclosure
+
+New commitments use `{"method":"keel.salted_sha256_jcs.v2","digest":"sha256:…"}`. Hash the RFC 8785 bytes of exactly this object.
+
+```json
+{
+  "profile": "keel.salted_sha256_jcs.v2",
+  "tenant_id": "<tenant>",
+  "permit_id": "<permit UUID>",
+  "approval_id": "<approval UUID or null for an authorization fact>",
+  "field_path": "/approver/display_commitment",
+  "salt": "<unpadded base64url of 24 random bytes>",
+  "value": "Fixture Approver"
+}
+```
+
+Use a fresh secret 192-bit salt per field per approval, including when the same value recurs. Preserve the value's JSON type and exact value. `field_path` is the canonical JSON Pointer relative to the statement or authorized facts. IDs and the path come from the authenticated target. Compare the full digest using the signed method. Legacy `keel.salted_sha256_jcs.v1` retains its original JCS preimage of `{profile,salt,value}`. Its weaker binding is reported as such.
+
+Named exports use the existing `body.selective_disclosures` array. An external `--openings` file has the same array shape. Each `keel.permit_selective_disclosure.v1` record has its existing `permit_id`, `disclosure_id`, `fact_profile_id`, `audience`, `reason`, `disclosed_at` and `fields`. An approval opening has `disposition: "opening"`, `path: "/approvals/<approval UUID>/<field…>"`, and `opening: {"nonce": "<salt>", "value": …}`. The UUID locates an authenticated statement, never a positional array index. The suffix beginning with the slash is the committed `field_path`. For a permit fact, the path directly locates the signed fact and `approval_id` in the preimage is JSON null. Read the comparison digest from that signed target. A digest supplied only by a disclosure has no authority. Reject a mismatched permit, profile, approval, field or salt before presenting a name. Only `opening` entries reveal commitments. Other existing dispositions, including `cleartext`, prove no commitment opening.
+
+Protected exports withhold openings. Named and Protected exports share the same decision and approvals. A matching disclosure changes only what the holder can read. An invalid supplied opening fails that presentation with `TAMPERED`, exit 1, even when the independent authorization check succeeds. Deleted material may be unrecoverable.
+
+## Assurance, sources and verdict
+
+Sign `assurance_profile.required_assurance` including the required integer `quorum` and boolean `phishing_resistant`, `hardware_key` and `timestamp`. Required quorum must agree with `approval_requirement.threshold`. `provided_evidence` lists the evidence kinds present at decision issuance, for example `recorded`, `identity-corroborated`, `cryptographically signed`, or `independently authorized`. Later statements have their own signatures. Compute `verified_assurance` from authenticated evidence and trust inputs. An empty list at issuance records no completed approvals at that time. Plans do not enter the signed assurance profile.
+
+Each claim preserves its provenance. Values are `Attested by Keel`, `Signed by IdP`, `Signed by credential (WebAuthn)`, `Attested by customer`, `Signed by provider` and `Independently timestamped`. The human output names the evidence source once per section. Stronger sources require verification of the corresponding independent signature or timestamp. Attribute Keel-signed OIDC validation to Keel.
+
+| Verdict | Exit | Evidence |
+| --- | --- | --- |
+| VERIFIED | 0 | The authentic evidence meets its required assurance. This includes a signed refusal with no execution evidence. |
+| INCOMPLETE | 1 | Authentic evidence is missing a requirement, for example an ALLOW issued without its required approvals. |
+| UNSATISFIED | 1 | Authentic evidence shows a violation, including a duplicate approver, wrong eligible group, requester approving their own request where forbidden, or execution after DENY. |
+| INSUFFICIENT ASSURANCE | 1 | The authenticated evidence falls below the customer's `--require-profile`. |
+| TAMPERED | 1 | Signed contents, a signature, a bound digest, or a presented opening fails its integrity check. |
+| UNTRUSTED SIGNER | 1 | The signer is unknown or outside the accepted trust policy or pin. |
+| UNSUPPORTED | 1 | The schema, algorithm or registry pin cannot be interpreted. Supply a reason code. |
+
+Exit 2 is reserved for invalid CLI usage. Existing JSON output keys remain compatible. Name the trust source explicitly. Missing signatures on required approvals lead to INCOMPLETE. A post-signing edit to a complete export fails the outer integrity check before policy evaluation. Protected and valid Named views yield the same verdict and quorum.
+
+## Core-only verification
+
+`--core-only` explicitly selects the independently signed decision and its individually signed, bound statements. Require a trusted decision key, recompute the signed resource-attribute and decision hashes, and verify all required approval statements. Evaluate openings against authenticated commitments. The holder can omit `signature_envelope`, `artifact_ref`, and optional openings. Treat all remaining outer-only facts (including dispatch, provider outcomes, display names and reported key status) as unverified. Never infer that a missing optional record establishes non-execution. Normal export verification always checks the complete outer signature. An invalid signature must never trigger an automatic core-only fallback.
+
+## Money and filenames
+
+Use JSON integers in minor units (`amount_minor`) plus the currency code (`currency`). JCS numbers must be exactly representable as safe integers. For example, USD 50.00 is `{"amount_minor":5000,"currency":"USD"}`.
+
+Lowercase the registry acronym, append a hyphen, the full lowercase permit UUID and `.json`. The acronym must match `^AI-P(T[A-Z]{1,6}|-[A-Z]{2,4})?$`. Examples include `ai-ptgga-<uuid>.json`, `ai-p-rs-<uuid>.json` and the fallback `ai-p-<uuid>.json`. Use the server's Content-Disposition filename for downloads.
+
+## Vector inputs
+
+Every case directory has `permit.json` and `expected.json` with the verdict and exit code. Use the shared manifest for every case, including `untrusted_signer`. Use `--core-only` for `disclosure_deleted`. The `named/openings.json` file can also be supplied externally with `protected/permit.json`. Protected, Named and disclosure-deleted share byte-identical signed decisions and approval statements. The wrong-opening and copied-opening fixtures are independently signed complete exports so that their disclosure checks are reached. The tampered fixture removes the approval after the outer signature. Legacy carries no new approval requirement. Regeneration replaces the complete cryptographic corpus together.
