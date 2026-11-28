@@ -1261,7 +1261,7 @@ def _verifier_safe_facts(
             continue
         key = path.removeprefix("/").replace("~1", "/").replace("~0", "~")
         signed_money = (
-            key.endswith("amount_minor")
+            key == "amount_minor"
             and type(facts.get(key)) is int
             and isinstance(facts.get("currency"), str)
             and field_spec.get("commitment_method") == "signed_cleartext"
