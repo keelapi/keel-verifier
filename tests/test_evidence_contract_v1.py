@@ -247,3 +247,27 @@ def test_opening_of_v2_field_alongside_older_pinned_fact(tmp_path, capsys):
     report = invoke(capsys, path, manifest=manifest)
     assert report["ok"], report.get("error")
     assert report["artifact"]["permit_evidence"]["opened"][field]["value"] == "fixture-recipient"
+
+
+def test_registry_hides_inapplicable_change_but_retains_required_sections(capsys):
+    from keel_verifier.permit_presentation import render_evidence_contract
+    from test_permit_exact_v2 import _generate_claim_body
+
+    report = invoke(capsys, FIXTURES / "verified/permit.json")
+    permit = report["artifact"]["permit"]
+    permit["semantic_binding"] = _generate_claim_body()["semantic_binding"]
+    rendered = render_evidence_contract(report, {})
+    assert rendered.startswith("AI-PTGT")
+    assert not any(line.startswith("Change ") for line in rendered.splitlines())
+    assert "Approval   " in rendered
+    assert "Execution  " in rendered
+
+
+def test_expected_change_without_values_has_one_missing_line(capsys):
+    from keel_verifier.permit_presentation import render_evidence_contract
+
+    report = invoke(capsys, FIXTURES / "verified/permit.json")
+    report["artifact"]["permit"]["authorization_facts"] = {}
+    lines = render_evidence_contract(report, {}).splitlines()
+    change = lines.index("Change     ✗ No signed change values recorded.")
+    assert lines[change + 1].startswith("Policy ")
