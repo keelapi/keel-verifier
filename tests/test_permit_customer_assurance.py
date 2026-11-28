@@ -30,6 +30,7 @@ def make(
     wrong_link=False,
     wrong_group=False,
     policy=True,
+    policy_fields=None,
 ):
     pack = Pack(tmp_path, monkeypatch)
     tenant_key = os.urandom(32)
@@ -69,6 +70,8 @@ def make(
             "key_id": customer_key["key_id"],
             "policy_snapshot_hash": contract.digest({"kind": "customer fixture"}),
         }
+        signed["policy_snapshot_hash"] = statement["policy_snapshot_hash"]
+        signed.update(policy_fields or {})
         statement["signature"] = "ed25519:" + contract.b64(customer.sign(rfc8785.dumps(statement)))
         attrs["customer_policy_signature_digest"] = contract.digest(statement)
         body["scope_evidence"].append(statement)
@@ -384,3 +387,59 @@ def test_pending_credential_quorum(tmp_path, monkeypatch, capsys, choice, mode, 
         credential = artifact["permit_evidence"]["credential_approval"]
         assert credential["pending_votes"] == 1 and credential["quorum"] == 0
         assert "Approval pending" in text and "Credential quorum pending · 1 of 2" in text
+
+
+
+def test_customer_endorsement_of_other_snapshot(tmp_path, monkeypatch, capsys):
+    body, pack = make(
+        tmp_path,
+        monkeypatch,
+        policy_fields={"policy_snapshot_hash": contract.digest({"different": True})},
+    )
+    artifact, text = verify(
+        tmp_path, capsys, body, pack, verdict="TAMPERED", profile={"customer_signed_policy": True}
+    )
+    assert artifact["reason_code"] == "CUSTOMER_POLICY_BINDING"
+    assert "Attested by customer" not in text
+
+
+@pytest.mark.parametrize("missing", ["policy_id", "policy_version", "policy_snapshot_hash"])
+def test_customer_endorsement_requires_each_signed_policy_field(tmp_path, monkeypatch, missing):
+    from keel_verifier.approval_evidence import EvidenceError
+    from keel_verifier.permit_assurance import verify_customer_policy
+
+    body, _ = make(tmp_path, monkeypatch)
+    del body["permit_decision"]["canonical_payload"][missing]
+    result = {}
+    with pytest.raises(EvidenceError) as exc:
+        verify_customer_policy(body, {}, result)
+    assert exc.value.code == "CUSTOMER_POLICY_BINDING"
+    assert "customer_policy_signature" not in result
+
+
+@pytest.mark.parametrize("omit_credential", [False, True])
+def test_protected_registration_needs_only_verifiable_fields(
+    tmp_path, monkeypatch, capsys, omit_credential
+):
+    body, pack = make(tmp_path, monkeypatch)
+    manifest = body["key_status_manifest"]
+    registered = manifest["keys"][0]
+    del registered["aaguid"], registered["attestation_statement"]
+    if omit_credential:
+        del registered["credential_id"]
+    manifest["manifest_hash"] = verifier._key_status_manifest_hash_from_payload(manifest)
+    manifest["signature"] = contract.b64(
+        pack.binding_private.sign(manifest["manifest_hash"].encode())
+    )
+    artifact, text = verify(
+        tmp_path,
+        capsys,
+        body,
+        pack,
+        profile={"phishing_resistant": True},
+        verdict="UNTRUSTED SIGNER" if omit_credential else "VERIFIED",
+    )
+    if omit_credential:
+        assert artifact["reason_code"] == "CO_SIGNATURE_KEY_MANIFEST_UNTRUSTED"
+    else:
+        assert "Signed by credential (WebAuthn)" in text

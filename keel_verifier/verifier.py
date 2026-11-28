@@ -11958,7 +11958,11 @@ def _key_status_manifest_schema_error(manifest: Any) -> str | None:
         }
         is_co_signer = entry.get("key_scope") == "co_signer"
         required = co_signer_required if is_co_signer else base_required
-        if set(entry) != required:
+        # Protected registration manifests omit both identifying attestation fields.
+        allowed_shapes = [required]
+        if is_co_signer:
+            allowed_shapes.append(required - {"aaguid", "attestation_statement"})
+        if set(entry) not in allowed_shapes:
             return f"key-status keys[{index}] fields do not match v1"
         if not _is_uuid_str(entry.get("account_id")):
             return f"key-status keys[{index}].account_id must be a UUID string"

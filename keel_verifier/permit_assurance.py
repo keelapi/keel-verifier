@@ -232,11 +232,11 @@ def verify_customer_policy(body, profile, result):
         pin == digest(statement)
         and payload.get("resource_attributes_canonical_hash")
         and statement["tenant_id"] == attrs.get("tenant_id", payload.get("org_id"))
-        and (not payload.get("policy_id") or statement["policy_id"] == payload["policy_id"])
-        and (
-            not payload.get("policy_version")
-            or str(statement["policy_version"]) == str(payload["policy_version"])
-        ),
+        and statement["policy_id"] == payload.get("policy_id")
+        and type(payload.get("policy_version")) in {str, int}
+        and str(payload["policy_version"]) != ""
+        and str(statement["policy_version"]) == str(payload["policy_version"])
+        and statement["policy_snapshot_hash"] == payload.get("policy_snapshot_hash"),
         "TAMPERED",
         "CUSTOMER_POLICY_BINDING",
         "Customer policy statement does not match the signed decision.",

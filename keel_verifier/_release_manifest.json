@@ -399,7 +399,7 @@
     "keel_verifier/keys/keel_checkpoint.pub.json": "4b22dcfd53e591dba8a6d6546099c50f1019e8f714234316fb8bbeae560bbd8a",
     "keel_verifier/monitor.py": "29c14ce3eb444a0517221743e908bdc65c130941bf734a55be9a971d00552354",
     "keel_verifier/native_action.py": "c9c33a73d7d5575914d897998078b882977077bb9fc9cbd42e863ad1e6257345",
-    "keel_verifier/permit_assurance.py": "1e4ff9adc9632ec1bfc518740f15aa31adc4794562d2df7ddceaf924bd6d70b8",
+    "keel_verifier/permit_assurance.py": "8ba476aabcf74582fa5dcbe558010eddf57bed3a8fb98bd7b4e51306267e6763",
     "keel_verifier/permit_co_signature.py": "d059336d8965110812a33b93932df9387c46b641093a0e7a309ea46ff4c4cbf0",
     "keel_verifier/permit_exact.py": "38335f7e806bf3b300cb1d4308064b7ee0a4bb5c01d8528f0debf979a8fb1357",
     "keel_verifier/permit_exact_v2.py": "b20531037b2f156f93189b83a040262f359d60287bca24cc3a0dc23f41aca002",
@@ -413,7 +413,7 @@
     "keel_verifier/semantics.py": "c34e9322063ee2e527f824e9cd5dc8a3eb869137cbf85516e0aef5014366d6a2",
     "keel_verifier/standing_approval.py": "89a007ce776e12f512c0fc1c67cc9af5fcc00112771e76afb75317f442409508",
     "keel_verifier/verdicts.py": "85d9672d44b82b53bd31d95e5cccc262801e312484c54860daccedd338d8b496",
-    "keel_verifier/verifier.py": "19869a67c4b49868983e84de9225d6649995ec47ce7e35132d3f547bc3891c5d",
+    "keel_verifier/verifier.py": "0889ef9862adee3046954a28d736963b9e7ffa385110691571be5f81abdb83ca",
     "keel_verifier/verifier_output_render.py": "af29253b764dce39d8c2a04a25155eca63ad2524437040fdd248d891196424f6",
     "keel_verifier/work_chain.py": "9a026a140a5f62dad1d2e395e79d627a1b26c888fee07ffb0c5cfe568d865bf7",
     "keel_verifier/work_chain_v2.py": "2b5135dc7708d58bb46b756b85afa4536143253c5e1202511a8e6edfbb444a14"
