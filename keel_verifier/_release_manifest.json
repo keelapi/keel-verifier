@@ -401,7 +401,7 @@
     "keel_verifier/native_action.py": "c9c33a73d7d5575914d897998078b882977077bb9fc9cbd42e863ad1e6257345",
     "keel_verifier/permit_co_signature.py": "d059336d8965110812a33b93932df9387c46b641093a0e7a309ea46ff4c4cbf0",
     "keel_verifier/permit_exact.py": "38335f7e806bf3b300cb1d4308064b7ee0a4bb5c01d8528f0debf979a8fb1357",
-    "keel_verifier/permit_exact_v2.py": "79a5ed06989845759737ebbf19dcd1f658a530738f327abd8dd6f06bc3a7bb60",
+    "keel_verifier/permit_exact_v2.py": "907bfcb13ca18ddef17726fd33c3ab0997551edac2a6be465f90d40d908b8977",
     "keel_verifier/permit_package.py": "439615141af6a8e110c5a52d9709b2b959048bf91ffe100ee302d62c0dee3185",
     "keel_verifier/permit_presentation.py": "f6109829b9c38e875c08b711a5baecd52bb5d11bddbfbfb0ed52729d574a5f54",
     "keel_verifier/report_render.py": "8ff14fd1867093c4c8e2f00f8ff4f0375fc069c3537b35b5a834fb433cde97d5",
