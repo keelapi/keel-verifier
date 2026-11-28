@@ -146,6 +146,39 @@ def test_signed_v2_review(tmp_path, capsys, keys, template, case, verdict, reaso
         assert ("review: partial view (2 withheld)" in text) == partial
 
 
+def test_changed_requester_alone_invalidates_existing_approval(tmp_path, capsys, keys, template):
+    binding, outer, tenant_key, manifest = keys
+    body = fixtures.make_decision(template, binding, tenant_key, review_v2=True)
+    fixtures.add_approval(body, binding, tenant_key, str(UUID(int=54)), nonce=os.urandom(24))
+    modes = [[], ["--core-only"]]
+    positive = list(
+        check_bundle(
+            tmp_path,
+            capsys,
+            fixtures.export(body, outer),
+            manifest,
+            ("VERIFIED", None, 0),
+            modes=modes,
+        )
+    )
+    assert len(positive) == 2
+
+    attrs = body["permit_decision"]["resource_attributes_json"]
+    attrs["requester_principal_id"] = fixtures.principal(tenant_key, "other-fixture-requester")
+    refresh_decision(body, binding)
+    changed = list(
+        check_bundle(
+            tmp_path,
+            capsys,
+            fixtures.export(body, outer),
+            manifest,
+            ("TAMPERED", "APPROVAL_BINDING", 1),
+            modes=modes,
+        )
+    )
+    assert len(changed) == 2
+
+
 @pytest.mark.parametrize("reuse", [False, True])
 def test_nonce_across_the_two_signed_permits_in_a_journey(tmp_path, capsys, keys, template, reuse):
     binding, outer, tenant_key, manifest = keys
