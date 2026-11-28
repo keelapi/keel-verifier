@@ -681,25 +681,35 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
             lines.append(
                 f"  Reviewed Permit {historical['decision']['permit_id']} · {historical['quorum']} checked approval(s)"
             )
-        for review in approval.get("approvals", []):
-            path = "/approvals/" + review["approval_id"] + "/approver/display_commitment"
-            name = approval["opened"].get(path, {}).get("value")
-            identity = (
-                _display_value(name)
-                if name is not None
-                else "Principal " + review["principal_id"].split(":")[-1][:12]
-            )
-            lines.append(
-                f"  {identity} · {review['group']} · {_display_code(review['method'])} · {review['decision']} {review['signed_at']}"
-            )
-            lines.append(
-                f"  Sign-in {review['auth_time']} · {', '.join(_display_code(code) for code in review['amr'])} · group checked {review['checked_at']}"
-            )
-            lines.append(f"  Reviewed document {review['reviewed_document_digest']}")
-            if "challenge_nonce_digest" in review:
-                lines.append(
-                    f"  Challenge {review['challenge_nonce_digest']} · issued {review['challenge_issued_at']}"
+        review_sources = [approval]
+        if historical and result.get("approvals"):
+            review_sources.append(result)
+        for source in review_sources:
+            if source is result and historical:
+                lines.append("  Execution permit approvals")
+                if source.get("review_withheld_count"):
+                    lines.append(
+                        f"  review: partial view ({source['review_withheld_count']} withheld)"
+                    )
+            for review in source.get("approvals", []):
+                path = "/approvals/" + review["approval_id"] + "/approver/display_commitment"
+                name = source["opened"].get(path, {}).get("value")
+                identity = (
+                    _display_value(name)
+                    if name is not None
+                    else "Principal " + review["principal_id"].split(":")[-1][:12]
                 )
+                lines.append(
+                    f"  {identity} · {review['group']} · {_display_code(review['method'])} · {review['decision']} {review['signed_at']}"
+                )
+                lines.append(
+                    f"  Sign-in {review['auth_time']} · {', '.join(_display_code(code) for code in review['amr'])} · group checked {review['checked_at']}"
+                )
+                lines.append(f"  Reviewed document {review['reviewed_document_digest']}")
+                if "challenge_nonce_digest" in review:
+                    lines.append(
+                        f"  Challenge {review['challenge_nonce_digest']} · issued {review['challenge_issued_at']}"
+                    )
         if any(
             opening.get("method") == "keel.salted_sha256_jcs.v1"
             for opening in result["opened"].values()

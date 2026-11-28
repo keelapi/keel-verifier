@@ -550,6 +550,18 @@ def evaluate(
             "UNSATISFIED", "REFUSAL_EXECUTED", "Dispatch recorded after a signed refusal."
         )
     rows = {}
+    statements = [
+        row
+        for row in body.get("scope_evidence", [])
+        if isinstance(row, dict) and str(row.get("version", "")).startswith("permit.idp_approval.")
+    ]
+    require(
+        "approval_requirement" in attrs
+        or not any(row["version"] == STATEMENT_V2 for row in statements),
+        "TAMPERED",
+        "APPROVAL_BINDING",
+        "A v2 approval has no matching signed review requirement.",
+    )
     if nonce_digests is None:
         nonce_digests = set()
     new_review = "full_request_hash" in attrs or "review_withheld_count" in attrs
@@ -600,11 +612,7 @@ def evaluate(
                 "Review transaction digest mismatch.",
             )
         distinct = set()
-        for row in body.get("scope_evidence", []):
-            if not isinstance(row, dict) or not str(row.get("version", "")).startswith(
-                "permit.idp_approval."
-            ):
-                continue
+        for row in statements:
             require(
                 row["version"] in (STATEMENT, STATEMENT_V2),
                 "UNSUPPORTED",
@@ -655,6 +663,7 @@ def evaluate(
             )
             if row["version"] == STATEMENT_V2:
                 result["approvals"][-1].update(
+                    version=row["version"],
                     challenge_nonce_digest=row["challenge_nonce_digest"],
                     challenge_issued_at=row["challenge_issued_at"],
                 )
