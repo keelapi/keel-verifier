@@ -15672,8 +15672,257 @@ def _check_permit_integrity(body, args, dispatch_time, observed_dispatch, receip
     return bool(stamp and (not observed_dispatch or stamp.get("no_later_than_recorded_dispatch")))
 
 
+def _approval_credentials(body, args, result, decision_claim, grants, required, claims):
+    """Adjudicate the Keel-registered credential, then its distinct approver quorum."""
+    from keel_verifier.approval_evidence import require
+
+    decision = body["permit_decision"]
+    attrs = decision["resource_attributes_json"]
+    supplemental = attrs.get("review_transaction_webauthn_requirement_v1")
+    native = attrs.get("permit_co_signature_requirement_v1")
+    if body.get("profile") not in SUPPORTED_CO_SIGNATURE_PROFILES:
+        rows = [
+            row
+            for row in body.get("scope_evidence", [])
+            if isinstance(row, dict) and row.get("version") == "permit.review_webauthn.v1"
+        ]
+        require(
+            len(rows) <= 1,
+            "TAMPERED",
+            "CREDENTIAL_SLOT_DUPLICATE",
+            "Multiple review credential slots were supplied.",
+        )
+        if rows:
+            allowed = {
+                "version",
+                "key_status_manifest",
+                "co_signature_evidence",
+                "co_signature_quorum_evidence",
+            }
+            require(
+                not (set(rows[0]) - allowed),
+                "UNSUPPORTED",
+                "CREDENTIAL_SLOT_FORMAT",
+                "Unsupported review credential slot.",
+            )
+            body = {**body, **{k: v for k, v in rows[0].items() if k != "version"}}
+    entries = _co_signature_evidence_entries(body, payload_type=PERMIT_CO_SIGNATURE_V2_CLAIM_NAME)
+    quorum = body.get("co_signature_quorum_evidence")
+    rule = supplemental if supplemental is not None else native
+    if not entries and quorum is None and rule is None:
+        return
+    if getattr(args, "core_only", False):
+        require(
+            not rule or not required,
+            "INCOMPLETE",
+            "CREDENTIAL_ENVELOPE_MISSING",
+            "The signed credential requirement needs its authenticated export context.",
+        )
+        return
+    if not entries and not quorum:
+        require(
+            not rule or not required,
+            "INCOMPLETE",
+            "CREDENTIAL_APPROVAL_MISSING",
+            "The signed credential requirement has no matching approval.",
+        )
+        return
+    require(
+        not getattr(args, "self_attested", False),
+        "UNTRUSTED SIGNER",
+        "CREDENTIAL_ENVELOPE_UNTRUSTED",
+        "Credential registration and quorum context need an independently trusted export.",
+    )
+    manifest = body.get("key_status_manifest")
+    require(
+        isinstance(manifest, dict),
+        "INCOMPLETE",
+        "CREDENTIAL_MANIFEST_MISSING",
+        "The signed credential registration manifest is absent.",
+    )
+    require(
+        _key_status_manifest_hash_from_payload(manifest) == manifest.get("manifest_hash"),
+        "TAMPERED",
+        "CREDENTIAL_MANIFEST_HASH",
+        "Credential registry content differs from its signed digest.",
+    )
+    member = _co_signature_claim_from_document(
+        export_document=body,
+        pack_integrity_verified=True,
+        pinned_key_manifest_source=_key_manifest_source_for_args(args),
+        claim_name=PERMIT_CO_SIGNATURE_V2_CLAIM_NAME,
+        decision_claim=decision_claim,
+        enforce_user_verification=True,
+    )
+
+    def checked(claim):
+        if not any(existing.name == claim.name for existing in claims):
+            claims.append(claim)
+        failure = next(
+            (subject for subject in claim.subjects if subject.verdict != "supported"), None
+        )
+        if failure is None and claim.aggregate_verdict == "supported":
+            return
+        code = failure.reason_code if failure else claim.reason_code
+        verdict = {"insufficient_evidence": "INCOMPLETE", "unverifiable_scope": "UNSUPPORTED"}.get(
+            claim.aggregate_verdict, "TAMPERED"
+        )
+        if code in {
+            "CO_SIGNATURE_KEY_MANIFEST_UNTRUSTED",
+            "CO_SIGNATURE_KEY_NOT_TRUSTED",
+            "CO_SIGNATURE_KEY_NOT_VALID",
+        }:
+            verdict = "UNTRUSTED SIGNER"
+        if code and any(
+            word in code for word in ("DUPLICATE", "INELIGIBLE", "SEPARATION", "TIMEOUT")
+        ):
+            verdict = "UNSATISFIED"
+        require(False, verdict, code, failure.message if failure else claim.message)
+
+    checked(member)
+    tenant = attrs.get("tenant_id", decision["canonical_payload"].get("org_id"))
+    if supplemental is None and not tenant:
+        tenant = decision["canonical_payload"].get("project_id")
+    require(
+        tenant and manifest.get("account_id") == tenant,
+        "TAMPERED",
+        "CREDENTIAL_TENANT",
+        "The signed credential registry belongs to a different tenant.",
+    )
+    result["credential_approval"] = {
+        "signatures": len(member.subjects),
+        "quorum": 0,
+        "provenance": "Signed by credential (WebAuthn)",
+    }
+    if not quorum and rule is None:
+        return
+    # Adjudicate the review-only alias using precisely the native requirement check.
+    # The original signed attributes have already been verified against this decision.
+    require(
+        decision["canonical_payload"].get("resource_attributes_canonical_hash"),
+        "INCOMPLETE",
+        "CREDENTIAL_REQUIREMENT_UNBOUND",
+        "This binding version does not authenticate the credential policy.",
+    )
+    document = body
+    if supplemental is not None:
+        require(
+            native is None or native == supplemental,
+            "TAMPERED",
+            "CREDENTIAL_REQUIREMENT_CONFLICT",
+            "Signed review and authority credential requirements disagree.",
+        )
+        document = {
+            **body,
+            "permit_decision": {
+                **decision,
+                "resource_attributes_json": {
+                    **attrs,
+                    "permit_co_signature_requirement_v1": supplemental,
+                },
+            },
+        }
+    checked(
+        _adjudicate_permit_co_signature_quorum_v1(
+            export_document=document, decision_claim=decision_claim, member_claim=member
+        )
+    )
+    if quorum["requirement"]["role"] != "approver":
+        result["credential_approval"]["role"] = "witness"
+        return
+    references = {(ref["co_signer_id"], ref["claim_digest"]) for ref in quorum["co_signature_refs"]}
+    counted = {signer for signer, _ in references}
+    linked = set()
+    distinct_keys = set()
+    if supplemental is not None:
+        approved = {
+            row["approver"]["principal_id"]: row["eligibility"]["group"]
+            for row in grants.values()
+            if row["decision"] == "approve"
+        }
+        rule = quorum["requirement"]
+        selectors = rule.get("signer_set")
+        require(
+            isinstance(selectors, list) and selectors,
+            "INCOMPLETE",
+            "CREDENTIAL_SELECTOR_MISSING",
+            "The signed supplemental review policy must identify eligible signers.",
+        )
+        for entry in entries:
+            claim = entry["claim"]
+            if (claim["co_signer_id"], _prefixed_sha256(rfc8785.dumps(claim))) not in references:
+                continue
+            key = _find_co_signer_key_entry(
+                manifest, key_id=claim["key_id"], co_signer_id=claim["co_signer_id"]
+            )
+            meta = key.get("metadata") or {}
+            principal = meta.get("reviewer_principal_id")
+            require(
+                key["account_id"] == tenant and key["public_key_cose"] not in distinct_keys,
+                "UNSATISFIED",
+                "CREDENTIAL_REGISTRATION_SCOPE",
+                "Distinct eligible signers require distinct registered keys in this tenant.",
+            )
+            distinct_keys.add(key["public_key_cose"])
+            require(
+                meta.get("project_id") == decision["canonical_payload"]["project_id"]
+                and principal in approved,
+                "UNSATISFIED",
+                "CREDENTIAL_REVIEWER_MISMATCH",
+                "Credential registration does not match an eligible signed approval in this project.",
+            )
+            require(
+                any(
+                    selector == {"group": approved[principal]}
+                    or selector == {"user_id": claim["co_signer_id"]}
+                    for selector in selectors
+                ),
+                "UNSATISFIED",
+                "CREDENTIAL_SELECTOR_MISMATCH",
+                "The registered signer and recorded eligibility do not satisfy the signed credential selector.",
+            )
+            if rule.get("separation_of_duties"):
+                requester = attrs.get("requester_principal_id")
+                require(
+                    requester,
+                    "INCOMPLETE",
+                    "CREDENTIAL_REQUESTER_MISSING",
+                    "The signed requester identity is missing.",
+                )
+                require(
+                    principal != requester,
+                    "UNSATISFIED",
+                    "CREDENTIAL_REQUESTER_APPROVED",
+                    "The registered requester cannot count toward a separated credential quorum.",
+                )
+            require(
+                principal not in linked,
+                "UNSATISFIED",
+                "CREDENTIAL_REVIEWER_DUPLICATE",
+                "Multiple credentials cannot count the same approving principal twice.",
+            )
+            linked.add(principal)
+    proof = result["credential_approval"]
+    minimum = quorum["requirement"]["min_approvals"]
+    if minimum == "all":
+        minimum = len(quorum["eligible_co_signer_ids"])
+    elif isinstance(minimum, dict):
+        minimum = minimum["n"]
+    proof.update(
+        quorum=len(counted),
+        required_quorum=minimum,
+        eligibility_provenance="Attested by Keel",
+        role="approver",
+        linked_principals=sorted(linked),
+    )
+    result["verified_assurance"]["phishing_resistant"] = bool(counted)
+    result["verified_assurance"]["quorum"] = max(
+        len(counted), result["verified_assurance"]["quorum"]
+    )
+
+
 def _apply_approval_evidence(
-    body, args, artifact, claims, *, approval_needed=None, parent_verified=False
+    body, args, artifact, claims, *, approval_needed=None, parent_verified=False, check_idp=True
 ):
     from keel_verifier.approval_evidence import EvidenceError, evaluate, require
     from keel_verifier.permit_exact_v2 import _signed_maximum_uses
@@ -15781,6 +16030,12 @@ def _apply_approval_evidence(
                 times if isinstance(times, dict) else {},
                 integrity,
             ),
+            check_credentials=lambda result, rows, required: _approval_credentials(
+                body, args, result, decision_claim, rows, required, claims
+            ),
+            customer_profile=getattr(args, "customer_profile", None),
+            idp_records=getattr(args, "okta_records", None) if check_idp else None,
+            compare_customer_profile=not parent_verified,
             external=getattr(args, "openings", None),
             core_only=core,
             observed_dispatch=dispatch,
@@ -15980,6 +16235,9 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
         is_exact = isinstance(profile, str) and profile.startswith("keel.permit_exact/")
         if getattr(args, "core_only", False):
             return _core_permit_report(args, bundle, artifact)
+        if (getattr(args, "customer_profile", None) is not None or getattr(args, "okta_records", None) is not None) and not is_exact and profile not in (SUPPORTED_CO_SIGNATURE_PROFILES | {"keel.mcp_review_journey/v1"}):
+            artifact.update(evidence_verdict="UNSUPPORTED", reason_code="ASSURANCE_PROFILE_UNSUPPORTED")
+            return _export_report(ok=False, exit_code=1, artifact=artifact, claims=[], error="Customer assurance checks require a supported AI Permit.")
         if getattr(args, "openings", None) and not is_exact:
             return _export_report(ok=False, exit_code=1, artifact=artifact, claims=[],
                                   error="External openings require a supported exact Permit.")
@@ -16255,6 +16513,7 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
         if exact_profile == "keel.mcp_review_journey/v1":
             artifact["evidence_trust"] = _evidence_trust_label(args)
             if ok:
+                reviewed_evidence = {}
                 for slot in ("reviewed_permit_bundle", "execution_permit_bundle"):
                     nested = body.get(slot)
                     if not isinstance(nested, dict):
@@ -16284,6 +16543,7 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
                         child_claims,
                         approval_needed=approved,
                         parent_verified=True,
+                        check_idp=slot == "reviewed_permit_bundle",
                     )
                     claims.extend(child_claims[1:])
                     if issue:
@@ -16298,11 +16558,36 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
                     elif reviewed_evidence.get("approvals"):
                         child["permit_evidence"]["reviewed_approval"] = reviewed_evidence
                     artifact.update(child)
+                if ok and getattr(args, "customer_profile", None) is not None:
+                    from keel_verifier.permit_assurance import compare_profile
+                    from keel_verifier.approval_evidence import EvidenceError
+
+                    final = artifact["permit_evidence"]
+                    # Review authority is bound to the reviewed Permit. The child
+                    # carries its own execution timing and policy snapshot.
+                    if final is not reviewed_evidence and reviewed_evidence:
+                        for name in (
+                            "quorum",
+                            "phishing_resistant",
+                            "hardware_key",
+                            "identity_corroborated",
+                        ):
+                            if name in reviewed_evidence["verified_assurance"]:
+                                final["verified_assurance"][name] = reviewed_evidence[
+                                    "verified_assurance"
+                                ][name]
+                        if "credential_approval" in reviewed_evidence:
+                            final["credential_approval"] = reviewed_evidence["credential_approval"]
+                    try:
+                        compare_profile(args.customer_profile, final)
+                    except EvidenceError as exc:
+                        ok, error = False, str(exc)
+                        artifact.update(evidence_verdict=exc.verdict, reason_code=exc.code)
             else:
                 artifact["evidence_verdict"], artifact["reason_code"] = _evidence_failure(
                     claims, artifact
                 )
-        if is_exact:
+        if is_exact or exact_profile in SUPPORTED_CO_SIGNATURE_PROFILES:
             artifact["evidence_trust"] = _evidence_trust_label(args)
             if ok:
                 artifact["export_key_id"]=bundle["signature_envelope"].get("public_key_id")
@@ -17908,7 +18193,7 @@ def _cmd_export(args: argparse.Namespace) -> int:
             )
             return 1
         if (isinstance(bundle, dict) and isinstance(bundle.get("body"), dict)
-                and str(bundle["body"].get("profile","")).startswith("keel.permit_exact/")) or getattr(args,"core_only",False) or getattr(args,"openings",None):
+                and str(bundle["body"].get("profile","")).startswith("keel.permit_exact/")) or getattr(args,"core_only",False) or getattr(args,"openings",None) or getattr(args,"customer_profile",None) is not None or getattr(args,"okta_records",None) is not None:
             checked = verify_export_structured(args)
             if not checked.ok or getattr(args, "core_only", False):
                 print(render_human(checked.to_dict(), session=_human_report_session(args.export_file)))

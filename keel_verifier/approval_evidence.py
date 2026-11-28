@@ -399,6 +399,10 @@ def evaluate(
     *,
     verify_signature,
     check_integrity=None,
+    check_credentials=None,
+    customer_profile=None,
+    idp_records=None,
+    compare_customer_profile=True,
     external=None,
     core_only=False,
     approval_needed=None,
@@ -481,6 +485,7 @@ def evaluate(
             "UNSATISFIED", "REFUSAL_EXECUTED", "Dispatch recorded after a signed refusal."
         )
     rows = {}
+    enforce = choice == "allow" if approval_needed is None else approval_needed
     if "approval_requirement" in attrs:
         req = attrs["approval_requirement"]
         require(
@@ -563,7 +568,8 @@ def evaluate(
                 }
             )
         result["quorum"] = result["verified_assurance"]["quorum"] = len(distinct)
-        enforce = choice == "allow" if approval_needed is None else approval_needed
+        if check_credentials:
+            check_credentials(result, rows, enforce)
         if enforce:
             require(
                 not any(r["decision"] == "reject" for r in rows.values()),
@@ -583,6 +589,14 @@ def evaluate(
                 "APPROVAL_PERSON_MAPPING",
                 "Independent person mapping is missing.",
             )
+            if required["phishing_resistant"]:
+                require(
+                    (result.get("credential_approval") or {}).get("quorum", 0)
+                    >= max(1, req["threshold"]),
+                    "INCOMPLETE",
+                    "ASSURANCE_REQUIRED",
+                    "Required credential quorum has not been established.",
+                )
             for k in ("phishing_resistant", "hardware_key", "timestamp"):
                 require(
                     not required[k] or result["verified_assurance"][k],
@@ -590,6 +604,8 @@ def evaluate(
                     "ASSURANCE_REQUIRED",
                     f"Required {k} evidence has not been established.",
                 )
+    elif check_credentials:
+        check_credentials(result, rows, enforce)
     disclosures = body.get("selective_disclosures", [])
     if external:
         try:
@@ -619,4 +635,10 @@ def evaluate(
         tenant_id=attrs.get("tenant_id"),
         permit_id=payload["permit_id"],
     )
+    from keel_verifier.permit_assurance import compare_profile, corroborate, verify_customer_policy
+    verify_customer_policy(body, customer_profile, result)
+    if idp_records is not None:
+        corroborate(idp_records, rows, result)
+    if customer_profile is not None and compare_customer_profile:
+        compare_profile(customer_profile, result)
     return result

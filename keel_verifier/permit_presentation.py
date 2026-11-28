@@ -591,7 +591,8 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
             ):
                 if decision.get(key) is not None:
                     lines.append(f"  {label}  {_display_value(decision[key])}")
-        req = result.get("requirement")
+        approval = result.get("reviewed_approval") or result
+        req = approval.get("requirement")
         standing = summary.get("standing_approval")
         if standing:
             statement = "covered by standing approval · no per-action human review"
@@ -605,26 +606,53 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
             statement = "not required by policy"
         else:
             group = req.get("eligible") if isinstance(req.get("eligible"), dict) else {}
-            statement = (
-                f"{result['quorum']} of {req['threshold']} · {group.get('group', 'group unknown')}"
-            )
+            statement = f"{approval['quorum']} of {req['threshold']} · {group.get('group', 'group unknown')}"
             if group.get("group_name"):
                 statement += f" ({_display_value(group['group_name'])})"
-        approvals = result.get("approvals", [])
+        customer = result.get("customer_policy_signature")
+        if customer:
+            lines.append(
+                "  Customer policy signature · "
+                + (
+                    "Attested by customer · " + customer["key_id"]
+                    if customer["status"] == "verified"
+                    else customer["status"]
+                )
+            )
+        credential = approval.get("credential_approval")
+        approvals = approval.get("approvals", [])
         if report.get("ok") and isinstance(req, dict) and req.get("threshold") and approvals:
             identities = []
             for review in approvals:
                 path = "/approvals/" + review["approval_id"] + "/approver/display_commitment"
-                name = result["opened"].get(path, {}).get("value")
+                name = approval["opened"].get(path, {}).get("value")
                 identities.append(
                     _display_value(name)
                     if name is not None
                     else "Principal " + review["principal_id"].split(":")[-1][:12]
                 )
-            statement = f"verified · {result['quorum']} of {req['threshold']} · Approved by {', '.join(identities)}"
+            statement = f"verified · {approval['quorum']} of {req['threshold']} · Approved by {', '.join(identities)}"
             lines.append(f"Approval {statement} · Attested by Keel")
+        elif report.get("ok") and credential and credential.get("quorum"):
+            lines.append(
+                f"Approval verified · {credential['quorum']} of {credential['required_quorum']} registered credential approvers"
+            )
         else:
             lines.append(f"Approval   {statement} · Attested by Keel")
+        if credential:
+            lines.append(
+                f"  Transaction-bound signature independently verified · Signed by credential (WebAuthn) · {credential['signatures']} signature(s)"
+            )
+            if credential.get("quorum"):
+                lines.append(
+                    f"  Credential quorum · {credential['quorum']} distinct eligible approver(s) · registration and eligibility attested by Keel"
+                )
+            elif credential.get("role") == "witness":
+                lines.append("  Post-execution witness credential")
+        if approval.get("idp_corroboration"):
+            lines.append(
+                "  Sign-in corroborated by customer-supplied Okta records · approval recorded by Keel"
+            )
         if report.get("error"):
             lines.append(f"  {report['error']}")
         historical = result.get("reviewed_approval")
@@ -632,9 +660,9 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
             lines.append(
                 f"  Reviewed Permit {historical['decision']['permit_id']} · {historical['quorum']} checked approval(s)"
             )
-        for review in result.get("approvals", []):
+        for review in approval.get("approvals", []):
             path = "/approvals/" + review["approval_id"] + "/approver/display_commitment"
-            name = result["opened"].get(path, {}).get("value")
+            name = approval["opened"].get(path, {}).get("value")
             identity = (
                 _display_value(name)
                 if name is not None
