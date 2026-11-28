@@ -535,11 +535,11 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
         )
     else:
         choice = decision["decision"]
-        lines.append(
-            f"Decision   {choice.upper()} · {decision.get('action_name')} · Attested by Keel"
-        )
+        action = summary.get("authorized_action") or decision.get("action_name")
+        lines.append(f"Decision   {choice.upper()} · {action} · Attested by Keel")
         for label, key in (
             ("Permit", "permit_id"),
+            ("Account", "account_id"),
             ("Subject", "subject_id"),
             ("Project", "project_id"),
             ("Linked", "parent_permit_id"),
@@ -556,7 +556,17 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
             lines.append("  Sandbox / dry run")
         change_lines = []
         for field in change_fields:
+            before = facts.get(field.get("observed_before"))
+            after = facts.get(field.get("expected_after"))
+            transition = type(before) is bool and type(after) is bool
+            if transition:
+                change_lines.append(
+                    f"  {field['label']} · observed before → expected after  "
+                    f"{_display_value(before)} → {_display_value(after)}"
+                )
             for stage in ("observed_before", "authorized", "expected_after", "observed_after"):
+                if transition and stage in {"observed_before", "expected_after"}:
+                    continue
                 key = field.get(stage)
                 if key and key in facts and facts[key] is not None:
                     value = facts[key]
@@ -566,9 +576,12 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
                         continue
                     if "/" + key in result["opened"]:
                         value = result["opened"]["/" + key]["value"]
-                    change_lines.append(
-                        f"  {field['label']} · {stage.replace('_', ' ')}  {_display_value(value)}"
-                    )
+                    label = field["label"]
+                    display = _display_value(value)
+                    if key.endswith("amount_minor") and type(value) is int and facts.get("currency"):
+                        display = _display_money(value, facts["currency"])
+                        label = label.removesuffix(" (minor units)")
+                    change_lines.append(f"  {label} · {stage.replace('_', ' ')}  {display}")
             if field.get("provider_attested_after"):
                 # The baseline records Keel's observations. It has no independent
                 # asymmetric provider receipt that authenticates an after-value.
@@ -639,7 +652,8 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
                 f"Approval verified · {credential['quorum']} of {credential['required_quorum']} registered credential approvers"
             )
         else:
-            lines.append(f"Approval   {statement} · Attested by Keel")
+            source = " · Attested by Keel" if req is not None else ""
+            lines.append(f"Approval   {statement}{source}")
         if credential:
             lines.append(
                 f"  Transaction-bound signature independently verified · Signed by credential (WebAuthn) · {credential['signatures']} signature(s)"
@@ -674,10 +688,10 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
                 else "Principal " + review["principal_id"].split(":")[-1][:12]
             )
             lines.append(
-                f"  {identity} · {review['group']} · {review['method']} · {review['decision']} {review['signed_at']}"
+                f"  {identity} · {review['group']} · {_display_code(review['method'])} · {review['decision']} {review['signed_at']}"
             )
             lines.append(
-                f"  Sign-in {review['auth_time']} · {', '.join(review['amr'])} · group checked {review['checked_at']}"
+                f"  Sign-in {review['auth_time']} · {', '.join(_display_code(code) for code in review['amr'])} · group checked {review['checked_at']}"
             )
             lines.append(f"  Reviewed document {review['reviewed_document_digest']}")
         if any(
@@ -779,7 +793,34 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
     return "\n".join([*lines, " · ".join(footer)])
 
 
+def _display_money(amount: int, currency: str) -> str:
+    # Exact exponents for currencies recognized here. Keep the signed minor units
+    # explicit for other currency codes instead of assuming a decimal scale.
+    if currency in {"USD", "EUR", "GBP", "CAD", "AUD", "CHF", "CNY", "INR", "NZD"}:
+        places = 2
+    elif currency in {"JPY", "KRW", "CLP", "VND"}:
+        places = 0
+    elif currency in {"BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"}:
+        places = 3
+    elif currency in {"CLF", "UYW"}:
+        places = 4
+    else:
+        return f"{amount} minor units {_display_value(currency)}"
+    whole, fraction = divmod(abs(amount), 10**places)
+    decimals = f".{fraction:0{places}d}" if places else ""
+    sign = "-" if amount < 0 else ""
+    return f"{sign}{whole}{decimals} {currency}"
+
+
+def _display_code(code: str) -> str:
+    return {"okta_sso": "Okta SSO", "webauthn": "WebAuthn", "mfa": "MFA", "pwd": "password"}.get(
+        code, _display_value(code)
+    )
+
+
 def _display_value(value: Any) -> str:
+    if isinstance(value, bool):
+        return "yes" if value else "no"
     if not isinstance(value, str):
         return json.dumps(value, ensure_ascii=False)
     return "".join(c if c.isprintable() else repr(c)[1:-1] for c in value)

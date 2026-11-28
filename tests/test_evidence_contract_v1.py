@@ -158,6 +158,7 @@ def test_legacy_layout_and_source(capsys):
     ]
     assert [text.index(label) for label in labels] == sorted(text.index(label) for label in labels)
     assert "approval requirement: not established for this permit version" in text
+    assert "Attested by Keel" not in next(line for line in text.splitlines() if line.startswith("Approval "))
     assert "key manifest " in text
     assert "not provided" not in text
 
@@ -271,3 +272,80 @@ def test_expected_change_without_values_has_one_missing_line(capsys):
     lines = render_evidence_contract(report, {}).splitlines()
     change = lines.index("Change     ✗ No signed change values recorded.")
     assert lines[change + 1].startswith("Policy ")
+
+
+def test_signed_payment_projection_and_human_values(capsys):
+    path = FIXTURES / "verified/permit.json"
+    report = invoke(capsys, path)
+    assert report["artifact"]["permit"]["authorization_facts"]["amount_minor"] == 5000
+    assert main([str(path), "--key-manifest", str(FIXTURES / "key_manifest.json")]) == 0
+    text = capsys.readouterr().out
+    assert "50.00 USD" in text and "Okta SSO" in text
+    assert "okta_sso" not in text
+
+
+@pytest.mark.parametrize("core", [True, False])
+def test_bare_and_export_without_envelope(core, capsys):
+    path = FIXTURES / "disclosure_deleted/permit.json"
+    opts = [str(path), "--key-manifest", str(FIXTURES / "key_manifest.json"), "--json"]
+    if core:
+        opts.append("--core-only")
+    expected = (0, "VERIFIED") if core else (1, "TAMPERED")
+    for prefix in [[], ["export"]]:
+        code = main([*prefix, *opts])
+        report = json.loads(capsys.readouterr().out)
+        assert (code, report["verdict"]) == expected
+        if not core:
+            assert report["artifact"]["reason_code"] == "BUNDLE_SIGNATURE_MISSING"
+    opts.remove("--json")
+    assert main([*opts, "--raw"]) == expected[0]
+    raw = capsys.readouterr()
+    if core:
+        assert raw.out.startswith("VERIFIED\n  Checks:")
+    else:
+        assert "FAILED: BUNDLE_SIGNATURE_MISSING" in raw.err
+    assert "Approval  " not in raw.out
+
+
+@pytest.mark.parametrize("missing", ["envelope", "signature", "public_key"])
+def test_missing_requirement_and_envelope_is_a_full_mode_failure(tmp_path, capsys, missing):
+    bundle = json.loads((FIXTURES / "legacy/permit.json").read_bytes())
+    if missing == "envelope":
+        del bundle["signature_envelope"]
+    else:
+        del bundle["signature_envelope"][missing]
+    path = tmp_path / "permit.json"
+    vectors.write(path, bundle)
+    assert invoke(capsys, path)["verdict"] == "TAMPERED"
+    assert invoke(capsys, path, "--core-only")["verdict"] == "VERIFIED"
+
+
+def test_verdict_uses_exact_reason_code():
+    from types import SimpleNamespace
+    from keel_verifier.verifier import _evidence_failure
+
+    def classify(code):
+        claim = SimpleNamespace(required=True, aggregate_verdict="disproved", reason_code=code)
+        return _evidence_failure([claim], {})
+
+    assert classify("BUNDLE_SIGNER_UNTRUSTED")[0] == "UNTRUSTED SIGNER"
+    assert classify("CUSTOM_UNTRUSTED_FIELD")[0] == "TAMPERED"
+
+
+def test_semantic_action_and_account_label(capsys):
+    from keel_verifier.permit_presentation import render_evidence_contract
+
+    report = invoke(capsys, FIXTURES / "verified/permit.json")
+    report["artifact"]["permit"]["authorized_action"] = "identity.group_access.grant"
+    decision = report["artifact"]["permit_evidence"]["decision"]
+    decision.update(action_name="mcp.tool.call", account_id=str(UUID(int=1)))
+    text = render_evidence_contract(report, {})
+    assert "Decision   ALLOW · identity.group_access.grant" in text
+    assert f"  Account  {decision['account_id']}" in text
+
+
+def test_bundled_revoked_keys_have_revocation_dates():
+    from keel_verifier.verifier import DEFAULT_TRUST_ROOT_PATH
+
+    keys = json.loads(DEFAULT_TRUST_ROOT_PATH.read_bytes())["keys"]
+    assert all(key.get("revoked_at") for key in keys if key.get("status") == "revoked")

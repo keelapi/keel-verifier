@@ -1238,7 +1238,7 @@ def _verify_goal3a_portfolio_invariants(facts: Mapping[str, Any]) -> None:
 def _verifier_safe_facts(
     fact_profile: Mapping[str, Any], facts: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """Project only fields the pinned profile marks verifier-safe."""
+    """Project verifier-safe fields and signed cleartext monetary amounts with currency."""
 
     projected = {
         key: facts[key]
@@ -1255,13 +1255,19 @@ def _verifier_safe_facts(
         path = field_spec.get("path")
         if (
             not isinstance(disclosure, Mapping)
-            or disclosure.get("verifier_safe") == "omit"
             or not isinstance(path, str)
             or path.count("/") != 1
         ):
             continue
         key = path.removeprefix("/").replace("~1", "/").replace("~0", "~")
-        if key in facts:
+        signed_money = (
+            key == "amount_minor"
+            and type(facts.get(key)) is int
+            and isinstance(facts.get("currency"), str)
+            and field_spec.get("commitment_method") == "signed_cleartext"
+            and field_spec.get("classification") == "financial"
+        )
+        if key in facts and (signed_money or disclosure.get("verifier_safe") != "omit"):
             projected[key] = facts[key]
     return projected
 

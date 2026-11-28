@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Permit decision signatures must resolve to a trusted permit-binding key at issuance.
+  The verifier rejects mismatched key IDs and keys outside their trusted signing window.
+
 ## 3.37.1
 
 This release must ship after 3.37.0. Every 3.37.0 behavior is unchanged
