@@ -507,6 +507,8 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
     presentation = resolve_permit_presentation(
         summary.get("semantic_binding"), presentation_registry=registry
     )
+    sections = set(presentation.get("evidence_sections", []))
+    change_fields = presentation.get("change_fields", [])
     verdict = artifact["evidence_verdict"]
     lines = [
         f"{presentation.get('acronym', 'AI-P')} · {presentation['customer_title']}",
@@ -516,8 +518,10 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
     facts = summary.get("authorization_facts") or {}
     if not result:
         lines.append("Decision   Signed decision not established.")
-        lines.append("Change     Signed facts not established.")
-        lines.append("Policy     Signed requirements not established.")
+        if change_fields:
+            lines.append("Change     ✗ Signed change facts not established.")
+        if "authorization" in sections:
+            lines.append("Policy     ✗ Signed requirements not established.")
         lines.append(f"Finding    {report.get('error') or artifact.get('reason_code')}")
         lines.append("Approval   Verification did not complete.")
         lines.append("Execution  Verification did not complete.")
@@ -534,16 +538,17 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
             ("Linked", "parent_permit_id"),
             ("Reviewed Permit", "reviewed_permit_id"),
         ):
+            if label in {"Linked", "Reviewed Permit"} and "relationship" not in sections:
+                continue
             if decision.get(key):
                 lines.append(f"  {label}  {decision[key]}")
         lines.append(f"  Valid  {decision.get('issued_at')} → {decision.get('expires_at')}")
-        if result.get("max_uses"):
+        if "limits" in sections and result.get("max_uses"):
             lines.append(f"  Use limit  {result['max_uses']}")
         if decision.get("is_dry_run"):
             lines.append("  Sandbox / dry run")
-        lines.append("Change     Attested by Keel")
-        changes = 0
-        for field in presentation.get("change_fields", []):
+        change_lines = []
+        for field in change_fields:
             for stage in ("observed_before", "authorized", "expected_after", "observed_after"):
                 key = field.get(stage)
                 if key and key in facts and facts[key] is not None:
@@ -554,27 +559,29 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
                         continue
                     if "/" + key in result["opened"]:
                         value = result["opened"]["/" + key]["value"]
-                    lines.append(
+                    change_lines.append(
                         f"  {field['label']} · {stage.replace('_', ' ')}  {_display_value(value)}"
                     )
-                    changes += 1
             if field.get("provider_attested_after"):
                 # The baseline records Keel's observations. It has no independent
                 # asymmetric provider receipt that authenticates an after-value.
-                lines.append(f"  {field['label']} · provider attested after  not established")
-        if not changes:
-            lines.append("  No change values recorded for this presentation.")
-        lines.append("Policy     Attested by Keel")
-        for label, key in (
-            ("Name", "policy_name"),
-            ("Policy", "policy_id"),
-            ("Version", "policy_version"),
-            ("Snapshot", "policy_snapshot_hash"),
-            ("Rule", "reason"),
-            ("Rule text", "rule_text"),
-        ):
-            if decision.get(key) is not None:
-                lines.append(f"  {label}  {_display_value(decision[key])}")
+                change_lines.append(f"  {field['label']} · provider attested after  not established")
+        if change_lines:
+            lines.extend(["Change     Attested by Keel", *change_lines])
+        elif change_fields:
+            lines.append("Change     ✗ No signed change values recorded.")
+        if "authorization" in sections:
+            lines.append("Policy     Attested by Keel")
+            for label, key in (
+                ("Name", "policy_name"),
+                ("Policy", "policy_id"),
+                ("Version", "policy_version"),
+                ("Snapshot", "policy_snapshot_hash"),
+                ("Rule", "reason"),
+                ("Rule text", "rule_text"),
+            ):
+                if decision.get(key) is not None:
+                    lines.append(f"  {label}  {_display_value(decision[key])}")
         req = result.get("requirement")
         standing = summary.get("standing_approval")
         if standing:
