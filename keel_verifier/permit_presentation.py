@@ -654,6 +654,8 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
         else:
             source = " · Attested by Keel" if req is not None else ""
             lines.append(f"Approval   {statement}{source}")
+        if approval.get("review_withheld_count"):
+            lines.append(f"  review: partial view ({approval['review_withheld_count']} withheld)")
         if credential:
             lines.append(
                 f"  Transaction-bound signature independently verified · Signed by credential (WebAuthn) · {credential['signatures']} signature(s)"
@@ -694,6 +696,10 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
                 f"  Sign-in {review['auth_time']} · {', '.join(_display_code(code) for code in review['amr'])} · group checked {review['checked_at']}"
             )
             lines.append(f"  Reviewed document {review['reviewed_document_digest']}")
+            if "challenge_nonce_digest" in review:
+                lines.append(
+                    f"  Challenge {review['challenge_nonce_digest']} · issued {review['challenge_issued_at']}"
+                )
         if any(
             opening.get("method") == "keel.salted_sha256_jcs.v1"
             for opening in result["opened"].values()

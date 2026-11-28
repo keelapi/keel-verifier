@@ -19,6 +19,8 @@ DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 PRINCIPAL = re.compile(r"hmac-sha256:[0-9a-f]{64}")
 METHOD = "keel.salted_sha256_jcs.v2"
 STATEMENT = "permit.idp_approval.v1"
+STATEMENT_V2 = "permit.idp_approval.v2"
+CHALLENGE_MAX_AGE = timedelta(seconds=120)
 
 
 class EvidenceError(ValueError):
@@ -134,7 +136,30 @@ def _validate_requirement(req, attrs):
     return required
 
 
-def _statement(row, decision, attrs, req, verify_signature):
+def _review_transaction(attrs, payload):
+    terms = {
+        "tenant_id": attrs["tenant_id"],
+        "permit_id": payload["permit_id"],
+        "request_fingerprint": payload["request_fingerprint"],
+        "reviewed_document_digest": attrs["reviewed_document_digest"],
+    }
+    if "full_request_hash" in attrs:
+        full = attrs["full_request_hash"]
+        final = payload.get("final_request_hash")
+        require(
+            isinstance(full, str)
+            and DIGEST.fullmatch(full)
+            and "final_request_hash" in payload
+            and (final is None or isinstance(final, str) and re.fullmatch(r"[0-9a-f]{64}", final)),
+            "INCOMPLETE",
+            "REVIEW_REQUEST_HASH",
+            "Missing or malformed signed request hash.",
+        )
+        terms.update(full_request_hash=full, final_request_hash=final)
+    return digest(terms)
+
+
+def _statement(row, decision, attrs, req, verify_signature, nonce_digests):
     record_hash = row.get("canonical_hash")
     require(
         isinstance(record_hash, str) and isinstance(row.get("signature"), str) and row["signature"],
@@ -171,6 +196,44 @@ def _statement(row, decision, attrs, req, verify_signature):
         "APPROVAL_BINDING",
         "Approval does not bind the signed decision and review transaction.",
     )
+    require(
+        (row["version"] == STATEMENT_V2) == ("full_request_hash" in attrs),
+        "TAMPERED",
+        "APPROVAL_BINDING",
+        "Approval version does not match the signed review transaction.",
+    )
+    if row["version"] == STATEMENT_V2:
+        nonce = row.get("challenge_nonce_digest")
+        require(
+            isinstance(nonce, str) and DIGEST.fullmatch(nonce),
+            "INCOMPLETE",
+            "APPROVAL_NONCE_DIGEST",
+            "The signed approval needs a SHA-256 challenge nonce digest.",
+        )
+        issuance = row.get("challenge_issued_at")
+        require(
+            isinstance(issuance, str)
+            and re.fullmatch(
+                r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|\+00:00)", issuance
+            ),
+            "INCOMPLETE",
+            "APPROVAL_CHALLENGE_TIME",
+            "Invalid signed UTC challenge issue time.",
+        )
+        age = signed - instant(issuance)
+        require(
+            timedelta(0) <= age <= CHALLENGE_MAX_AGE,
+            "UNSATISFIED",
+            "APPROVAL_CHALLENGE_WINDOW",
+            "Approval falls outside the signed challenge’s 120-second validity window.",
+        )
+        require(
+            nonce not in nonce_digests,
+            "UNSATISFIED",
+            "APPROVAL_NONCE_REUSED",
+            f"Approval challenge nonce reused: {nonce}",
+        )
+        nonce_digests.add(nonce)
     approver, eligibility, sign_in = row.get("approver"), row.get("eligibility"), row.get("sign_in")
     require(
         isinstance(approver, dict)
@@ -406,6 +469,7 @@ def evaluate(
     external=None,
     core_only=False,
     approval_needed=None,
+    nonce_digests=None,
     observed_dispatch=False,
     result=None,
 ):
@@ -486,6 +550,21 @@ def evaluate(
             "UNSATISFIED", "REFUSAL_EXECUTED", "Dispatch recorded after a signed refusal."
         )
     rows = {}
+    if nonce_digests is None:
+        nonce_digests = set()
+    new_review = "full_request_hash" in attrs or "review_withheld_count" in attrs
+    if new_review:
+        require(
+            isinstance(attrs.get("approval_requirement"), dict)
+            and isinstance(attrs.get("full_request_hash"), str)
+            and DIGEST.fullmatch(attrs["full_request_hash"])
+            and type(attrs.get("review_withheld_count")) is int
+            and attrs["review_withheld_count"] >= 0,
+            "INCOMPLETE",
+            "REVIEW_MATERIAL_FACTS",
+            "Missing or invalid signed review coverage.",
+        )
+        result["review_withheld_count"] = attrs["review_withheld_count"]
     enforce = choice == "allow" if approval_needed is None else approval_needed
     if "approval_requirement" in attrs:
         req = attrs["approval_requirement"]
@@ -496,7 +575,14 @@ def evaluate(
             "Invalid signed approval requirement.",
         )
         required = _validate_requirement(req, attrs)
-        if req["threshold"]:
+        require(
+            type(req.get("require_complete_view", False)) is bool
+            and (not req.get("require_complete_view") or new_review),
+            "INCOMPLETE",
+            "REVIEW_MATERIAL_FACTS",
+            "Complete-view policy needs signed review coverage.",
+        )
+        if req["threshold"] or new_review:
             doc = attrs.get("reviewed_document_digest")
             require(
                 DIGEST.fullmatch(str(doc))
@@ -506,14 +592,7 @@ def evaluate(
                 "REVIEW_DOCUMENT_MISSING",
                 "Signed review binding is missing.",
             )
-            transaction = digest(
-                {
-                    "tenant_id": attrs["tenant_id"],
-                    "permit_id": payload["permit_id"],
-                    "request_fingerprint": payload["request_fingerprint"],
-                    "reviewed_document_digest": doc,
-                }
-            )
+            transaction = _review_transaction(attrs, payload)
             require(
                 transaction == attrs.get("review_transaction_digest"),
                 "TAMPERED",
@@ -527,12 +606,12 @@ def evaluate(
             ):
                 continue
             require(
-                row["version"] == STATEMENT,
+                row["version"] in (STATEMENT, STATEMENT_V2),
                 "UNSUPPORTED",
                 "APPROVAL_VERSION",
                 "Unknown IdP approval statement version.",
             )
-            principal = _statement(row, decision, attrs, req, verify_signature)
+            principal = _statement(row, decision, attrs, req, verify_signature, nonce_digests)
             approval_id = row["approval_id"]
             require(
                 approval_id not in rows,
@@ -542,6 +621,12 @@ def evaluate(
             )
             rows[approval_id] = row
             if row["decision"] == "approve":
+                require(
+                    not req.get("require_complete_view") or attrs["review_withheld_count"] == 0,
+                    "UNSATISFIED",
+                    "APPROVAL_PARTIAL_VIEW",
+                    "The approved review withheld material facts under a complete-view requirement.",
+                )
                 require(
                     principal not in distinct,
                     "UNSATISFIED",
@@ -568,6 +653,11 @@ def evaluate(
                     "auth_time": row["sign_in"]["auth_time"],
                 }
             )
+            if row["version"] == STATEMENT_V2:
+                result["approvals"][-1].update(
+                    challenge_nonce_digest=row["challenge_nonce_digest"],
+                    challenge_issued_at=row["challenge_issued_at"],
+                )
         result["quorum"] = result["verified_assurance"]["quorum"] = len(distinct)
         if check_credentials:
             check_credentials(result, rows, enforce)

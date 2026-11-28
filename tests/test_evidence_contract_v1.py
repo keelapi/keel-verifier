@@ -34,6 +34,12 @@ def test_shared_contract_vectors(expected, capsys):
     oracle = json.loads(expected.read_bytes())
     assert report["verdict"] == oracle["verdict"]
     assert report["exit_code"] == oracle["exit_code"]
+    if "reason_code" in oracle:
+        assert report["artifact"]["reason_code"] == oracle["reason_code"]
+        core = invoke(capsys, case / "permit.json", "--core-only")
+        assert (core["verdict"], core["exit_code"], core["artifact"]["reason_code"]) == (
+            oracle["verdict"], oracle["exit_code"], oracle["reason_code"]
+        )
 
 
 def test_external_opening_changes_disclosed_identity_only(capsys):

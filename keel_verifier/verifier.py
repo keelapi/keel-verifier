@@ -16040,7 +16040,15 @@ def _approval_credentials(body, args, result, decision_claim, grants, required, 
 
 
 def _apply_approval_evidence(
-    body, args, artifact, claims, *, approval_needed=None, parent_verified=False, check_idp=True
+    body,
+    args,
+    artifact,
+    claims,
+    *,
+    approval_needed=None,
+    parent_verified=False,
+    check_idp=True,
+    nonce_digests=None,
 ):
     from keel_verifier.approval_evidence import EvidenceError, evaluate, require
     from keel_verifier.permit_exact_v2 import _signed_maximum_uses
@@ -16158,6 +16166,7 @@ def _apply_approval_evidence(
             core_only=core,
             observed_dispatch=dispatch,
             approval_needed=approval_needed,
+            nonce_digests=nonce_digests,
             result=evidence,
         )
         artifact["evidence_verdict"] = "VERIFIED"
@@ -16659,6 +16668,7 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
             artifact["evidence_trust"] = _evidence_trust_label(args)
             if ok:
                 reviewed_evidence = {}
+                nonce_digests = set()
                 for slot in ("reviewed_permit_bundle", "execution_permit_bundle"):
                     nested = body.get(slot)
                     if not isinstance(nested, dict):
@@ -16689,6 +16699,7 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
                         approval_needed=approved,
                         parent_verified=True,
                         check_idp=slot == "reviewed_permit_bundle",
+                        nonce_digests=nonce_digests,
                     )
                     claims.extend(child_claims[1:])
                     if issue:

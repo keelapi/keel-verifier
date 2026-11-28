@@ -105,6 +105,11 @@ def make_decision(
     threshold=1,
     decision="allow",
     legacy=False,
+    review_v2=False,
+    requester_subject="fixture-requester",
+    withheld=0,
+    require_complete_view=False,
+    final_request_hash=None,
 ):
     body = copy.deepcopy(template)
     # The verifier already bundles these immutable pins. No embedded copies needed.
@@ -120,7 +125,7 @@ def make_decision(
         declared_claims=["permit.decision.v1"],
     )
     attrs = body["permit_decision"]["resource_attributes_json"]
-    requester = principal(tenant_key, "fixture-requester")
+    requester = principal(tenant_key, requester_subject)
     request_hash = body["authorization_facts"]["request_digest"]
     document = {
         "action": "payment.execute",
@@ -150,6 +155,28 @@ def make_decision(
             "hardware_key": False,
             "timestamp": False,
         }
+        if review_v2:
+            full_request = {
+                "subject": {"type": "user", "id": requester_subject},
+                "action": {"name": "payment.execute"},
+                "resource": {
+                    "type": "payment",
+                    "id": "fixture-payment",
+                    "attributes": document.copy(),
+                },
+            }
+            attrs["full_request_hash"] = digest(full_request)
+            attrs["review_withheld_count"] = withheld
+            document.update(
+                full_request_hash=attrs["full_request_hash"],
+                final_request_hash=final_request_hash,
+                material_facts=[
+                    {"field_id": "amount_minor", "status": "shown"},
+                    *[{"field_id": f"private_{n}", "status": "withheld"} for n in range(withheld)],
+                ],
+            )
+            if require_complete_view:
+                requirement["require_complete_view"] = True
         attrs.update(
             tenant_id=TENANT,
             requester_principal_id=requester,
@@ -157,14 +184,15 @@ def make_decision(
             reviewed_document_digest=digest(document),
             assurance_profile={"required_assurance": required, "provided_evidence": []},
         )
-        attrs["review_transaction_digest"] = digest(
-            {
-                "tenant_id": TENANT,
-                "permit_id": permit,
-                "request_fingerprint": request_hash,
-                "reviewed_document_digest": attrs["reviewed_document_digest"],
-            }
-        )
+        terms = {
+            "tenant_id": TENANT,
+            "permit_id": permit,
+            "request_fingerprint": request_hash,
+            "reviewed_document_digest": attrs["reviewed_document_digest"],
+        }
+        if review_v2:
+            terms.update(full_request_hash=attrs["full_request_hash"], final_request_hash=final_request_hash)
+        attrs["review_transaction_digest"] = digest(terms)
     payload = canonical_binding_payload_v7(
         permit_id=permit,
         project_id=PROJECT,
@@ -186,7 +214,7 @@ def make_decision(
         expires_at="2026-11-28T11:00:00Z",
         is_dry_run=False,
         binding_key_id=key_row(binding, "permit_binding_signing")["key_id"],
-        final_request_hash=None,
+        final_request_hash=final_request_hash,
         authority_chain_digest=None,
         subject_type="user",
         subject_id=requester,
@@ -215,6 +243,8 @@ def add_approval(
     approval_id,
     group="group-fixture",
     subject="fixture-approver",
+    nonce=None,
+    challenge_issued_at=ISSUED,
 ):
     permit = body["permit_id"]
     core = body["permit_decision"]
@@ -255,6 +285,13 @@ def add_approval(
         "signed_at": REVIEWED,
         "provenance": "Attested by Keel",
     }
+    if nonce is not None:
+        assert len(nonce) == 24
+        statement.update(
+            version="permit.idp_approval.v2",
+            challenge_nonce_digest="sha256:" + hashlib.sha256(b"keel.review_challenge_nonce.v1\x00" + nonce).hexdigest(),
+            challenge_issued_at=challenge_issued_at,
+        )
     canonical_hash = digest(statement)
     statement.update(
         canonical_hash=canonical_hash,
@@ -379,9 +416,65 @@ def generate(out):
     case("disclosure_deleted", stripped, "VERIFIED")
 
 
+def generate_v2(out):
+    """Rotate only the v2 cases and their public test keys in the shared manifest."""
+    manifest_path = out / "key_manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    prior = out / "duplicate_nonce" / "permit.json"
+    if prior.is_file():
+        old = json.loads(prior.read_bytes())
+        old_ids = {
+            old["signature_envelope"]["public_key_id"],
+            old["body"]["permit_decision"]["canonical_payload"]["binding_key_id"],
+        }
+        manifest["keys"] = [key for key in manifest["keys"] if key["key_id"] not in old_ids]
+    binding, outer = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
+    manifest["keys"].extend(
+        [key_row(binding, "permit_binding_signing"), key_row(outer, "export_signing")]
+    )
+    template = runpy.run_path(str(ROOT / "tests/test_permit_exact_v2.py"))["_body"]()
+    tenant_key = os.urandom(32)
+
+    def decision(**kwargs):
+        return make_decision(template, binding, tenant_key, review_v2=True, **kwargs)
+
+    def save(name, body, verdict, reason):
+        write(out / name / "permit.json", export(body, outer))
+        write(
+            out / name / "expected.json",
+            {"verdict": verdict, "reason_code": reason, "exit_code": 1},
+        )
+
+    source = decision()
+    add_approval(source, binding, tenant_key, str(UUID(int=50)), nonce=os.urandom(24))
+    for name, target in (
+        ("approval_moved", decision(permit=str(UUID(int=4)))),
+        ("requester_changed", decision(requester_subject="other-fixture-requester")),
+    ):
+        target["scope_evidence"] = copy.deepcopy(source["scope_evidence"])
+        save(name, target, "TAMPERED", "APPROVAL_BINDING")
+    duplicate = decision(threshold=2)
+    nonce = os.urandom(24)
+    for n in (51, 52):
+        add_approval(
+            duplicate,
+            binding,
+            tenant_key,
+            str(UUID(int=n)),
+            subject=f"fixture-voter-{n}",
+            nonce=nonce,
+        )
+    save("duplicate_nonce", duplicate, "UNSATISFIED", "APPROVAL_NONCE_REUSED")
+    write(manifest_path, manifest)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, default=ROOT / "tests/fixtures/evidence_contract_v1")
     parser.add_argument(
-        "--output", type=Path, default=ROOT / "tests/fixtures/evidence_contract_v1"
+        "--v2-only", action="store_true", help="Preserve existing v1 cases and keys."
     )
-    generate(parser.parse_args().output)
+    args = parser.parse_args()
+    if not args.v2_only:
+        generate(args.output)
+    generate_v2(args.output)
