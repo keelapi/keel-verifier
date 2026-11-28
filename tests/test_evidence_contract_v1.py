@@ -259,7 +259,7 @@ def test_registry_hides_inapplicable_change_but_retains_required_sections(capsys
     rendered = render_evidence_contract(report, {})
     assert rendered.startswith("AI-PTGT")
     assert not any(line.startswith("Change ") for line in rendered.splitlines())
-    assert "Approval   " in rendered
+    assert "Approval verified · 1 of 1 · Approved by Principal " in rendered
     assert "Execution  " in rendered
 
 

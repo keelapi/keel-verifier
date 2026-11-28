@@ -271,6 +271,7 @@ def _manual_rfc3161_receipt(
     *,
     provider: str = "local_test_tsa",
     include_tsa_eku: bool = True,
+    gen_time: datetime = datetime(2026, 6, 15, 12, tzinfo=timezone.utc),
     signer_not_before_delta: timedelta = -timedelta(days=1),
     signer_not_after_delta: timedelta = timedelta(days=30),
 ) -> tuple[dict, Path, Path, dict]:
@@ -282,7 +283,6 @@ def _manual_rfc3161_receipt(
 
     workdir = tmp_path / "manual-rfc3161-tsa"
     workdir.mkdir()
-    gen_time = datetime(2026, 6, 15, 12, 0, 0, tzinfo=timezone.utc)
 
     def make_ca(common_name: str, serial: int):
         private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)

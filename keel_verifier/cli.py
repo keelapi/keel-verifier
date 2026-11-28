@@ -151,6 +151,7 @@ _EXPORT_FLAGS_UNSUPPORTED_FOR_WORK_CHAIN = (
     ("as_raw", "--raw"),
     ("core_only", "--core-only"),
     ("openings", "--openings"),
+    ("tsa_ca_bundle", "--tsa-ca-bundle"),
     ("walk_events", "--walk-events"),
     ("verify_closure", "--verify-closure"),
     ("allow_unsigned", "--allow-unsigned"),
@@ -646,6 +647,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_export.add_argument("--export-file", dest="export_file_flag")
     p_export.add_argument("--manifest", dest="manifest_flag")
     p_export.add_argument("--core-only", action="store_true", help="Verify the signed decision and its bound approvals independently of the export envelope.")
+    p_export.add_argument("--tsa-ca-bundle", metavar="PEM", help="Offline CA bundle used to authenticate RFC 3161 tokens on the signed decision.")
     p_export.add_argument("--openings", metavar="FILE", help="Check an external selective-disclosure array against signed commitments.")
     p_export.add_argument("--json", action="store_true", dest="as_json")
     p_export.add_argument(

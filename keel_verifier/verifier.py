@@ -70,7 +70,7 @@ import urllib.request
 import uuid
 import zipfile
 from collections.abc import Collection, Mapping
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from dataclasses import dataclass, field as dataclass_field, replace
 from importlib import resources
 from pathlib import Path
@@ -2985,7 +2985,11 @@ def _resolve_trust_key(
         if err is not None:
             return None, "", err
         assert pub is not None and entry is not None
-        if reject_terminal_keys and not _entry_not_terminal_at(entry, signing_time):
+        if reject_terminal_keys and not (
+            _permit_historical_key_eligible(entry, signing_time)
+            if purpose == PERMIT_BINDING_SIGNING_PURPOSE
+            else _entry_not_terminal_at(entry, signing_time)
+        ):
             return None, "", (
                 f"key_id {entry.get('key_id')!r} is {entry.get('status')} in the key "
                 f"manifest for purpose={purpose!r}"
@@ -8583,6 +8587,8 @@ def _adjudicate_permit_revoked_v1(
     export_document: dict[str, Any],
     manifest: dict[str, Any],
     key_manifest_source: str | None,
+    issuer_key_id: str | None = None,
+    expected_public_key: str | None = None,
 ) -> ClaimVerdict:
     event, declared_canonical_hash, evidence_path = _find_revocation_evidence(export_document)
     if event is None:
@@ -8665,10 +8671,25 @@ def _adjudicate_permit_revoked_v1(
             evidence=[evidence_path, "revocation_canonical_hash"],
         )
 
-    candidates, key_error = _permit_binding_key_candidates(
-        key_manifest_source=key_manifest_source,
-        signing_time=_parse_iso_or_none(event["revoked_at"]),
-    )
+    signed_at = _parse_iso_or_none(event["revoked_at"])
+    if issuer_key_id is None:
+        candidates, key_error = _permit_binding_key_candidates(
+            key_manifest_source=key_manifest_source, signing_time=signed_at
+        )
+    else:
+        key, _, key_error = _resolve_trust_key(
+            artifact_pub=None,
+            artifact_key_id=issuer_key_id,
+            purpose=PERMIT_BINDING_SIGNING_PURPOSE,
+            expected_public_key=expected_public_key,
+            public_key_url=None,
+            key_manifest_source=key_manifest_source,
+            signing_time=signed_at,
+            reject_terminal_keys=True,
+        )
+        if key and _binding_key_id_from_public_key(key) != issuer_key_id:
+            key_error = "The revocation signing key differs from its pinned issuer key."
+        candidates = [{"public_key": key}] if key and not key_error else []
     if key_error is not None:
         return _permit_claim(
             PERMIT_REVOKED_CLAIM_NAME,
@@ -15418,6 +15439,239 @@ def _evidence_failure(claims, artifact):
     return "INCOMPLETE", (failed[0].reason_code if failed else "PERMIT_EVIDENCE_MISSING")
 
 
+def _permit_historical_key_eligible(entry, when):
+    """Apply the permit binding key's validity window and dated terminal events."""
+    if when is None:
+        return _entry_not_terminal_at(entry, None)
+    if not _filter_by_active_window([entry], when):
+        return False
+    for status, field in (("revoked", "revoked_at"), ("compromised", "compromised_at")):
+        effective = _parse_iso_or_none(entry.get(field))
+        if entry.get(field) is not None and effective is None:
+            return False
+        if entry.get("status") == status and effective is None:
+            return False
+        if effective is not None and effective <= when:
+            return False
+    return True
+
+
+def _permit_key_status(key_source, key_id, issued, explicit_pin):
+    status = {"valid_at_issuance": "unknown", "trusted_today": "unknown"}
+    if explicit_pin or not key_source:
+        # A bare fingerprint has neither a validity window nor a dated status.
+        return status
+    try:
+        entries = _load_key_manifest(key_source)
+    except (OSError, ValueError):
+        return status
+    _, entry, _ = _resolve_from_manifest(
+        entries, key_id=key_id, purpose=PERMIT_BINDING_SIGNING_PURPOSE, signing_time=issued
+    )
+    if entry is None or _binding_key_id_from_public_key(entry["public_key"]) != key_id:
+        return status
+    if issued and entry.get("valid_from"):
+        status["valid_at_issuance"] = (
+            "yes" if _permit_historical_key_eligible(entry, issued) else "no"
+        )
+    today = datetime.now(timezone.utc)
+    if entry.get("status") in {"active", "retired", "revoked", "compromised"}:
+        trusted = entry["status"] == "active" and _permit_historical_key_eligible(entry, today)
+        status["trusted_today"] = "yes" if trusted else "no"
+    return status
+
+
+def _permit_decision_timestamp(row, decision, ca_bundle, integrity, dispatch_time, receipt_times):
+    from keel_verifier.approval_evidence import require
+
+    require(
+        row.get("decision_hash") == "sha256:" + decision["binding_canonical_hash"],
+        "TAMPERED",
+        "TIMESTAMP_DECISION_MISMATCH",
+        "Timestamp cites a different signed decision.",
+    )
+    signature = base64.b64decode(
+        decision["binding_signature"].removeprefix("ed25519:"), validate=True
+    )
+    imprint = hashlib.sha256(signature).hexdigest()
+    checked = _verify_tsa_receipt_authenticity_openssl(
+        row,
+        imprint,
+        ca_bundle_path=ca_bundle,
+        trust_bundle=None if ca_bundle else _load_tsa_trust_bundle(),
+    )
+    integrity["timestamp"] = checked
+    if checked["reason_code"] == "not_validated_unsupported_openssl_runtime":
+        require(
+            False, "UNSUPPORTED", "TIMESTAMP_RUNTIME", "RFC 3161 verification requires OpenSSL 3."
+        )
+    # With an explicitly supplied CA the existing verifier validates CMS, chain,
+    # EKU, imprint and certificate validity at genTime. Its CRL status remains unknown.
+    authenticated = checked["tsa_chain_validation"] == TSA_CHAIN_VALIDATED or (
+        ca_bundle
+        and checked["reason_code"] == "not_validated_release_pinned_revocation_unavailable"
+    )
+    if not authenticated:
+        failure = checked.get("verification_error") or ""
+        unknown_ca = any(
+            reason in failure.lower()
+            for reason in (
+                "unable to get local issuer certificate",
+                "unable to get issuer certificate",
+                "self-signed certificate",
+                "self signed certificate",
+            )
+        )
+        untrusted = unknown_ca or checked["tsa_trust_status"] == "not_validated"
+        require(
+            False,
+            "UNTRUSTED SIGNER" if untrusted else "TAMPERED",
+            "TIMESTAMP_UNVERIFIED",
+            "The RFC 3161 token did not verify under the selected TSA trust source.",
+        )
+    details = _extract_rfc3161_token_details(row["receipt_b64"])
+    checked["signer"] = details["signer_cert"].subject.rfc4514_string()
+    checked["trust_source"] = str(ca_bundle) if ca_bundle else "release-pinned TSA trust bundle"
+    issued = _parse_iso_or_none(decision["canonical_payload"]["issued_at"])
+    require(
+        issued and details["time_upper"] > issued,
+        "UNSATISFIED",
+        "TIMESTAMP_BEFORE_ISSUANCE",
+        "The TSA time precedes the signed issuance time.",
+    )
+    link = receipt_times.get("decision_timestamp_receipt_hash")
+    linked_at = _parse_iso_or_none(receipt_times.get("first_dispatch_at"))
+    if link is not None:
+        require(
+            linked_at and link == "sha256:" + hashlib.sha256(details["token_der"]).hexdigest(),
+            "TAMPERED",
+            "TIMESTAMP_DISPATCH_LINK",
+            "The first dispatch citation does not match the authenticated TSA token.",
+        )
+    if dispatch_time:
+        require(
+            dispatch_time >= issued and details["time_lower"] <= dispatch_time,
+            "UNSATISFIED",
+            "TIMESTAMP_AFTER_DISPATCH",
+            "The TSA time follows the first recorded dispatch.",
+        )
+        if details["time_upper"] <= dispatch_time:
+            checked["no_later_than_recorded_dispatch"] = True
+            checked["ordering_source"] = "RFC 3161 time and recorded first dispatch"
+        elif link is not None and linked_at == dispatch_time:
+            checked["no_later_than_recorded_dispatch"] = True
+            checked["ordering_source"] = "Attested by Keel at dispatch"
+        else:
+            checked["ordering_source"] = "indeterminate at TSA precision"
+
+
+def _permit_revocation_statement(row, payload, key_source, explicit_pin):
+    from keel_verifier.approval_evidence import require
+
+    event = row.get("revocation_event")
+    require(
+        isinstance(event, dict), "INCOMPLETE", "REVOCATION_MISSING", "Missing revocation event."
+    )
+    key_id, canonical_hash = row.get("issuer_key_id"), row.get("revocation_canonical_hash")
+    require(
+        isinstance(key_id, str) and isinstance(canonical_hash, str),
+        "INCOMPLETE",
+        "REVOCATION_FIELDS",
+        "The revocation signer or canonical hash is missing.",
+    )
+    claim = _adjudicate_permit_revoked_v1(
+        export_document={
+            "project_id": payload["project_id"],
+            "permit_id": payload["permit_id"],
+            "revocation_event": {"event": event, "canonical_hash": canonical_hash},
+        },
+        manifest={},
+        key_manifest_source=key_source,
+        issuer_key_id=key_id,
+        expected_public_key=explicit_pin,
+    )
+    require(
+        claim.aggregate_verdict == "supported",
+        "UNTRUSTED SIGNER"
+        if claim.reason_code == "PERMIT_REVOKED_TRUST_ROOT_UNRESOLVABLE"
+        else "TAMPERED",
+        claim.reason_code,
+        claim.message,
+    )
+    return {
+        "status": "verified",
+        "effective_at": event["effective_at"],
+        "issuer_key_id": row["issuer_key_id"],
+    }
+
+
+def _check_permit_integrity(body, args, dispatch_time, observed_dispatch, receipt_times, integrity):
+    from keel_verifier.approval_evidence import require
+
+    decision = body["permit_decision"]
+    payload = decision["canonical_payload"]
+    issued = _parse_iso_or_none(payload.get("issued_at"))
+    source = _key_manifest_source_for_args(args)
+    explicit_pin = (
+        getattr(args, "expected_public_key", None) if getattr(args, "core_only", False) else None
+    )
+    integrity.update(
+        decision_key=_permit_key_status(source, payload["binding_key_id"], issued, explicit_pin),
+        revocation={"status": "unknown offline"},
+        timestamp=None,
+    )
+    now = datetime.now(timezone.utc)
+    expires = _parse_iso_or_none(payload.get("expires_at"))
+    usable_now = "unknown offline"
+    if issued and issued > now:
+        usable_now = "not yet valid"
+    elif expires and expires <= now:
+        usable_now = "expired"
+    elif payload.get("decision") != "allow" or payload.get("is_dry_run"):
+        usable_now = "not authorized for dispatch"
+    integrity["usable_now"] = usable_now
+    rows = body.get("scope_evidence") or []
+    for version in ("permit.decision_timestamp.v1", "permit.revoked.v1"):
+        matching = [row for row in rows if isinstance(row, dict) and row.get("version") == version]
+        require(
+            len(matching) <= 1,
+            "TAMPERED",
+            "DURABLE_EVIDENCE_DUPLICATE",
+            "Multiple statements occupy the same durable evidence slot.",
+        )
+        if not matching:
+            continue
+        if version == "permit.decision_timestamp.v1":
+            _permit_decision_timestamp(
+                matching[0],
+                decision,
+                getattr(args, "tsa_ca_bundle", None),
+                integrity,
+                dispatch_time,
+                receipt_times,
+            )
+        else:
+            revocation = _permit_revocation_statement(matching[0], payload, source, explicit_pin)
+            integrity["revocation"] = revocation
+            effective = _parse_iso_or_none(revocation["effective_at"])
+            if effective <= now:
+                integrity["usable_now"] = "revoked"
+            require(
+                not dispatch_time or dispatch_time < effective,
+                "UNSATISFIED",
+                "DISPATCH_AFTER_REVOCATION",
+                "Recorded dispatch occurred after revocation took effect.",
+            )
+    stamp = integrity["timestamp"]
+    require(
+        "decision_timestamp_receipt_hash" not in receipt_times or stamp is not None,
+        "INCOMPLETE",
+        "TIMESTAMP_MISSING",
+        "The first dispatch cites a timestamp whose token is missing.",
+    )
+    return bool(stamp and (not observed_dispatch or stamp.get("no_later_than_recorded_dispatch")))
+
+
 def _apply_approval_evidence(
     body, args, artifact, claims, *, approval_needed=None, parent_verified=False
 ):
@@ -15477,7 +15731,15 @@ def _apply_approval_evidence(
     times = receipt.get("timestamps") if isinstance(receipt, dict) else None
     dispatch_time = times.get("first_dispatch_at") if isinstance(times, dict) else None
     if bounded_ok and transitions:
-        dispatch_time = transitions[0].get("occurred_at")
+        dispatch_times = [dispatch_time] + [
+            row.get("occurred_at")
+            for row in transitions
+            if isinstance(row, dict) and row.get("dispatch_id")
+        ]
+        recorded = [
+            (parsed, value) for value in dispatch_times if (parsed := _parse_iso_or_none(value))
+        ]
+        dispatch_time = min(recorded)[1] if recorded else None
     responded = bool(body.get("provider_receipts")) and not core
     dispatch = not core and (
         bool(
@@ -15511,6 +15773,14 @@ def _apply_approval_evidence(
         evidence = evaluate(
             body,
             verify_signature=verify_statement,
+            check_integrity=lambda integrity: _check_permit_integrity(
+                body,
+                args,
+                _parse_iso_or_none(dispatch_time),
+                dispatch,
+                times if isinstance(times, dict) else {},
+                integrity,
+            ),
             external=getattr(args, "openings", None),
             core_only=core,
             observed_dispatch=dispatch,
@@ -18351,6 +18621,17 @@ def _extract_rfc3161_token_details(receipt_b64: str) -> dict[str, Any]:
         raise ValueError("TSTInfo genTime is missing or invalid")
     if gen_time.tzinfo is None:
         gen_time = gen_time.replace(tzinfo=timezone.utc)
+    # With no fractional digits, genTime represents a whole-second bucket.
+    fraction = tst_info["gen_time"].contents.rstrip(b"Z").partition(b".")[2]
+    resolution = timedelta(microseconds=10 ** (6 - min(6, len(fraction))))
+    accuracy = tst_info["accuracy"].native or {}
+    uncertainty = timedelta(
+        seconds=accuracy.get("seconds") or 0,
+        milliseconds=accuracy.get("millis") or 0,
+        microseconds=accuracy.get("micros") or 0,
+    )
+    if uncertainty < timedelta(0):
+        raise ValueError("Negative RFC 3161 time accuracy")
 
     asn1_certs = [
         cert.chosen
@@ -18393,6 +18674,8 @@ def _extract_rfc3161_token_details(receipt_b64: str) -> dict[str, Any]:
         "token_der": token_der,
         "gen_time": gen_time,
         "gen_time_iso": _datetime_to_z(gen_time),
+        "time_lower": gen_time - uncertainty,
+        "time_upper": gen_time + resolution + uncertainty,
         "certificates": crypto_certs,
         "signer_cert": signer_cert,
     }

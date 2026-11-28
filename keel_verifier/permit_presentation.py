@@ -526,6 +526,13 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
         lines.append("Approval   Verification did not complete.")
         lines.append("Execution  Verification did not complete.")
         lines.append("Integrity  " + str(artifact.get("reason_code") or verdict))
+        lines.extend(
+            [
+                "  Key valid at issuance  unknown",
+                "  Key trusted today  unknown",
+                "  Revocation: unknown offline",
+            ]
+        )
     else:
         choice = decision["decision"]
         lines.append(
@@ -565,7 +572,9 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
             if field.get("provider_attested_after"):
                 # The baseline records Keel's observations. It has no independent
                 # asymmetric provider receipt that authenticates an after-value.
-                change_lines.append(f"  {field['label']} · provider attested after  not established")
+                change_lines.append(
+                    f"  {field['label']} · provider attested after  not established"
+                )
         if change_lines:
             lines.extend(["Change     Attested by Keel", *change_lines])
         elif change_fields:
@@ -601,7 +610,21 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
             )
             if group.get("group_name"):
                 statement += f" ({_display_value(group['group_name'])})"
-        lines.append(f"Approval   {statement} · Attested by Keel")
+        approvals = result.get("approvals", [])
+        if report.get("ok") and isinstance(req, dict) and req.get("threshold") and approvals:
+            identities = []
+            for review in approvals:
+                path = "/approvals/" + review["approval_id"] + "/approver/display_commitment"
+                name = result["opened"].get(path, {}).get("value")
+                identities.append(
+                    _display_value(name)
+                    if name is not None
+                    else "Principal " + review["principal_id"].split(":")[-1][:12]
+                )
+            statement = f"verified · {result['quorum']} of {req['threshold']} · Approved by {', '.join(identities)}"
+            lines.append(f"Approval {statement} · Attested by Keel")
+        else:
+            lines.append(f"Approval   {statement} · Attested by Keel")
         if report.get("error"):
             lines.append(f"  {report['error']}")
         historical = result.get("reviewed_approval")
@@ -666,7 +689,41 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
         if artifact.get("export_key_id"):
             lines.append(f"  File key  {artifact['export_key_id']}")
         lines.append(f"  Decision key  {decision['binding_key_id']}")
-        lines.append("  Pre-dispatch timestamp not established")
+        integrity = result.get("integrity", {})
+        key = integrity.get("decision_key", {})
+        lines.append(f"  Key valid at issuance  {key.get('valid_at_issuance', 'unknown')}")
+        lines.append(
+            f"  Key trusted today  {key.get('trusted_today', 'unknown')} · selected trust input"
+        )
+        revocation = integrity.get("revocation", {})
+        revoked_at = revocation.get("effective_at")
+        lines.append(
+            f"  Revocation: {('signed · effective ' + revoked_at) if revoked_at else 'unknown offline'}"
+        )
+        timestamp = integrity.get("timestamp")
+        if timestamp and timestamp.get("signer"):
+            timing = (
+                "no later than first recorded dispatch"
+                if timestamp.get("no_later_than_recorded_dispatch")
+                else "pre-dispatch order not established"
+            )
+            if timestamp.get("ordering_source") == "Attested by Keel at dispatch":
+                timing += " · ordering attested by Keel at dispatch"
+            lines.append(
+                f"  Independently timestamped · {_display_value(timestamp['signer'])} · {timestamp['gen_time']} · {timing}"
+            )
+            lines.append(f"  TSA trust  {_display_value(timestamp['trust_source'])}")
+            if not timestamp["revocation_checked"]:
+                lines.append("  TSA certificate revocation: unknown offline")
+        else:
+            lines.append("  Pre-dispatch timestamp not established")
+        executed = {True: "within signed validity", False: "outside signed validity"}.get(
+            execution.get("within_validity"), "not established"
+        )
+        if artifact.get("reason_code") == "DISPATCH_AFTER_REVOCATION":
+            executed = "revoked at recorded dispatch"
+        lines.append(f"  Permit valid when executed  {executed}")
+        lines.append(f"  Permit usable now  {integrity.get('usable_now', 'unknown offline')}")
     limits = [str(v).replace("_", " ") for v in presentation.get("does_not_establish", [])]
     lines.append(
         "Boundary   "

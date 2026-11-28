@@ -398,6 +398,7 @@ def evaluate(
     body,
     *,
     verify_signature,
+    check_integrity=None,
     external=None,
     core_only=False,
     approval_needed=None,
@@ -472,6 +473,9 @@ def evaluate(
         mode="core-only" if core_only else "full",
         provenance="Attested by Keel",
     )
+    if check_integrity:
+        result["integrity"] = {}
+        result["verified_assurance"]["timestamp"] = check_integrity(result["integrity"])
     if observed_dispatch and choice in ("deny", "throttle"):
         raise EvidenceError(
             "UNSATISFIED", "REFUSAL_EXECUTED", "Dispatch recorded after a signed refusal."
@@ -581,7 +585,7 @@ def evaluate(
             )
             for k in ("phishing_resistant", "hardware_key", "timestamp"):
                 require(
-                    not required[k],
+                    not required[k] or result["verified_assurance"][k],
                     "INCOMPLETE",
                     "ASSURANCE_REQUIRED",
                     f"Required {k} evidence has not been established.",
