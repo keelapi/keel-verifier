@@ -1297,7 +1297,10 @@ def _looks_like_self_attesting_bundle(path: str) -> bool:
     return (
         data.get("schema_version") == _SELF_ATTESTING_BUNDLE_SCHEMA_VERSION
         and isinstance(data.get("body"), dict)
-        and isinstance(data.get("signature_envelope"), dict)
+        and (
+            isinstance(data.get("signature_envelope"), dict)
+            or str(data["body"].get("profile", "")).startswith("keel.permit_exact/")
+        )
     )
 
 
