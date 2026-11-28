@@ -307,9 +307,13 @@ def test_bare_and_export_without_envelope(core, capsys):
     assert "Approval  " not in raw.out
 
 
-def test_missing_requirement_and_envelope_is_a_full_mode_failure(tmp_path, capsys):
+@pytest.mark.parametrize("missing", ["envelope", "signature", "public_key"])
+def test_missing_requirement_and_envelope_is_a_full_mode_failure(tmp_path, capsys, missing):
     bundle = json.loads((FIXTURES / "legacy/permit.json").read_bytes())
-    del bundle["signature_envelope"]
+    if missing == "envelope":
+        del bundle["signature_envelope"]
+    else:
+        del bundle["signature_envelope"][missing]
     path = tmp_path / "permit.json"
     vectors.write(path, bundle)
     assert invoke(capsys, path)["verdict"] == "TAMPERED"
