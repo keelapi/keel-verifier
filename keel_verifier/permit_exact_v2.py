@@ -1266,6 +1266,59 @@ def _verifier_safe_facts(
     return projected
 
 
+def core_safe_facts(binding, facts):
+    """Resolve the signed fact-profile pin offline before projecting core-only values."""
+    from keel_verifier.approval_evidence import require
+    import re
+
+    if not isinstance(binding, Mapping):
+        return {}
+    match = re.fullmatch(
+        r"keel\.fact_profile_registry\.v([1-9][0-9]?)",
+        str(binding.get("fact_profile_registry_version")),
+    )
+    require(match, "UNSUPPORTED", "FACT_REGISTRY_VERSION", "Unknown signed fact-profile registry.")
+    resource = resources.files("keel_verifier").joinpath(
+        f"{_DATA_ROOT}/fact_profiles/v{match[1]}.json"
+    )
+    require(
+        resource.is_file(),
+        "UNSUPPORTED",
+        "FACT_REGISTRY_VERSION",
+        "Unknown signed fact-profile registry.",
+    )
+    raw = resource.read_bytes()
+    require(
+        _sha256(raw) == binding.get("fact_profile_registry_digest"),
+        "UNSUPPORTED",
+        "FACT_REGISTRY_PIN",
+        "Unknown signed fact-profile registry digest.",
+    )
+    profile = next(
+        (
+            p
+            for p in json.loads(raw)["profiles"]
+            if p["fact_profile_id"] == binding.get("fact_profile_id")
+        ),
+        None,
+    )
+    require(
+        isinstance(profile, dict)
+        and _jcs_digest(profile) == binding.get("fact_profile_entry_digest"),
+        "UNSUPPORTED",
+        "FACT_PROFILE_PIN",
+        "Unknown signed fact profile.",
+    )
+    require(
+        isinstance(facts, Mapping)
+        and _jcs_digest(facts) == binding.get("authorization_facts_digest"),
+        "TAMPERED",
+        "FACT_DIGEST_MISMATCH",
+        "Authorization facts disagree with their signed semantic binding.",
+    )
+    return _verifier_safe_facts(profile, facts)
+
+
 def _pointer(value: Mapping[str, Any], path: str) -> Any:
     if not isinstance(path, str) or not path.startswith("/"):
         raise KeyError(path)
@@ -1286,9 +1339,7 @@ def _one_entry(values: Any, *, key: str, expected: str) -> dict[str, Any]:
             f"registry {key} entries are missing",
         )
     matches = [
-        dict(value)
-        for value in values
-        if isinstance(value, dict) and value.get(key) == expected
+        dict(value) for value in values if isinstance(value, dict) and value.get(key) == expected
     ]
     if len(matches) != 1:
         raise _AdjudicationError(

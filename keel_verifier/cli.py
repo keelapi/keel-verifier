@@ -128,6 +128,10 @@ def _cmd_export_cli(parser: argparse.ArgumentParser, args: argparse.Namespace) -
     args.manifest = args.manifest_flag or args.manifest_pos
     if not args.export_file:
         parser.error("export requires EXPORT_FILE or --export-file")
+    if (args.core_only or args.openings) and args.manifest:
+        parser.error("--core-only and --openings require a single-file Permit")
+    if args.core_only and (args.self_attested or args.walk_events or args.verify_closure):
+        parser.error("--core-only requires independent decision trust and cannot verify outer-only claims")
     if not args.manifest and _looks_like_work_chain(str(args.export_file)):
         return _cmd_export_work_chain(parser, args)
     if _trust_flag_count(args, include_public_key_url=False) > 1:
@@ -145,6 +149,8 @@ def _cmd_export_cli(parser: argparse.ArgumentParser, args: argparse.Namespace) -
 # VERIFIED under a check the caller asked for but the pack verifier skipped.
 _EXPORT_FLAGS_UNSUPPORTED_FOR_WORK_CHAIN = (
     ("as_raw", "--raw"),
+    ("core_only", "--core-only"),
+    ("openings", "--openings"),
     ("walk_events", "--walk-events"),
     ("verify_closure", "--verify-closure"),
     ("allow_unsigned", "--allow-unsigned"),
@@ -639,6 +645,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_export.add_argument("manifest_pos", nargs="?", metavar="MANIFEST")
     p_export.add_argument("--export-file", dest="export_file_flag")
     p_export.add_argument("--manifest", dest="manifest_flag")
+    p_export.add_argument("--core-only", action="store_true", help="Verify the signed decision and its bound approvals independently of the export envelope.")
+    p_export.add_argument("--openings", metavar="FILE", help="Check an external selective-disclosure array against signed commitments.")
     p_export.add_argument("--json", action="store_true", dest="as_json")
     p_export.add_argument(
         "--report",

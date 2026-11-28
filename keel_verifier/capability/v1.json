@@ -15,6 +15,21 @@
   },
   "claims": [
     {
+      "name": "permit.idp_approval.v1",
+      "status": "implemented",
+      "description": "Checks the Keel-signed requirement and transaction-bound IdP approval statements, account separation, eligible group, freshness, quorum and presented commitment openings.",
+      "depends_on_semantics": [
+        "keel.permit.decision.v1"
+      ],
+      "semantics_resolution": "evidence_pack_pinned",
+      "verdicts": [
+        "supported",
+        "disproved",
+        "insufficient_evidence",
+        "unverifiable_scope"
+      ]
+    },
+    {
       "name": "export.integrity.v1",
       "status": "implemented",
       "description": "Verifies signed export-manifest integrity: content hash, signature, sibling artifacts.",
