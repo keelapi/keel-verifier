@@ -15331,7 +15331,12 @@ def _adjudicate_mcp_review_journey_v1(
         return claims, {}, claims[-1].message
 
     if reviewed_signed.get("org_id") != execution_signed.get("org_id"):
-        check(False,"MCP_JOURNEY_TENANT","Reviewed and execution decisions name different tenants.",["canonical_payload.org_id"])
+        check(
+            False,
+            "MCP_JOURNEY_TENANT",
+            "Reviewed and execution decisions name different tenants.",
+            ["canonical_payload.org_id"],
+        )
         return claims, {}, claims[-1].message
 
     closure = body.get("execution_closure")
@@ -15420,6 +15425,47 @@ def _evidence_trust_label(args):
     )
 
 
+_EVIDENCE_VERDICT_BY_REASON = {
+    "APPROVAL_SIGNER_UNTRUSTED": "UNTRUSTED SIGNER",
+    "BUNDLE_SIGNER_KEY_MISMATCH": "UNTRUSTED SIGNER",
+    "BUNDLE_SIGNER_UNTRUSTED": "UNTRUSTED SIGNER",
+    "CO_SIGNATURE_KEY_MANIFEST_UNTRUSTED": "UNTRUSTED SIGNER",
+    "PERMIT_DECISION_KEY_ID_MISMATCH": "UNTRUSTED SIGNER",
+    "PERMIT_DECISION_TRUST_ROOT_UNRESOLVABLE": "UNTRUSTED SIGNER",
+    "PERMIT_DECISION_UNTRUSTED_KEY": "UNTRUSTED SIGNER",
+    "PERMIT_REVIEW_TRANSITION_TRUST_ROOT_UNRESOLVABLE": "UNTRUSTED SIGNER",
+    "PERMIT_REVOKED_TRUST_ROOT_UNRESOLVABLE": "UNTRUSTED SIGNER",
+    "TRUST_ROOT_UNRESOLVABLE": "UNTRUSTED SIGNER",
+    "BUNDLE_SCHEMA_UNSUPPORTED": "UNSUPPORTED",
+    "CHECKPOINT_SCOPE_STATE_GRAMMAR_UNSUPPORTED": "UNSUPPORTED",
+    "CO_SIGNATURE_ALGORITHM_UNSUPPORTED": "UNSUPPORTED",
+    "CO_SIGNATURE_QUORUM_ASSURANCE_UNSUPPORTED": "UNSUPPORTED",
+    "CO_SIGNATURE_QUORUM_CANONICALIZATION_UNSUPPORTED": "UNSUPPORTED",
+    "CO_SIGNATURE_QUORUM_MEMBER_UNSUPPORTED": "UNSUPPORTED",
+    "CO_SIGNATURE_QUORUM_TARGET_DECISION_UNSUPPORTED": "UNSUPPORTED",
+    "CO_SIGNATURE_QUORUM_VERSION_UNSUPPORTED": "UNSUPPORTED",
+    "CO_SIGNATURE_TARGET_DECISION_UNSUPPORTED": "UNSUPPORTED",
+    "CO_SIGNATURE_VERSION_UNSUPPORTED": "UNSUPPORTED",
+    "ENFORCEMENT_PROOF_VERSION_UNSUPPORTED": "UNSUPPORTED",
+    "EXPORT_SCOPE_PREDICATE_UNSUPPORTED": "UNSUPPORTED",
+    "KEY_STATUS_COMPLETENESS_SCOPE_STATE_UNSUPPORTED": "UNSUPPORTED",
+    "PERMIT_AUDIT_ATTESTATION_KEY_STATUS_COMPLETENESS_UNSUPPORTED": "UNSUPPORTED",
+    "PERMIT_CLASSIFICATION_COMPARATOR_UNSUPPORTED": "UNSUPPORTED",
+    "PERMIT_CONTRACT_PIN_UNSUPPORTED": "UNSUPPORTED",
+    "PERMIT_COUNTER_SIGNATURE_KEY_STATUS_COMPLETENESS_UNSUPPORTED": "UNSUPPORTED",
+    "PERMIT_DECISION_UNSUPPORTED_BINDING_VERSION": "UNSUPPORTED",
+    "PERMIT_EXACT_ACTION_SIGNED_DECISION_UNSUPPORTED": "UNSUPPORTED",
+    "PERMIT_EXACT_ACTION_UNSUPPORTED": "UNSUPPORTED",
+    "PERMIT_EXACT_DECLARED_CLAIM_UNSUPPORTED": "UNSUPPORTED",
+    "PERMIT_EXACT_REVIEW_TRANSITION_UNSUPPORTED": "UNSUPPORTED",
+    "PERMIT_EXACT_SIGNED_DECISION_UNSUPPORTED": "UNSUPPORTED",
+    "PERMIT_FACT_SCHEMA_UNSUPPORTED": "UNSUPPORTED",
+    "PERMIT_OPERATOR_APPROVAL_KEY_STATUS_COMPLETENESS_UNSUPPORTED": "UNSUPPORTED",
+    "PERMIT_PROFILE_UNSUPPORTED": "UNSUPPORTED",
+    "PERMIT_REVOKED_ACTOR_KIND_UNSUPPORTED": "UNSUPPORTED",
+}
+
+
 def _evidence_failure(claims, artifact):
     if artifact.get("unsupported_profile"):
         return "UNSUPPORTED", "PERMIT_PROFILE_UNSUPPORTED"
@@ -15428,15 +15474,9 @@ def _evidence_failure(claims, artifact):
         failed = [c for c in claims if c.aggregate_verdict != "supported"]
     for claim in failed:
         code = claim.reason_code or ""
-        if any(
-            s in code
-            for s in ("UNTRUSTED", "TRUST_ROOT", "SIGNER_KEY_MISMATCH", "DECISION_KEY_ID_MISMATCH")
-        ):
-            return "UNTRUSTED SIGNER", code
-        if (
-            any(s in code for s in ("UNSUPPORTED", "UNKNOWN_PIN", "PIN_UNKNOWN"))
-            or claim.aggregate_verdict == "unverifiable_scope"
-        ):
+        if code in _EVIDENCE_VERDICT_BY_REASON:
+            return _EVIDENCE_VERDICT_BY_REASON[code], code
+        if claim.aggregate_verdict == "unverifiable_scope":
             return "UNSUPPORTED", code
         if claim.aggregate_verdict == "disproved":
             return "TAMPERED", code
@@ -16312,21 +16352,48 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
         is_exact = isinstance(profile, str) and profile.startswith("keel.permit_exact/")
         if getattr(args, "core_only", False):
             return _core_permit_report(args, bundle, artifact)
-        if (getattr(args, "customer_profile", None) is not None or getattr(args, "okta_records", None) is not None) and not is_exact and profile not in (SUPPORTED_CO_SIGNATURE_PROFILES | {"keel.mcp_review_journey/v1"}):
-            artifact.update(evidence_verdict="UNSUPPORTED", reason_code="ASSURANCE_PROFILE_UNSUPPORTED")
-            return _export_report(ok=False, exit_code=1, artifact=artifact, claims=[], error="Customer assurance checks require a supported AI Permit.")
+        if (
+            (
+                getattr(args, "customer_profile", None) is not None
+                or getattr(args, "okta_records", None) is not None
+            )
+            and not is_exact
+            and profile not in (SUPPORTED_CO_SIGNATURE_PROFILES | {"keel.mcp_review_journey/v1"})
+        ):
+            artifact.update(
+                evidence_verdict="UNSUPPORTED", reason_code="ASSURANCE_PROFILE_UNSUPPORTED"
+            )
+            return _export_report(
+                ok=False,
+                exit_code=1,
+                artifact=artifact,
+                claims=[],
+                error="Customer assurance checks require a supported AI Permit.",
+            )
         if getattr(args, "openings", None) and not is_exact:
-            return _export_report(ok=False, exit_code=1, artifact=artifact, claims=[],
-                                  error="External openings require a supported exact Permit.")
+            return _export_report(
+                ok=False,
+                exit_code=1,
+                artifact=artifact,
+                claims=[],
+                error="External openings require a supported exact Permit.",
+            )
         if not _is_self_attesting_bundle(bundle):
             message = (
                 "manifest is required for legacy split-file export input; "
                 "input is not keel.evidence_bundle/v1"
             )
             if is_exact:
-                unsupported = bundle.get("schema_version") not in SUPPORTED_SELF_ATTESTING_BUNDLE_SCHEMA_VERSIONS
-                artifact["evidence_verdict"] = "UNSUPPORTED" if unsupported else "INCOMPLETE"
-                artifact["reason_code"] = "BUNDLE_SCHEMA_UNSUPPORTED" if unsupported else "BUNDLE_SIGNATURE_MISSING"
+                unsupported = (
+                    bundle.get("schema_version")
+                    not in SUPPORTED_SELF_ATTESTING_BUNDLE_SCHEMA_VERSIONS
+                )
+                artifact["evidence_verdict"] = "UNSUPPORTED" if unsupported else "TAMPERED"
+                if not unsupported:
+                    message = "The exact Permit export is missing its required signature envelope."
+                artifact["reason_code"] = (
+                    "BUNDLE_SCHEMA_UNSUPPORTED" if unsupported else "BUNDLE_SIGNATURE_MISSING"
+                )
                 artifact["evidence_trust"] = _evidence_trust_label(args)
             return _export_report(
                 ok=False,
@@ -18232,14 +18299,22 @@ def cmd_export(args: argparse.Namespace) -> int:
 def _cmd_export(args: argparse.Namespace) -> int:
     if getattr(args, "as_json", False):
         report = verify_export_structured(args)
-        if report.ok and "artifact_ref" not in report.artifact and not getattr(args,"core_only",False):
+        if (
+            report.ok
+            and "artifact_ref" not in report.artifact
+            and not getattr(args, "core_only", False)
+        ):
             _emit_legacy_artifact_ref_warning_once()
         print(json.dumps(report.to_dict(), indent=2, sort_keys=True))
         return report.exit_code
 
     if not getattr(args, "as_raw", False):
         report = verify_export_structured(args)
-        if report.ok and "artifact_ref" not in report.artifact and not getattr(args,"core_only",False):
+        if (
+            report.ok
+            and "artifact_ref" not in report.artifact
+            and not getattr(args, "core_only", False)
+        ):
             _emit_legacy_artifact_ref_warning_once()
         print(
             render_human(
@@ -18269,11 +18344,28 @@ def _cmd_export(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 1
-        if (isinstance(bundle, dict) and isinstance(bundle.get("body"), dict)
-                and str(bundle["body"].get("profile","")).startswith("keel.permit_exact/")) or getattr(args,"core_only",False) or getattr(args,"openings",None) or getattr(args,"customer_profile",None) is not None or getattr(args,"okta_records",None) is not None:
+        if (
+            (
+                isinstance(bundle, dict)
+                and isinstance(bundle.get("body"), dict)
+                and str(bundle["body"].get("profile", "")).startswith("keel.permit_exact/")
+            )
+            or getattr(args, "core_only", False)
+            or getattr(args, "openings", None)
+            or getattr(args, "customer_profile", None) is not None
+            or getattr(args, "okta_records", None) is not None
+        ):
             checked = verify_export_structured(args)
             if not checked.ok or getattr(args, "core_only", False):
-                print(render_human(checked.to_dict(), session=_human_report_session(args.export_file)))
+                if checked.ok:
+                    print("VERIFIED")
+                    print(
+                        "  Checks:       "
+                        + ", ".join(claim.reason_code for claim in checked.claims)
+                    )
+                else:
+                    reason = checked.artifact.get("reason_code") or "VERIFICATION_FAILED"
+                    print(f"FAILED: {reason}: {checked.error}", file=sys.stderr)
                 return checked.exit_code
         if not _is_self_attesting_bundle(bundle):
             print(

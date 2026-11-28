@@ -223,6 +223,10 @@ def test_api_okta_privileged_grant_and_approved_without_dispatch(capsys):
     assert evidence["decision"]["decision"] == "allow"
     assert evidence["requirement"]["threshold"] == evidence["quorum"] == 1
     assert evidence["approvals"][0]["method"] == "okta_sso"
+    assert "Decision   ALLOW · identity.group_access.grant" in text
+    assert "  Account  " in text
+    assert "Group membership · observed before → expected after  no → yes" in text
+    assert "Okta SSO" in text and "okta_sso" not in text
     assert "Group class · observed before  privileged" in text
     assert "Group size · expected after" in text
     assert evidence["execution"]["recorded_dispatch"] is False
