@@ -15822,15 +15822,74 @@ def _approval_credentials(body, args, result, decision_claim, grants, required, 
                 },
             },
         }
-    checked(
-        _adjudicate_permit_co_signature_quorum_v1(
-            export_document=document, decision_claim=decision_claim, member_claim=member
+    pending = quorum is None and supplemental is not None
+    if pending:
+        require(
+            not required and decision["canonical_payload"]["decision"] == "challenge",
+            "INCOMPLETE",
+            "CREDENTIAL_QUORUM_MISSING",
+            "A completed approval needs its signed credential quorum evidence.",
         )
-    )
-    if quorum["requirement"]["role"] != "approver":
-        result["credential_approval"]["role"] = "witness"
-        return
-    references = {(ref["co_signer_id"], ref["claim_digest"]) for ref in quorum["co_signature_refs"]}
+        quorum_rule = supplemental.get("requirement")
+        require(
+            isinstance(quorum_rule, dict)
+            and supplemental.get("requirement_canonicalization") == "rfc8785"
+            and supplemental.get("requirement_digest")
+            == _prefixed_sha256(rfc8785.dumps(quorum_rule))
+            and quorum_rule.get("type") == "require_co_signature"
+            and quorum_rule.get("phase") == "pre_execution"
+            and quorum_rule.get("role") == "approver"
+            and type(quorum_rule.get("min_approvals")) is int
+            and quorum_rule["min_approvals"] > 0
+            and type(quorum_rule.get("timeout_seconds")) is int
+            and quorum_rule["timeout_seconds"] > 0,
+            "TAMPERED",
+            "CREDENTIAL_PENDING_POLICY",
+            "Pending votes do not match a signed approval policy.",
+        )
+        require(
+            quorum_rule.get("min_assurance", "any") == "any"
+            and not quorum_rule.get("allowed_aaguids"),
+            "UNSUPPORTED",
+            "CO_SIGNATURE_QUORUM_ASSURANCE_UNSUPPORTED",
+            "Hardware-attested credential eligibility is outside native quorum v1.",
+        )
+        require(
+            0 < len(entries) < quorum_rule["min_approvals"],
+            "INCOMPLETE",
+            "CREDENTIAL_QUORUM_MISSING",
+            "A complete set of votes needs its credential quorum evidence.",
+        )
+        issued = _parse_iso_or_none(decision["canonical_payload"]["issued_at"])
+        for entry in entries:
+            claim = entry["claim"]
+            signed = _parse_iso_or_none(claim["signed_at"])
+            require(
+                claim["role"] == "approver"
+                and issued
+                and signed
+                and 0 <= (signed - issued).total_seconds() <= quorum_rule["timeout_seconds"],
+                "UNSATISFIED",
+                "CREDENTIAL_PENDING_VOTE",
+                "The credential vote is ineligible or outside the signed review period.",
+            )
+        references = {
+            (e["claim"]["co_signer_id"], _prefixed_sha256(rfc8785.dumps(e["claim"])))
+            for e in entries
+        }
+    else:
+        checked(
+            _adjudicate_permit_co_signature_quorum_v1(
+                export_document=document, decision_claim=decision_claim, member_claim=member
+            )
+        )
+        quorum_rule = quorum["requirement"]
+        if quorum_rule["role"] != "approver":
+            result["credential_approval"]["role"] = "witness"
+            return
+        references = {
+            (ref["co_signer_id"], ref["claim_digest"]) for ref in quorum["co_signature_refs"]
+        }
     counted = {signer for signer, _ in references}
     linked = set()
     distinct_keys = set()
@@ -15840,8 +15899,7 @@ def _approval_credentials(body, args, result, decision_claim, grants, required, 
             for row in grants.values()
             if row["decision"] == "approve"
         }
-        rule = quorum["requirement"]
-        selectors = rule.get("signer_set")
+        selectors = quorum_rule.get("signer_set")
         require(
             isinstance(selectors, list) and selectors,
             "INCOMPLETE",
@@ -15881,7 +15939,7 @@ def _approval_credentials(body, args, result, decision_claim, grants, required, 
                 "CREDENTIAL_SELECTOR_MISMATCH",
                 "The registered signer and recorded eligibility do not satisfy the signed credential selector.",
             )
-            if rule.get("separation_of_duties"):
+            if quorum_rule.get("separation_of_duties"):
                 requester = attrs.get("requester_principal_id")
                 require(
                     requester,
@@ -15903,7 +15961,22 @@ def _approval_credentials(body, args, result, decision_claim, grants, required, 
             )
             linked.add(principal)
     proof = result["credential_approval"]
-    minimum = quorum["requirement"]["min_approvals"]
+    minimum = quorum_rule["min_approvals"]
+    if pending:
+        require(
+            len(counted) == len(entries),
+            "UNSATISFIED",
+            "CREDENTIAL_REVIEWER_DUPLICATE",
+            "A signer cannot contribute two pending votes.",
+        )
+        proof.update(
+            pending_votes=len(counted),
+            required_quorum=minimum,
+            role="approver",
+            eligibility_provenance="Attested by Keel",
+            linked_principals=sorted(linked),
+        )
+        return
     if minimum == "all":
         minimum = len(quorum["eligible_co_signer_ids"])
     elif isinstance(minimum, dict):
@@ -16031,7 +16104,7 @@ def _apply_approval_evidence(
                 integrity,
             ),
             check_credentials=lambda result, rows, required: _approval_credentials(
-                body, args, result, decision_claim, rows, required, claims
+                body, args, result, decision_claim, rows, required or dispatch, claims
             ),
             customer_profile=getattr(args, "customer_profile", None),
             idp_records=getattr(args, "okta_records", None) if check_idp else None,

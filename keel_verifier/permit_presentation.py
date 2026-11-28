@@ -631,7 +631,8 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
                     if name is not None
                     else "Principal " + review["principal_id"].split(":")[-1][:12]
                 )
-            statement = f"verified · {approval['quorum']} of {req['threshold']} · Approved by {', '.join(identities)}"
+            status = "verified" if approval["quorum"] >= req["threshold"] else "pending"
+            statement = f"{status} · {approval['quorum']} of {req['threshold']} · Approved by {', '.join(identities)}"
             lines.append(f"Approval {statement} · Attested by Keel")
         elif report.get("ok") and credential and credential.get("quorum"):
             lines.append(
@@ -646,6 +647,10 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
             if credential.get("quorum"):
                 lines.append(
                     f"  Credential quorum · {credential['quorum']} distinct eligible approver(s) · registration and eligibility attested by Keel"
+                )
+            elif credential.get("pending_votes"):
+                lines.append(
+                    f"  Credential quorum pending · {credential['pending_votes']} of {credential['required_quorum']} verified votes · eligibility attested by Keel"
                 )
             elif credential.get("role") == "witness":
                 lines.append("  Post-execution witness credential")

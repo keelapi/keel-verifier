@@ -24,6 +24,8 @@ def make(
     monkeypatch,
     *,
     approvals=1,
+    minimum=None,
+    decision="allow",
     webauthn=True,
     wrong_link=False,
     wrong_group=False,
@@ -32,11 +34,19 @@ def make(
     pack = Pack(tmp_path, monkeypatch)
     tenant_key = os.urandom(32)
     template = runpy.run_path(str(TESTS / "test_permit_exact_v2.py"))["_body"]()
-    body = contract.make_decision(template, pack.binding_private, tenant_key, threshold=approvals)
+    body = contract.make_decision(
+        template,
+        pack.binding_private,
+        tenant_key,
+        threshold=minimum or approvals,
+        decision=decision,
+    )
     core = body["permit_decision"]
     attrs = core["resource_attributes_json"]
     signed = core["canonical_payload"]
     requirement = pack.requirement
+    if minimum:
+        requirement["min_approvals"] = minimum
     requirement["signer_set"] = [{"group": "wrong-group" if wrong_group else "group-fixture"}]
     if webauthn:
         attrs["review_transaction_webauthn_requirement_v1"] = {
@@ -350,3 +360,27 @@ def test_missing_credential_manifest_and_untrusted_record(tmp_path, monkeypatch,
     del body["key_status_manifest"]
     artifact, _ = verify(tmp_path, capsys, body, pack, verdict="INCOMPLETE")
     assert artifact["reason_code"] == "CREDENTIAL_MANIFEST_MISSING"
+
+
+@pytest.mark.parametrize(
+    "choice,mode,verdict",
+    [
+        ("challenge", "partial", "VERIFIED"),
+        ("challenge", "profile", "INSUFFICIENT ASSURANCE"),
+        ("allow", "partial", "INCOMPLETE"),
+        ("challenge", "false-completion", "TAMPERED"),
+        ("challenge", "bad-signature", "TAMPERED"),
+    ],
+)
+def test_pending_credential_quorum(tmp_path, monkeypatch, capsys, choice, mode, verdict):
+    body, pack = make(tmp_path, monkeypatch, decision=choice, minimum=2)
+    if mode != "false-completion":
+        del body["co_signature_quorum_evidence"]
+    if mode == "bad-signature":
+        body["co_signature_evidence"][0]["claim"]["assertion"]["signature"] = "invalid"
+    profile = {"quorum": 2, "phishing_resistant": True} if mode == "profile" else None
+    artifact, text = verify(tmp_path, capsys, body, pack, verdict=verdict, profile=profile)
+    if verdict == "VERIFIED":
+        credential = artifact["permit_evidence"]["credential_approval"]
+        assert credential["pending_votes"] == 1 and credential["quorum"] == 0
+        assert "Approval pending" in text and "Credential quorum pending · 1 of 2" in text
