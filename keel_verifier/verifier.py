@@ -8086,6 +8086,7 @@ def _adjudicate_permit_decision_v1(
     *,
     export_document: dict[str, Any],
     key_manifest_source: str | None,
+    expected_public_key: str | None = None,
 ) -> ClaimVerdict:
     evidence, evidence_path = _find_permit_decision_evidence(export_document)
     if evidence is None:
@@ -8198,17 +8199,16 @@ def _adjudicate_permit_decision_v1(
             evidence=[evidence_path, "canonical_payload.decision"],
         )
 
-    signing_time = _parse_iso_or_none(evidence.get("binding_issued_at")) or _parse_iso_or_none(
-        canonical_payload.get("issued_at")
-    )
+    signing_time = _parse_iso_or_none(canonical_payload.get("issued_at"))
     trusted_pub, _trust_source, err = _resolve_trust_key(
         artifact_pub=None,
         artifact_key_id=str(canonical_payload["binding_key_id"]),
         purpose=PERMIT_BINDING_SIGNING_PURPOSE,
-        expected_public_key=None,
+        expected_public_key=expected_public_key,
         public_key_url=None,
         key_manifest_source=key_manifest_source,
         signing_time=signing_time,
+        reject_terminal_keys=True,
     )
     if err is not None or trusted_pub is None:
         reason = (
@@ -15305,6 +15305,10 @@ def _adjudicate_mcp_review_journey_v1(
     if claims[-1].aggregate_verdict != verdict_value("supported"):
         return claims, {}, claims[-1].message
 
+    if reviewed_signed.get("org_id") != execution_signed.get("org_id"):
+        check(False,"MCP_JOURNEY_TENANT","Reviewed and execution decisions name different tenants.",["canonical_payload.org_id"])
+        return claims, {}, claims[-1].message
+
     closure = body.get("execution_closure")
     closure_status = None
     receipt = execution.get("permit_receipt")
@@ -15376,6 +15380,294 @@ def _adjudicate_mcp_review_journey_v1(
     )
 
 
+def _evidence_trust_label(args):
+    if getattr(args, "expected_public_key", None):
+        return "--expected-public-key (pinned)"
+    if getattr(args, "self_attested", False):
+        return "self-attested (development only)"
+    explicit = getattr(args, "key_manifest", None) or getattr(args, "key_manifest_url", None)
+    if explicit:
+        return f"key manifest {explicit}"
+    return (
+        "cached trust root"
+        if _cached_key_manifest_source()
+        else "built-in trust root (Keel production trust root)"
+    )
+
+
+def _evidence_failure(claims, artifact):
+    if artifact.get("unsupported_profile"):
+        return "UNSUPPORTED", "PERMIT_PROFILE_UNSUPPORTED"
+    failed = [c for c in claims if c.aggregate_verdict != "supported" and c.required]
+    if not failed:
+        failed = [c for c in claims if c.aggregate_verdict != "supported"]
+    for claim in failed:
+        code = claim.reason_code or ""
+        if any(
+            s in code
+            for s in ("UNTRUSTED", "TRUST_ROOT", "SIGNER_KEY_MISMATCH", "DECISION_KEY_ID_MISMATCH")
+        ):
+            return "UNTRUSTED SIGNER", code
+        if (
+            any(s in code for s in ("UNSUPPORTED", "UNKNOWN_PIN", "PIN_UNKNOWN"))
+            or claim.aggregate_verdict == "unverifiable_scope"
+        ):
+            return "UNSUPPORTED", code
+        if claim.aggregate_verdict == "disproved":
+            return "TAMPERED", code
+    return "INCOMPLETE", (failed[0].reason_code if failed else "PERMIT_EVIDENCE_MISSING")
+
+
+def _apply_approval_evidence(
+    body, args, artifact, claims, *, approval_needed=None, parent_verified=False
+):
+    from keel_verifier.approval_evidence import EvidenceError, evaluate, require
+    from keel_verifier.permit_exact_v2 import _signed_maximum_uses
+
+    decision_claim = next((c for c in claims if c.name == PERMIT_DECISION_CLAIM_NAME), None)
+    if decision_claim is None or decision_claim.aggregate_verdict != "supported":
+        artifact["evidence_verdict"], artifact["reason_code"] = _evidence_failure(claims, artifact)
+        return "The decision signature could not be verified."
+    core = bool(getattr(args, "core_only", False))
+    key_source = _key_manifest_source_for_args(args)
+
+    def verify_statement(row, signed_at):
+        key, _, _ = _resolve_trust_key(
+            artifact_pub=None,
+            artifact_key_id=row.get("issuer_key_id"),
+            purpose=PERMIT_BINDING_SIGNING_PURPOSE,
+            expected_public_key=getattr(args, "expected_public_key", None) if core else None,
+            public_key_url=None,
+            key_manifest_source=key_source,
+            signing_time=signed_at,
+            reject_terminal_keys=True,
+        )
+        require(
+            key and _binding_key_id_from_public_key(key) == row.get("issuer_key_id"),
+            "UNTRUSTED SIGNER",
+            "APPROVAL_SIGNER_UNTRUSTED",
+            "Approval signing key is outside the trusted manifest or pin.",
+        )
+        require(
+            _verify_ed25519(key, row["canonical_hash"].encode("ascii"), row["signature"]),
+            "TAMPERED",
+            "APPROVAL_SIGNATURE",
+            "Approval signature is invalid.",
+        )
+
+    permit = body["permit_decision"]
+    payload = permit.get("canonical_payload", {})
+    attrs, _ = _permit_decision_resource_attributes(permit)
+    attrs = attrs or {}
+    # Older native bindings serialize this object as a JSON string.
+    body = {**body, "permit_decision": {**permit, "resource_attributes_json": attrs}}
+    bounded_ok = any(
+        c.name == "permit.bounded_use.v1" and c.aggregate_verdict == "supported" for c in claims
+    )
+    transitions = body.get("bounded_use_transitions", []) if not core else []
+    if approval_needed is None and not core:
+        final_choice = (artifact.get("permit") or {}).get("decision")
+        if final_choice in ("allow", "deny", "challenge", "throttle"):
+            approval_needed = final_choice == "allow"
+    # The outer signature attests to its receipt. Stronger claims depend on their own checks.
+    receipt = body.get("permit_receipt", {}) if not core else {}
+    result_digests = receipt.get("result_digests") if isinstance(receipt, dict) else None
+    if not isinstance(result_digests, dict):
+        result_digests = {}
+    times = receipt.get("timestamps") if isinstance(receipt, dict) else None
+    dispatch_time = times.get("first_dispatch_at") if isinstance(times, dict) else None
+    if bounded_ok and transitions:
+        dispatch_time = transitions[0].get("occurred_at")
+    responded = bool(body.get("provider_receipts")) and not core
+    dispatch = not core and (
+        bool(
+            transitions
+            and bounded_ok
+            and any(isinstance(t, dict) and t.get("dispatch_id") for t in transitions)
+        )
+        or bool(_parse_iso_or_none(dispatch_time))
+        or bool(result_digests.get("provider_response_digest_v1"))
+        or responded
+    )
+    artifact["evidence_mode"] = "core-only" if core else "full"
+    evidence = {}
+    try:
+        if not core and body.get("permit_id") and payload["permit_id"] != body["permit_id"]:
+            raise EvidenceError(
+                "TAMPERED",
+                "PERMIT_ID_BINDING",
+                "Exported Permit ID differs from its signed decision.",
+            )
+        if (
+            "approval_requirement" in attrs
+            and isinstance(attrs.get("mcp_review_resume_v1"), dict)
+            and not parent_verified
+        ):
+            raise EvidenceError(
+                "INCOMPLETE",
+                "REVIEWED_PERMIT_MISSING",
+                "The signed successor cites a reviewed Permit whose proof is absent.",
+            )
+        evidence = evaluate(
+            body,
+            verify_signature=verify_statement,
+            external=getattr(args, "openings", None),
+            core_only=core,
+            observed_dispatch=dispatch,
+            approval_needed=approval_needed,
+            result=evidence,
+        )
+        artifact["evidence_verdict"] = "VERIFIED"
+
+        verdict, code, message = (
+            "supported",
+            "APPROVAL_REQUIREMENT_CHECKED",
+            "Signed approval requirement checked against the review evidence.",
+        )
+    except EvidenceError as exc:
+        artifact["evidence_verdict"], artifact["reason_code"] = exc.verdict, exc.code
+        verdict = (
+            "insufficient_evidence"
+            if exc.verdict in ("INCOMPLETE", "UNTRUSTED SIGNER")
+            else "unverifiable_scope"
+            if exc.verdict == "UNSUPPORTED"
+            else "disproved"
+        )
+        code, message = exc.code, str(exc)
+    except (ValueError, TypeError, KeyError, OverflowError, AttributeError, RecursionError):
+        artifact["evidence_verdict"], artifact["reason_code"] = (
+            "INCOMPLETE",
+            "APPROVAL_EVIDENCE_MALFORMED",
+        )
+        verdict, code, message = (
+            "insufficient_evidence",
+            "APPROVAL_EVIDENCE_MALFORMED",
+            "Signed approval evidence is malformed.",
+        )
+    if evidence:
+        evidence["execution"] = {
+            "recorded_dispatch": dispatch,
+            "first_dispatch_at": dispatch_time,
+            "use_count": len(transitions) if bounded_ok else None,
+            "provider_states": [
+                r["state"]
+                for r in ([] if core else body.get("provider_receipts", []))
+                if isinstance(r, dict) and isinstance(r.get("state"), str)
+            ],
+            "response_digest": result_digests.get("provider_response_digest_v1")
+            if not core
+            else None,
+            "closure_status": result_digests.get("closure_status") if not core else None,
+        }
+        issued = _parse_iso_or_none(payload.get("issued_at"))
+        expires = _parse_iso_or_none(payload.get("expires_at"))
+        dispatched = _parse_iso_or_none(dispatch_time)
+        if issued and expires and dispatched:
+            evidence["execution"]["within_validity"] = issued <= dispatched <= expires
+        if not core and (artifact.get("permit") or {}).get("decision"):
+            evidence["decision"]["decision"] = artifact["permit"]["decision"]
+        evidence["max_uses"] = _signed_maximum_uses(payload)
+        for field in ("policy_name", "rule_text"):
+            if isinstance(attrs.get(field), str) and payload.get(
+                "resource_attributes_canonical_hash"
+            ):
+                evidence["decision"][field] = attrs[field]
+        citation = attrs.get("mcp_review_resume_v1")
+        if isinstance(citation, dict):
+            evidence["decision"]["reviewed_permit_id"] = citation.get("reviewed_permit_id")
+        artifact["permit_evidence"] = evidence
+    if verdict == "supported" and "approval_requirement" not in attrs:
+        return None
+    claim = _permit_claim(
+        "permit.idp_approval.v1",
+        subject_type="approval_requirement",
+        subject_id=payload.get("permit_id"),
+        verdict=verdict,
+        reason_code=code,
+        message=message,
+        evidence=["body.permit_decision", "body.scope_evidence"],
+    )
+    claims.append(
+        replace(
+            claim,
+            semantics=[
+                {"id": PERMIT_DECISION_ID, "hash": RELEASED_ARTIFACT_HASHES[PERMIT_DECISION_ID]}
+            ],
+        )
+    )
+    return None if verdict == "supported" else message
+
+
+def _core_permit_report(args, bundle, artifact):
+    from keel_verifier.approval_evidence import EvidenceError, require
+    from keel_verifier.permit_exact_v2 import SUPPORTED_PROFILES
+    from keel_verifier.permit_presentation import resolve_permit_presentation
+
+    artifact.update(
+        kind="permit_exact", evidence_mode="core-only", evidence_trust=_evidence_trust_label(args)
+    )
+    claims = []
+    error = None
+    try:
+        require(
+            isinstance(bundle, dict)
+            and bundle.get("schema_version") in SUPPORTED_SELF_ATTESTING_BUNDLE_SCHEMA_VERSIONS,
+            "UNSUPPORTED",
+            "BUNDLE_SCHEMA_UNSUPPORTED",
+            "Unknown core container schema.",
+        )
+        body = bundle.get("body")
+        require(
+            isinstance(body, dict) and body.get("profile") in SUPPORTED_PROFILES,
+            "UNSUPPORTED",
+            "PERMIT_PROFILE_UNSUPPORTED",
+            "Unsupported core Permit profile.",
+        )
+        decision = body.get("permit_decision")
+        require(
+            isinstance(decision, dict),
+            "INCOMPLETE",
+            "PERMIT_DECISION_EVIDENCE_MISSING",
+            "Missing independently signed decision.",
+        )
+        claim = _adjudicate_permit_decision_v1(
+            export_document={"permit_decision": decision},
+            key_manifest_source=_key_manifest_source_for_args(args),
+            expected_public_key=getattr(args, "expected_public_key", None),
+        )
+        claims.append(claim)
+        error = _apply_approval_evidence(body, args, artifact, claims)
+        if not error:
+            attrs, _ = _permit_decision_resource_attributes(decision)
+            attrs = attrs or {}
+            binding = attrs.get("permit_semantic_binding_v2")
+            if isinstance(binding, dict):
+                selected = resolve_permit_presentation(binding)
+                require(
+                    selected.get("resolution") != "historical_or_unavailable_registry",
+                    "UNSUPPORTED",
+                    "SEMANTIC_REGISTRY_PIN",
+                    "The signed selector registry pin could not be resolved.",
+                )
+            from keel_verifier.permit_exact_v2 import core_safe_facts
+
+            artifact["permit"] = {
+                "semantic_binding": binding,
+                "authorization_facts": core_safe_facts(
+                    binding, attrs.get("permit_authorization_facts_v1", {})
+                ),
+            }
+            coverage = _standing_approval_permit_view({"permit_decision": decision})
+            if coverage is not None:
+                artifact["permit"]["standing_approval"] = coverage
+    except EvidenceError as exc:
+        artifact.update(evidence_verdict=exc.verdict, reason_code=exc.code)
+        error = str(exc)
+    return _export_report(
+        ok=not error, exit_code=int(bool(error)), artifact=artifact, claims=claims, error=error
+    )
+
+
 def verify_export_structured(args: argparse.Namespace) -> VerificationReport:
     with _signed_key_manifest_trust_root(getattr(args, "trust_root", None)):
         return _verify_export_structured(args)
@@ -15413,11 +15705,24 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
                     f"single-file bundle JSON parse failed: {exc}"
                 ),
             )
+        candidate = bundle.get("body", {}) if isinstance(bundle, dict) else {}
+        profile = candidate.get("profile") if isinstance(candidate, dict) else None
+        is_exact = isinstance(profile, str) and profile.startswith("keel.permit_exact/")
+        if getattr(args, "core_only", False):
+            return _core_permit_report(args, bundle, artifact)
+        if getattr(args, "openings", None) and not is_exact:
+            return _export_report(ok=False, exit_code=1, artifact=artifact, claims=[],
+                                  error="External openings require a supported exact Permit.")
         if not _is_self_attesting_bundle(bundle):
             message = (
                 "manifest is required for legacy split-file export input; "
                 "input is not keel.evidence_bundle/v1"
             )
+            if is_exact:
+                unsupported = bundle.get("schema_version") not in SUPPORTED_SELF_ATTESTING_BUNDLE_SCHEMA_VERSIONS
+                artifact["evidence_verdict"] = "UNSUPPORTED" if unsupported else "INCOMPLETE"
+                artifact["reason_code"] = "BUNDLE_SCHEMA_UNSUPPORTED" if unsupported else "BUNDLE_SIGNATURE_MISSING"
+                artifact["evidence_trust"] = _evidence_trust_label(args)
             return _export_report(
                 ok=False,
                 exit_code=1,
@@ -15677,6 +15982,67 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
                 ),
                 *_adjudicate_budget_partition_ledger_v1(body),
             ]
+        if exact_profile == "keel.mcp_review_journey/v1":
+            artifact["evidence_trust"] = _evidence_trust_label(args)
+            if ok:
+                for slot in ("reviewed_permit_bundle", "execution_permit_bundle"):
+                    nested = body.get(slot)
+                    if not isinstance(nested, dict):
+                        continue
+                    inner = nested["body"]
+                    checked = _adjudicate_permit_decision_v1(
+                        export_document=inner,
+                        key_manifest_source=_key_manifest_source_for_args(args),
+                    )
+                    child_claims = [checked]
+                    permit = inner["permit_decision"]
+                    attrs = permit.get("resource_attributes_json") or {}
+                    transition = inner.get("review_transition") or {}
+                    approved = (transition.get("signed_event") or {}).get("to_decision") == "allow"
+                    if slot == "execution_permit_bundle":
+                        approved = True
+                    child = {
+                        "permit": {
+                            "authorization_facts": attrs.get("permit_authorization_facts_v1", {}),
+                            "semantic_binding": attrs.get("permit_semantic_binding_v2"),
+                        }
+                    }
+                    issue = _apply_approval_evidence(
+                        inner,
+                        args,
+                        child,
+                        child_claims,
+                        approval_needed=approved,
+                        parent_verified=True,
+                    )
+                    claims.extend(child_claims[1:])
+                    if issue:
+                        error, ok = issue, False
+                        artifact.update(
+                            evidence_verdict=child["evidence_verdict"],
+                            reason_code=child.get("reason_code"),
+                        )
+                        break
+                    if slot == "reviewed_permit_bundle":
+                        reviewed_evidence = child["permit_evidence"]
+                    elif reviewed_evidence.get("approvals"):
+                        child["permit_evidence"]["reviewed_approval"] = reviewed_evidence
+                    artifact.update(child)
+            else:
+                artifact["evidence_verdict"], artifact["reason_code"] = _evidence_failure(
+                    claims, artifact
+                )
+        if is_exact:
+            artifact["evidence_trust"] = _evidence_trust_label(args)
+            if ok:
+                artifact["export_key_id"]=bundle["signature_envelope"].get("public_key_id")
+                contract_error = _apply_approval_evidence(body, args, artifact, claims)
+                if contract_error:
+                    error, ok = contract_error, False
+            else:
+                artifact["evidence_verdict"], artifact["reason_code"] = _evidence_failure(
+                    claims, artifact
+                )
         return _export_report(
             ok=ok,
             exit_code=0 if ok else 1,
@@ -16891,6 +17257,33 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
             diagnostics=diagnostics,
             requested_claims=explicitly_requested_claims,
         )
+    if (
+        isinstance(export_document_for_claims, dict)
+        and sig
+        and (
+            export_document_for_claims.get("artifact_type") == PERMIT_DECISION_ARTIFACT_TYPE
+            or isinstance(export_document_for_claims.get("permit_decision"), dict)
+        )
+        and any(
+            c.name == PERMIT_DECISION_CLAIM_NAME and c.aggregate_verdict == "supported"
+            for c in claims
+        )
+    ):
+        decision, _ = _find_permit_decision_evidence(export_document_for_claims)
+        permit_body = dict(export_document_for_claims, permit_decision=decision)
+        artifact["evidence_trust"] = _evidence_trust_label(args)
+        issue = _apply_approval_evidence(permit_body, args, artifact, claims)
+        if issue:
+            return _export_report(
+                ok=False,
+                exit_code=1,
+                artifact=artifact,
+                claims=claims,
+                semantics=semantics,
+                error=issue,
+                diagnostics=diagnostics,
+                requested_claims=explicitly_requested_claims,
+            )
     return _export_report(
         ok=True,
         exit_code=0,
@@ -17207,14 +17600,14 @@ def cmd_export(args: argparse.Namespace) -> int:
 def _cmd_export(args: argparse.Namespace) -> int:
     if getattr(args, "as_json", False):
         report = verify_export_structured(args)
-        if report.ok and "artifact_ref" not in report.artifact:
+        if report.ok and "artifact_ref" not in report.artifact and not getattr(args,"core_only",False):
             _emit_legacy_artifact_ref_warning_once()
         print(json.dumps(report.to_dict(), indent=2, sort_keys=True))
         return report.exit_code
 
     if not getattr(args, "as_raw", False):
         report = verify_export_structured(args)
-        if report.ok and "artifact_ref" not in report.artifact:
+        if report.ok and "artifact_ref" not in report.artifact and not getattr(args,"core_only",False):
             _emit_legacy_artifact_ref_warning_once()
         print(
             render_human(
@@ -17244,6 +17637,12 @@ def _cmd_export(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 1
+        if (isinstance(bundle, dict) and isinstance(bundle.get("body"), dict)
+                and str(bundle["body"].get("profile","")).startswith("keel.permit_exact/")) or getattr(args,"core_only",False) or getattr(args,"openings",None):
+            checked = verify_export_structured(args)
+            if not checked.ok or getattr(args, "core_only", False):
+                print(render_human(checked.to_dict(), session=_human_report_session(args.export_file)))
+                return checked.exit_code
         if not _is_self_attesting_bundle(bundle):
             print(
                 "FAILED: manifest is required for legacy split-file export input; "
