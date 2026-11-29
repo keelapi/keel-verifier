@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 3.38.0 (2026-11-29)
+
+### High-assurance Permit evidence
 
 - Verify approval eligibility according to the signed method. Approval names
   the Keel review transition, account operator key, validated SSO record or
@@ -10,6 +12,20 @@
   The verifier rejects mismatched key IDs and keys outside their trusted signing window.
 
 - A passkey-only Permit with a signed, nonzero approval requirement and missing signer eligibility now returns `INCOMPLETE / APPROVAL_REQUIREMENT_FORMAT` (exit 1). Version 3.37.1 accepted the member signature in this case. Historical passkey-only Permits without a signed requirement still verify the credential signature and report the quorum as unestablished.
+
+### Stripe payout-account change exact action
+
+- Vendor keel-permit `b137704c` (PR #70) byte-for-byte: selector registry v24
+  (every v23 entry unchanged, plus `stripe.external_account.create`), fact
+  profiles v21 (every v20 profile unchanged, plus
+  `keel.facts.stripe_payout_account_change_exact.v1`), the
+  `stripe-payout-account-change-exact-facts-v1` schema and its synthetic
+  example. An exact Permit pack for a Stripe Connect payout-account change
+  now verifies with embedded or compact contract pins, and its gateway
+  snapshot must be fresh at authorization (the five-minute window used by
+  the other signed-snapshot tools). It has no presentation profile and shows
+  the generic "AI Permit" title. The release qualification corpus is pinned
+  to keel-permit `b137704c`.
 
 ## 3.37.1
 
