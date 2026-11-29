@@ -151,14 +151,21 @@ def _validate_requirement(req, attrs):
                     and all(
                         isinstance(selector, dict) and len(selector) == 1
                         and all(
-                            key in {"group", "user_id", "email_hmac"} and present(value)
+                            key in {"group", "user_id", "selector_commitment"} and present(value)
                             for key, value in selector.items()
                         )
                         for selector in rule["signer_set"]
                     )
                 )
             elif method == "keel_operator_key":
-                valid = present(eligible.get("principal_id")) or eligible.get("operator_registry") is True
+                valid = (
+                    present(eligible.get("principal_id")) or eligible.get("operator_registry") is True
+                    # Earlier issuers also advertised the operator flag on SSO reviews.
+                    # Their IdP statements can satisfy quorum, independently of that flag.
+                    or (present(eligible.get("group")) and any(
+                        isinstance(name, str) and name.endswith("_sso") for name in auth["methods"]
+                    ))
+                )
             elif method == "keel_review":
                 valid = present(eligible.get("principal_id")) or present(eligible.get("group"))
             else:

@@ -12549,7 +12549,6 @@ def _adjudicate_permit_co_signature_quorum_v1(
     export_document: Mapping[str, Any],
     decision_claim: ClaimVerdict | None,
     member_claim: ClaimVerdict | None,
-    check_hardware: bool = False,
 ) -> ClaimVerdict:
     """Adjudicate a target-bound quorum from supported v2 member claims."""
 
@@ -12727,6 +12726,10 @@ def _adjudicate_permit_co_signature_quorum_v1(
             "co-signature role and phase requirement is invalid",
             ["export.co_signature_quorum_evidence.requirement"],
         )
+    approval = decision_attributes.get("approval_requirement")
+    auth = approval.get("auth") if isinstance(approval, Mapping) else None
+    methods = auth.get("methods") if isinstance(auth, Mapping) else None
+    check_hardware = isinstance(methods, list) and "webauthn_hardware" in methods
     assurance = requirement.get("min_assurance", "any")
     hardware = check_hardware and assurance == "hardware_attested"
     if not hardware and (assurance != "any" or requirement.get("allowed_aaguids")):
@@ -12756,9 +12759,25 @@ def _adjudicate_permit_co_signature_quorum_v1(
             ],
         )
     eligible = set(eligible_raw)
+    if "eligible_co_signer_ids" in signed_requirement:
+        frozen = signed_requirement["eligible_co_signer_ids"]
+        commitments = signed_requirement.get("eligible_selector_digests", [])
+        if (
+            not isinstance(frozen, list) or not all(isinstance(value, str) for value in frozen)
+            or not isinstance(commitments, list)
+            or not set(frozen) <= eligible
+            or len(eligible - set(frozen)) > len(commitments)
+            or signed_requirement.get("requester_id") != evidence.get("requester_id")
+        ):
+            return result(
+                "disproved", "CO_SIGNATURE_QUORUM_MEMBER_INELIGIBLE",
+                "Trusted signer expansion differs from the signed approval roster.",
+                ["export.co_signature_quorum_evidence.eligible_co_signer_ids"],
+            )
     selectors = requirement.get("signer_set")
     if isinstance(selectors, list) and selectors and all(
         isinstance(selector, dict) and set(selector) == {"user_id"}
+        and isinstance(selector["user_id"], str)
         for selector in selectors
     ) and not eligible <= {selector["user_id"] for selector in selectors}:
         return result(
@@ -12795,9 +12814,7 @@ def _adjudicate_permit_co_signature_quorum_v1(
 
     counted: set[str] = set()
     requester_id = evidence.get("requester_id")
-    if check_hardware and "webauthn_passkey" not in decision_attributes.get(
-        "approval_requirement", {}
-    ).get("auth", {}).get("methods", []) and not hardware:
+    if check_hardware and "webauthn_passkey" not in methods and not hardware:
         return result(
             "insufficient_evidence", "CREDENTIAL_HARDWARE_ATTESTATION_MISSING",
             "The signed credential policy does not require verified hardware attestation.",
@@ -15986,7 +16003,6 @@ def _approval_credentials(body, args, result, decision_claim, grants, required, 
         checked(
             _adjudicate_permit_co_signature_quorum_v1(
                 export_document=document, decision_claim=decision_claim, member_claim=member,
-                check_hardware=hardware,
             )
         )
         quorum_rule = quorum["requirement"]
@@ -16235,6 +16251,68 @@ def _record_keel_approval(result, method, principal):
     result["verified_assurance"]["quorum"] = max(1, result["verified_assurance"]["quorum"])
 
 
+def _verify_native_review_parent(body, args, claims, nonce_digests):
+    from keel_verifier.approval_evidence import EvidenceError, require
+    from keel_verifier.native_action import verify_native_action_attribute
+
+    scopes = [
+        row for row in body.get("scope_evidence", [])
+        if isinstance(row, dict) and row.get("version") == "permit.native_review_parent.v1"
+    ]
+    require(len(scopes) == 1, "INCOMPLETE", "REVIEWED_PERMIT_MISSING",
+            "The signed successor cites a reviewed Permit whose proof is absent or ambiguous.")
+    require(not getattr(args, "self_attested", False), "UNTRUSTED SIGNER",
+            "REVIEW_PARENT_UNTRUSTED", "The review proof requires a trusted export.")
+    parent = scopes[0]["reviewed_permit"]
+    child_decision = body["permit_decision"]
+    child_attrs = child_decision["resource_attributes_json"]
+    child_payload = child_decision["canonical_payload"]
+    parent_decision = parent["permit_decision"]
+    parent_attrs = parent_decision["resource_attributes_json"]
+    parent_payload = parent_decision["canonical_payload"]
+    checked = _adjudicate_permit_decision_v1(
+        export_document=parent, key_manifest_source=_key_manifest_source_for_args(args),
+    )
+    claims.append(checked)
+    require(checked.aggregate_verdict == "supported", "TAMPERED",
+            checked.reason_code, checked.message)
+    citation = child_attrs["mcp_review_resume_v1"]
+    inputs = child_payload["constraints"].get("native_decision_inputs_v1") or {}
+    event = parent["review_transition"]["signed_event"]
+    require(
+        child_payload["decision"] == "allow"
+        and parent_payload["decision"] == "challenge"
+        and child_payload.get("provider") == parent_payload.get("provider") == "mcp"
+        and child_payload["permit_id"] != parent_payload["permit_id"] == citation.get("reviewed_permit_id")
+        and child_payload["project_id"] == parent_payload["project_id"]
+        and child_payload.get("org_id") == parent_payload.get("org_id")
+        and child_payload["constraints"].get("mcp_review_resume_v1") == citation
+        and parent_attrs["native_action"] == child_attrs["native_action"]
+        and verify_native_action_attribute(child_attrs["native_action"]) == inputs.get("action_binding_hash")
+        and event.get("to_decision") == "allow"
+        and event.get("permit_id") == parent_payload["permit_id"]
+        and event.get("project_id") == parent_payload["project_id"]
+        and _parse_iso_or_none(event["decision_at"]) <= _parse_iso_or_none(child_payload["issued_at"]),
+        "TAMPERED", "NATIVE_REVIEW_PARENT_BINDING",
+        "The reviewed Permit does not certify the cited native action.",
+    )
+    transition = _adjudicate_permit_review_transition_v1(
+        export_document=parent, key_manifest_source=_key_manifest_source_for_args(args),
+    )
+    require(transition.aggregate_verdict == "supported", "TAMPERED",
+            transition.reason_code, transition.message)
+    checked_claims = [checked, transition]
+    artifact = {}
+    error = _apply_approval_evidence(
+        parent, args, artifact, checked_claims, approval_needed=True,
+        parent_verified=True, check_idp=False, nonce_digests=nonce_digests,
+    )
+    claims.extend(checked_claims[1:])
+    if error:
+        raise EvidenceError(artifact["evidence_verdict"], artifact["reason_code"], error)
+    return artifact["permit_evidence"]
+
+
 def _apply_approval_evidence(
     body,
     args,
@@ -16330,6 +16408,7 @@ def _apply_approval_evidence(
         _approval_key_or_transition(body, args, result, claims)
 
     try:
+        reviewed_approval = None
         if not core and body.get("permit_id") and payload["permit_id"] != body["permit_id"]:
             raise EvidenceError(
                 "TAMPERED",
@@ -16341,11 +16420,14 @@ def _apply_approval_evidence(
             and isinstance(attrs.get("mcp_review_resume_v1"), dict)
             and not parent_verified
         ):
-            raise EvidenceError(
-                "INCOMPLETE",
-                "REVIEWED_PERMIT_MISSING",
+            require(
+                not core and isinstance(attrs.get("native_action"), dict),
+                "INCOMPLETE", "REVIEWED_PERMIT_MISSING",
                 "The signed successor cites a reviewed Permit whose proof is absent.",
             )
+            if nonce_digests is None:
+                nonce_digests = set()
+            reviewed_approval = _verify_native_review_parent(body, args, claims, nonce_digests)
         evidence = evaluate(
             body,
             verify_signature=verify_statement,
@@ -16368,6 +16450,8 @@ def _apply_approval_evidence(
             nonce_digests=nonce_digests,
             result=evidence,
         )
+        if reviewed_approval is not None:
+            evidence["reviewed_approval"] = reviewed_approval
         artifact["evidence_verdict"] = "VERIFIED"
 
         verdict, code, message = (
