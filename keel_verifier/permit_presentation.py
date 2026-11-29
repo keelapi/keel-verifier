@@ -60,6 +60,7 @@ _SEMANTIC_REGISTRY_BY_VERSION = {
     "keel.semantic_selector_registry.v21": "semantic_registry/v21.json",
     "keel.semantic_selector_registry.v22": "semantic_registry/v22.json",
     "keel.semantic_selector_registry.v23": "semantic_registry/v23.json",
+    "keel.semantic_selector_registry.v24": "semantic_registry/v24.json",
 }
 
 # Registry used for permits carrying no version at all (pre-versioning records).
@@ -244,6 +245,7 @@ def _presentation_registry_for(
             "keel.semantic_selector_registry.v21",
             "keel.semantic_selector_registry.v22",
             "keel.semantic_selector_registry.v23",
+            "keel.semantic_selector_registry.v24",
         }:
             if registry.get("semantic_registry_version") != selector_version:
                 continue
@@ -253,13 +255,16 @@ def _presentation_registry_for(
     # synthetic Aidbox actions.  Its preserved entries keep their v24 titles.
     # An Aidbox Permit issued under v24 carries no presentation profile id and
     # falls back to the generic title; one whose issuer pinned a v25 profile id
-    # was returned from v25 by the scan above.
+    # was returned from v25 by the scan above.  Selector v24 preserves every
+    # v23 entry and adds only the Stripe payout-account change, which has no
+    # presentation profile and falls back to the generic title.
     legacy_name = (
         "presentation_registry/v24.json"
         if selector_version
         in {
             "keel.semantic_selector_registry.v22",
             "keel.semantic_selector_registry.v23",
+            "keel.semantic_selector_registry.v24",
         }
         else "presentation_registry/v20.json"
         if selector_version == "keel.semantic_selector_registry.v21"

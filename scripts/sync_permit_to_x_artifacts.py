@@ -116,6 +116,8 @@ COPIES = {
     "semantic_registry/v22.schema.json": ("permit_to_x/semantic_registry/v22.schema.json"),
     "semantic_registry/v23.json": "permit_to_x/semantic_registry/v23.json",
     "semantic_registry/v23.schema.json": ("permit_to_x/semantic_registry/v23.schema.json"),
+    "semantic_registry/v24.json": "permit_to_x/semantic_registry/v24.json",
+    "semantic_registry/v24.schema.json": ("permit_to_x/semantic_registry/v24.schema.json"),
     "presentation_registry/v1.json": "permit_to_x/presentation_registry/v1.json",
     "presentation_registry/v1.schema.json": ("permit_to_x/presentation_registry/v1.schema.json"),
     "presentation_registry/v2.json": "permit_to_x/presentation_registry/v2.json",
@@ -480,6 +482,8 @@ COPIES = {
     "fact_profiles/v19.schema.json": "permit_to_x/fact_profiles/v19.schema.json",
     "fact_profiles/v20.json": "permit_to_x/fact_profiles/v20.json",
     "fact_profiles/v20.schema.json": "permit_to_x/fact_profiles/v20.schema.json",
+    "fact_profiles/v21.json": "permit_to_x/fact_profiles/v21.json",
+    "fact_profiles/v21.schema.json": "permit_to_x/fact_profiles/v21.schema.json",
     "schemas/action-gateway-exact-facts-v1.schema.json": (
         "permit_to_x/schemas/action-gateway-exact-facts-v1.schema.json"
     ),
@@ -494,6 +498,12 @@ COPIES = {
     ),
     "fact_profiles/test-vectors/aidbox-v1.json": (
         "permit_to_x/test_vectors/fact_profiles/aidbox-v1.json"
+    ),
+    "schemas/stripe-payout-account-change-exact-facts-v1.schema.json": (
+        "permit_to_x/schemas/stripe-payout-account-change-exact-facts-v1.schema.json"
+    ),
+    "fact_profiles/test-vectors/stripe-payout-account-change-v1.json": (
+        "permit_to_x/test_vectors/fact_profiles/stripe-payout-account-change-v1.json"
     ),
 }
 

@@ -251,6 +251,9 @@ def _verify_trusted_preflight_window(
         "keel.commerce_regulated_exact_facts.v1",
         "keel.wave5_breadth_exact_facts.v1",
         "keel.goal3a_portfolio_exact_facts.v1",
+        # Stripe payout-account change (selector v24 / fact profiles v21) rides
+        # the same five-minute signed-snapshot protocol as the Goal 3A tools.
+        "keel.stripe_payout_account_change_exact_facts.v1",
     }:
         return
     issued_at = _parse_time(canonical_payload.get("issued_at"))
@@ -1716,6 +1719,7 @@ def _resolve_contracts(
             "semantic_registry/v21.json",
             "semantic_registry/v22.json",
             "semantic_registry/v23.json",
+            "semantic_registry/v24.json",
         ),
         artifact_id="keel.permit.semantic_selector_registry",
         allow_compact=allow_compact,
@@ -1742,6 +1746,7 @@ def _resolve_contracts(
             "fact_profiles/v17.json",
             "fact_profiles/v18.json",
             "fact_profiles/v20.json",
+            "fact_profiles/v21.json",
         ),
         artifact_id="keel.permit.fact_profile_registry",
         allow_compact=allow_compact,
