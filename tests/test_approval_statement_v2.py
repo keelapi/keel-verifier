@@ -146,6 +146,65 @@ def test_signed_v2_review(tmp_path, capsys, keys, template, case, verdict, reaso
         assert ("review: partial view (2 withheld)" in text) == partial
 
 
+@pytest.mark.parametrize(
+    "issued, expires, expected",
+    [
+        pytest.param("10:00:00", "10:15:00Z", "VERIFIED", id="slow-review-150-seconds"),
+        pytest.param("10:03:00", "10:10:00+00:00", "VERIFIED", id="30-second-skew"),
+        pytest.param("10:03:01", "10:10:00Z", "UNSATISFIED", id="beyond-skew"),
+        pytest.param("10:00:00", "10:02:30.000001Z", "VERIFIED", id="just-before-expiry"),
+        pytest.param("10:00:00", "10:02:30Z", "UNSATISFIED", id="at-expiry"),
+        pytest.param("10:00:00", "10:02:29.999999Z", "UNSATISFIED", id="after-expiry"),
+        pytest.param("10:03:00", "10:02:59Z", "UNSATISFIED", id="expiry-before-issue"),
+        pytest.param("09:59:59", "10:14:59.000001Z", "UNSATISFIED", id="over-15-minutes"),
+        pytest.param("10:01:00", "10:15:00.000001Z", "UNSATISFIED", id="past-permit-deadline"),
+        pytest.param("10:02:00", None, "INCOMPLETE", id="null-expiry"),
+        pytest.param("10:02:00", 123, "INCOMPLETE", id="non-string-expiry"),
+        pytest.param("10:02:00", "10:04:00", "INCOMPLETE", id="missing-offset"),
+        pytest.param("10:02:00", "11:04:00+01:00", "INCOMPLETE", id="non-utc-expiry"),
+    ],
+)
+def test_signed_challenge_expiry(tmp_path, capsys, keys, template, issued, expires, expected):
+    binding, outer, tenant_key, manifest = keys
+    body = fixtures.make_decision(template, binding, tenant_key, review_v2=True)
+    day = "2026-11-28T"
+    body["permit_decision"]["canonical_payload"]["expires_at"] = day + "10:15:00Z"
+    refresh_decision(body, binding)
+    fixtures.add_approval(
+        body, binding, tenant_key, str(UUID(int=53)), nonce=os.urandom(24),
+        challenge_issued_at=day + issued + "Z",
+    )
+    row = body["scope_evidence"][0]
+    row["challenge_expires_at"] = day + expires if isinstance(expires, str) else expires
+    row["signed_at"] = day + "10:02:30Z"
+    refresh_statement(row, binding)
+    reason = {
+        "VERIFIED": None, "UNSATISFIED": "APPROVAL_CHALLENGE_WINDOW",
+        "INCOMPLETE": "APPROVAL_CHALLENGE_TIME",
+    }[expected]
+    for artifact, _ in check_bundle(
+        tmp_path, capsys, fixtures.export(body, outer), manifest,
+        (expected, reason, int(expected != "VERIFIED")), modes=[[], ["--core-only"]],
+    ):
+        if expected == "VERIFIED":
+            assert artifact["permit_evidence"]["approvals"][0]["challenge_expires_at"] == row["challenge_expires_at"]
+
+
+def test_challenge_expiry_is_covered_by_approval_signature(tmp_path, capsys, keys, template):
+    binding, outer, tenant_key, manifest = keys
+    body = fixtures.make_decision(template, binding, tenant_key, review_v2=True)
+    fixtures.add_approval(body, binding, tenant_key, str(UUID(int=53)), nonce=os.urandom(24))
+    row = body["scope_evidence"][0]
+    row["challenge_expires_at"] = "2026-11-28T10:10:00Z"
+    refresh_statement(row, binding)
+    del row["challenge_expires_at"]
+    bundle = fixtures.export(body, outer)
+    assert len(list(check_bundle(
+        tmp_path, capsys, bundle, manifest, ("TAMPERED", "APPROVAL_HASH", 1),
+        modes=[[], ["--core-only"]],
+    ))) == 2
+
+
 def test_changed_requester_alone_invalidates_existing_approval(tmp_path, capsys, keys, template):
     binding, outer, tenant_key, manifest = keys
     body = fixtures.make_decision(template, binding, tenant_key, review_v2=True)

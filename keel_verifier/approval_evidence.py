@@ -20,7 +20,6 @@ PRINCIPAL = re.compile(r"hmac-sha256:[0-9a-f]{64}")
 METHOD = "keel.salted_sha256_jcs.v2"
 STATEMENT = "permit.idp_approval.v1"
 STATEMENT_V2 = "permit.idp_approval.v2"
-CHALLENGE_MAX_AGE = timedelta(seconds=120)
 
 
 class EvidenceError(ValueError):
@@ -159,6 +158,38 @@ def _review_transaction(attrs, payload):
     return digest(terms)
 
 
+def _challenge_time(value, *, allow_fraction=False):
+    pattern = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+    if allow_fraction:
+        pattern += r"(?:\.[0-9]{1,6})?"
+    if isinstance(value, str) and re.fullmatch(pattern + r"(?:Z|\+00:00)", value):
+        try:
+            return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            pass
+    raise EvidenceError("INCOMPLETE", "APPROVAL_CHALLENGE_TIME", "Invalid signed UTC challenge time.")
+
+
+def _check_challenge_window(row, signed, permit_expiry):
+    issued = _challenge_time(row.get("challenge_issued_at"))
+    age = signed - issued
+    if "challenge_expires_at" in row:
+        expires = _challenge_time(row["challenge_expires_at"], allow_fraction=True)
+        valid = (
+            age >= -timedelta(seconds=30)
+            and signed < expires
+            and timedelta(0) <= expires - issued <= timedelta(minutes=15)
+            and (permit_expiry is None or expires <= instant(permit_expiry))
+        )
+    else:
+        # Previously issued v2 statements signed only the issue time.
+        valid = timedelta(0) <= age <= timedelta(seconds=120)
+    require(
+        valid, "UNSATISFIED", "APPROVAL_CHALLENGE_WINDOW",
+        "Approval falls outside the signed challenge validity window.",
+    )
+
+
 def _statement(row, decision, attrs, req, verify_signature, nonce_digests):
     record_hash = row.get("canonical_hash")
     require(
@@ -210,23 +241,7 @@ def _statement(row, decision, attrs, req, verify_signature, nonce_digests):
             "APPROVAL_NONCE_DIGEST",
             "The signed approval needs a SHA-256 challenge nonce digest.",
         )
-        issuance = row.get("challenge_issued_at")
-        require(
-            isinstance(issuance, str)
-            and re.fullmatch(
-                r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|\+00:00)", issuance
-            ),
-            "INCOMPLETE",
-            "APPROVAL_CHALLENGE_TIME",
-            "Invalid signed UTC challenge issue time.",
-        )
-        age = signed - instant(issuance)
-        require(
-            timedelta(0) <= age <= CHALLENGE_MAX_AGE,
-            "UNSATISFIED",
-            "APPROVAL_CHALLENGE_WINDOW",
-            "Approval falls outside the signed challenge’s 120-second validity window.",
-        )
+        _check_challenge_window(row, signed, payload.get("expires_at"))
         require(
             nonce not in nonce_digests,
             "UNSATISFIED",
@@ -667,6 +682,8 @@ def evaluate(
                     challenge_nonce_digest=row["challenge_nonce_digest"],
                     challenge_issued_at=row["challenge_issued_at"],
                 )
+                if "challenge_expires_at" in row:
+                    result["approvals"][-1]["challenge_expires_at"] = row["challenge_expires_at"]
         result["quorum"] = result["verified_assurance"]["quorum"] = len(distinct)
         if check_credentials:
             check_credentials(result, rows, enforce)
