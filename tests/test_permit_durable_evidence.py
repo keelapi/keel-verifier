@@ -41,7 +41,7 @@ def material(directory, *, issued=None):
     body["permit_receipt"]["action"]["resource_attributes_json"] = copy.deepcopy(attrs)
     body["permit_receipt"]["timestamps"] = {"first_dispatch_at": contract.REVIEWED}
     receipt, ca, _, _ = _manual_rfc3161_receipt(
-        directory, hashlib.sha256(signature).digest(), gen_time=datetime.fromisoformat(STAMP)
+        directory, hashlib.sha256(signature).digest(), gen_time=datetime.fromisoformat(STAMP.replace("Z", "+00:00"))
     )
     timestamp = {
         "version": "permit.decision_timestamp.v1",
