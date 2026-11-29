@@ -15840,6 +15840,8 @@ def _approval_credentials(body, args, result, decision_claim, grants, required, 
         "provenance": "Signed by credential (WebAuthn)",
     }
     if not quorum and rule is None:
+        if "approval_requirement" not in attrs:
+            result["credential_approval"]["quorum_status"] = "not established for this permit version"
         return
     # Adjudicate the review-only alias using precisely the native requirement check.
     # The original signed attributes have already been verified against this decision.

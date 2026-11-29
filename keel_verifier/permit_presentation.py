@@ -670,6 +670,8 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
                 )
             elif credential.get("role") == "witness":
                 lines.append("  Post-execution witness credential")
+            elif credential.get("quorum_status"):
+                lines.append(f"  Credential quorum: {credential['quorum_status']}")
         if approval.get("idp_corroboration"):
             lines.append(
                 "  Sign-in corroborated by customer-supplied Okta records · approval recorded by Keel"

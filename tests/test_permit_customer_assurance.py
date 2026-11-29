@@ -327,6 +327,54 @@ def test_invalid_profile_is_cli_usage(tmp_path, capsys):
     assert exit_info.value.code == 2 and "quorum" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    "case, expected, reason",
+    [
+        ("legacy_passkey", "VERIFIED", None),
+        ("passkey_missing_eligibility", "INCOMPLETE", "APPROVAL_REQUIREMENT_FORMAT"),
+    ],
+)
+def test_member_passkey_migration(capsys, case, expected, reason):
+    fixtures = TESTS / "fixtures" / case
+    manifest = str(fixtures / "key_manifest.json")
+    args = ["export", str(fixtures / "permit.json"), "--offline", "--key-manifest", manifest,
+            "--trust-root", manifest]
+    exit_code = int(expected != "VERIFIED")
+    assert main([*args, "--json"]) == exit_code
+    report = json.loads(capsys.readouterr().out)
+    evidence = report["artifact"]["permit_evidence"]
+    assert report["verdict"] == expected and report["artifact"].get("reason_code") == reason
+    member = next(c for c in report["claims"] if c["name"] == "permit.co_signature.v2")
+    assert member["reason_code"] == "CO_SIGNATURE_VERIFIED"
+    assert report["artifact"]["permit"]["quorum_established"] is False
+    assert main(args) == exit_code
+    text = capsys.readouterr().out
+    if expected == "VERIFIED":
+        assert evidence["requirement"] is None
+        credential = evidence["credential_approval"]
+        assert credential["provenance"] == "Signed by credential (WebAuthn)"
+        assert credential["quorum_status"] == "not established for this permit version"
+        assert "Signed by credential (WebAuthn)" in text
+        assert "Credential quorum: not established for this permit version" in text
+    else:
+        assert evidence["requirement"]["threshold"] == 1
+        assert evidence["requirement"]["eligible"] == {}
+        assert "Incomplete signed approval requirement." in text
+
+
+def test_legacy_passkey_migration_checks_the_credential_signature(tmp_path, monkeypatch):
+    pack = Pack(tmp_path, monkeypatch, with_requirement=False)
+    body = pack.body()
+    claim = body["co_signature_evidence"][0]["claim"]
+    claim["assertion"]["signature"] = pack._claim("f" * 64)["assertion"]["signature"]
+    # Sign the export after the change so verification reaches the credential signature.
+    report = pack.report(body)
+    assert report.exit_code == 1
+    member = next(c for c in report.to_dict()["claims"] if c["name"] == "permit.co_signature.v2")
+    assert member["verdict"] == "disproved"
+    assert member["subjects"][0]["reason_code"] == "CO_SIGNATURE_INVALID_SIGNATURE"
+
+
 def test_native_cosignature_package_is_reported_through_approval(tmp_path, monkeypatch, capsys):
     pack = Pack(tmp_path, monkeypatch)
     contract.write(tmp_path / "native.json", pack.wrap(pack.body()))

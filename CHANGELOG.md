@@ -5,6 +5,8 @@
 - Permit decision signatures must resolve to a trusted permit-binding key at issuance.
   The verifier rejects mismatched key IDs and keys outside their trusted signing window.
 
+- A passkey-only Permit with a signed, nonzero approval requirement and missing signer eligibility now returns `INCOMPLETE / APPROVAL_REQUIREMENT_FORMAT` (exit 1). Version 3.37.1 accepted the member signature in this case. Historical passkey-only Permits without a signed requirement still verify the credential signature and report the quorum as unestablished.
+
 ## 3.37.1
 
 This release must ship after 3.37.0. Every 3.37.0 behavior is unchanged
