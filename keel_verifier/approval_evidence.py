@@ -107,10 +107,6 @@ def _validate_requirement(req, attrs):
         )
         require(
             isinstance(eligible, dict)
-            and all(
-                isinstance(eligible.get(k), str) and eligible[k]
-                for k in ("group", "idp", "idp_issuer")
-            )
             and isinstance(auth, dict)
             and isinstance(auth.get("methods"), list)
             and bool(auth["methods"])
@@ -131,6 +127,44 @@ def _validate_requirement(req, attrs):
             "APPROVAL_SEPARATION_UNKNOWN",
             "Unknown separation-of-duties rule.",
         )
+        def present(value):
+            return isinstance(value, str) and bool(value.strip())
+
+        for method in auth["methods"]:
+            require(present(method), "INCOMPLETE", "APPROVAL_REQUIREMENT_FORMAT",
+                    "Missing signed approval method.")
+            if method.endswith("_sso"):
+                valid = (
+                    all(present(eligible.get(k)) for k in ("group", "idp", "idp_issuer"))
+                    and method == f"{eligible['idp']}_sso"
+                )
+            elif method in ("webauthn_passkey", "webauthn_hardware"):
+                credential_policy = (
+                    attrs.get("review_transaction_webauthn_requirement_v1")
+                    or attrs.get("permit_co_signature_requirement_v1")
+                )
+                rule = credential_policy.get("requirement") if isinstance(credential_policy, dict) else None
+                valid = (
+                    isinstance(rule, dict)
+                    and isinstance(rule.get("signer_set"), list)
+                    and bool(rule["signer_set"])
+                    and all(
+                        isinstance(selector, dict) and len(selector) == 1
+                        and all(
+                            key in {"group", "user_id", "email_hmac"} and present(value)
+                            for key, value in selector.items()
+                        )
+                        for selector in rule["signer_set"]
+                    )
+                )
+            elif method == "keel_operator_key":
+                valid = present(eligible.get("principal_id")) or eligible.get("operator_registry") is True
+            elif method == "keel_review":
+                valid = present(eligible.get("principal_id")) or present(eligible.get("group"))
+            else:
+                raise EvidenceError("UNSUPPORTED", "APPROVAL_METHOD", "Unknown approval method.")
+            require(valid, "INCOMPLETE", "APPROVAL_REQUIREMENT_FORMAT",
+                    f"Incomplete signed approval requirement. Eligibility for {method} is missing.")
         duration(req.get("timeout"))
     return required
 
@@ -274,7 +308,7 @@ def _statement(row, decision, attrs, req, verify_signature, nonce_digests):
         "Missing v2 identity commitment.",
     )
     require(
-        row.get("method") == "okta_sso",
+        isinstance(row.get("method"), str) and row["method"].endswith("_sso"),
         "UNSUPPORTED",
         "APPROVAL_METHOD",
         "IdP approval record requires an OIDC sign-in.",
@@ -297,9 +331,9 @@ def _statement(row, decision, attrs, req, verify_signature, nonce_digests):
         eligible, auth = req["eligible"], req["auth"]
         require(
             eligibility.get("eligible") is True
-            and eligibility.get("group") == eligible["group"]
-            and approver.get("idp_issuer") == eligible["idp_issuer"]
-            and eligible["idp"] == "okta"
+            and eligibility.get("group") == eligible.get("group")
+            and approver.get("idp_issuer") == eligible.get("idp_issuer")
+            and row["method"] == f"{eligible.get('idp')}_sso"
             and row["method"] in auth["methods"],
             "UNSATISFIED",
             "APPROVAL_INELIGIBLE",
@@ -312,7 +346,8 @@ def _statement(row, decision, attrs, req, verify_signature, nonce_digests):
             "Required MFA is absent from the signed sign-in record.",
         )
         require(
-            not auth["hardware_key"],
+            not auth["hardware_key"]
+            or "webauthn_hardware" in auth["methods"],
             "INCOMPLETE",
             "APPROVAL_HARDWARE",
             "Independent hardware-key evidence is required.",
@@ -609,7 +644,12 @@ def evaluate(
             "REVIEW_MATERIAL_FACTS",
             "Complete-view policy needs signed review coverage.",
         )
-        if req["threshold"] or new_review:
+        if new_review or (
+            req["threshold"] and (
+                req["review_document"] == "required" or statements
+                or "reviewed_document_digest" in attrs or "review_transaction_digest" in attrs
+            )
+        ):
             doc = attrs.get("reviewed_document_digest")
             require(
                 DIGEST.fullmatch(str(doc))
@@ -687,6 +727,13 @@ def evaluate(
         result["quorum"] = result["verified_assurance"]["quorum"] = len(distinct)
         if check_credentials:
             check_credentials(result, rows, enforce)
+        result["quorum"] = result["verified_assurance"]["quorum"]
+        if req.get("require_complete_view") and result["quorum"]:
+            require(
+                attrs["review_withheld_count"] == 0,
+                "UNSATISFIED", "APPROVAL_PARTIAL_VIEW",
+                "The approved review withheld material facts under a complete-view requirement.",
+            )
         if enforce:
             require(
                 not any(r["decision"] == "reject" for r in rows.values()),
@@ -695,7 +742,7 @@ def evaluate(
                 "The reviewed request was rejected.",
             )
             require(
-                len(distinct) >= req["threshold"],
+                result["quorum"] >= req["threshold"],
                 "INCOMPLETE",
                 "APPROVAL_QUORUM_MISSING",
                 "Required approvals are missing.",

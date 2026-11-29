@@ -30,8 +30,24 @@ def invoke(capsys, path, *options, manifest=None):
 def test_shared_contract_vectors(expected, capsys):
     case = expected.parent
     flags = ["--core-only"] if case.name == "disclosure_deleted" else []
-    report = invoke(capsys, case / "permit.json", *flags)
+    local_manifest = case / "key_manifest.json"
+    if local_manifest.is_file():
+        flags += ["--trust-root", str(local_manifest)]
+    report = invoke(
+        capsys, case / "permit.json", *flags,
+        manifest=local_manifest if local_manifest.is_file() else None,
+    )
     oracle = json.loads(expected.read_bytes())
+    if "provenance" in oracle:
+        manifest = str(local_manifest)
+        assert main([
+            "export", str(case / "permit.json"), "--key-manifest", manifest,
+            "--trust-root", manifest, "--offline",
+        ]) == 0
+        text = capsys.readouterr().out
+        assert oracle["provenance"] in text.split("Approval", 1)[1].split("Execution", 1)[0]
+        if case.name == "method_hardware":
+            assert report["artifact"]["permit_evidence"]["verified_assurance"]["hardware_key"] is True
     assert report["verdict"] == oracle["verdict"]
     assert report["exit_code"] == oracle["exit_code"]
     if "reason_code" in oracle:
@@ -355,3 +371,22 @@ def test_bundled_revoked_keys_have_revocation_dates():
 
     keys = json.loads(DEFAULT_TRUST_ROOT_PATH.read_bytes())["keys"]
     assert all(key.get("revoked_at") for key in keys if key.get("status") == "revoked")
+
+
+@pytest.mark.parametrize(
+    ("case", "reason"),
+    [("method_sso", "APPROVAL_INELIGIBLE"), ("method_hardware", "CREDENTIAL_HARDWARE_ATTESTATION_MISSING")],
+)
+def test_method_specific_evidence_cannot_be_substituted(case, reason, tmp_path, capsys):
+    import runpy
+    from scripts import generate_method_vectors as methods
+
+    template = runpy.run_path(str(FIXTURES.parents[1] / "test_permit_exact_v2.py"))["_body"]()
+    if case == "method_sso":
+        methods.sso(tmp_path, template, wrong_provider=True)
+    else:
+        methods.credential(tmp_path, template, hardware=True, attested=False)
+    manifest = tmp_path / case / "key_manifest.json"
+    report = invoke(capsys, tmp_path / case / "permit.json", "--trust-root", str(manifest), manifest=manifest)
+    assert report["exit_code"] == 1
+    assert report["artifact"]["reason_code"] == reason

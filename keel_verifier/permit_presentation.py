@@ -619,7 +619,10 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
             statement = "not required by policy"
         else:
             group = req.get("eligible") if isinstance(req.get("eligible"), dict) else {}
-            statement = f"{approval['quorum']} of {req['threshold']} · {group.get('group', 'group unknown')}"
+            signer = group.get("group") or group.get("principal_id")
+            statement = f"{approval['quorum']} of {req['threshold']}"
+            if signer:
+                statement += " · " + _display_value(signer)
             if group.get("group_name"):
                 statement += f" ({_display_value(group['group_name'])})"
         customer = result.get("customer_policy_signature")
@@ -634,7 +637,14 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
             )
         credential = approval.get("credential_approval")
         approvals = approval.get("approvals", [])
-        if report.get("ok") and isinstance(req, dict) and req.get("threshold") and approvals:
+        keel_approval = approval.get("keel_approval")
+        if report.get("ok") and keel_approval:
+            method = (
+                "Keel's operator key" if keel_approval["method"] == "keel_operator_key"
+                else "Keel review transition"
+            )
+            lines.append(f"Approval verified · {method} · Attested by Keel")
+        elif report.get("ok") and isinstance(req, dict) and req.get("threshold") and approvals:
             identities = []
             for review in approvals:
                 path = "/approvals/" + review["approval_id"] + "/approver/display_commitment"

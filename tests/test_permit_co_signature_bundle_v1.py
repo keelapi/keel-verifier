@@ -69,6 +69,7 @@ def _mint_assertion(
     origin: str = ORIGIN,
     rp_id: str = RP_ID,
     user_verified: bool = True,
+    backup_eligible: bool = True,
     user_present: bool = True,
 ) -> dict[str, Any]:
     client_data = {
@@ -85,8 +86,8 @@ def _mint_assertion(
         flags |= 0x01
     if user_verified:
         flags |= 0x04
-    # Backup eligible + backup state, matching a real synced passkey.
-    flags |= 0x08 | 0x10
+    if backup_eligible:
+        flags |= 0x08 | 0x10
     auth_data = (
         hashlib.sha256(rp_id.encode("utf-8")).digest()
         + bytes([flags])

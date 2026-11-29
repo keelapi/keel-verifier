@@ -6271,6 +6271,7 @@ def _adjudicate_permit_v2_slot_key_status_completeness(
     key_status_manifest: dict[str, Any] | None,
     key_status_sidecar: dict[str, Any] | None,
     key_status_checkpoint: dict[str, Any] | None,
+    pinned_key_manifest_source: str | None = None,
 ) -> ClaimVerdict:
     return _adjudicate_key_status_completeness_v1(
         key_status_manifest=key_status_manifest,
@@ -6284,6 +6285,7 @@ def _adjudicate_permit_v2_slot_key_status_completeness(
         },
         sidecar=key_status_sidecar,
         checkpoint=key_status_checkpoint,
+        pinned_key_manifest_source=pinned_key_manifest_source,
     )
 
 
@@ -7139,6 +7141,7 @@ def _adjudicate_permit_v2_signature_slot(
     key_status_manifest: dict[str, Any] | None = None,
     key_status_sidecar: dict[str, Any] | None = None,
     key_status_checkpoint: dict[str, Any] | None = None,
+    pinned_key_manifest_source: str | None = None,
 ) -> ClaimVerdict:
     permit, slot, evidence_path = _find_permit_v2_slot(export_document, spec.slot_name)
     if permit is None or slot is None:
@@ -7408,6 +7411,7 @@ def _adjudicate_permit_v2_signature_slot(
             key_status_manifest=key_status_manifest,
             key_status_sidecar=key_status_sidecar,
             key_status_checkpoint=key_status_checkpoint,
+            pinned_key_manifest_source=pinned_key_manifest_source,
         )
         if completeness_claim.aggregate_verdict != verdict_value("supported"):
             return _permit_v2_slot_claim(
@@ -7494,6 +7498,7 @@ def _adjudicate_permit_operator_approval_v2(
     key_status_manifest: dict[str, Any] | None = None,
     key_status_sidecar: dict[str, Any] | None = None,
     key_status_checkpoint: dict[str, Any] | None = None,
+    pinned_key_manifest_source: str | None = None,
 ) -> ClaimVerdict:
     return _adjudicate_permit_v2_signature_slot(
         export_document=export_document,
@@ -7503,6 +7508,7 @@ def _adjudicate_permit_operator_approval_v2(
         key_status_manifest=key_status_manifest,
         key_status_sidecar=key_status_sidecar,
         key_status_checkpoint=key_status_checkpoint,
+        pinned_key_manifest_source=pinned_key_manifest_source,
     )
 
 
@@ -12518,11 +12524,32 @@ def _co_signature_claim_from_document(
     )
 
 
+def _hardware_credential_attested(document, key_id, signer_id, allowed_aaguids):
+    manifest = document.get("key_status_manifest")
+    key = (
+        _find_co_signer_key_entry(manifest, key_id=key_id, co_signer_id=signer_id)
+        if isinstance(manifest, dict)
+        else None
+    )
+    # The member claim authenticates the registry and the assertion before this check.
+    return bool(
+        key and (key.get("metadata") or {}).get("attestation_verified_by_keel") is True
+        and key.get("attestation_format") == "packed"
+        and key.get("backup_eligible") is False
+        and key.get("attestation_statement")
+        and isinstance(key.get("aaguid"), str) and key["aaguid"]
+        and (allowed_aaguids is None or (
+            isinstance(allowed_aaguids, list) and key["aaguid"] in allowed_aaguids
+        ))
+    )
+
+
 def _adjudicate_permit_co_signature_quorum_v1(
     *,
     export_document: Mapping[str, Any],
     decision_claim: ClaimVerdict | None,
     member_claim: ClaimVerdict | None,
+    check_hardware: bool = False,
 ) -> ClaimVerdict:
     """Adjudicate a target-bound quorum from supported v2 member claims."""
 
@@ -12700,9 +12727,9 @@ def _adjudicate_permit_co_signature_quorum_v1(
             "co-signature role and phase requirement is invalid",
             ["export.co_signature_quorum_evidence.requirement"],
         )
-    if requirement.get("min_assurance", "any") != "any" or requirement.get(
-        "allowed_aaguids"
-    ):
+    assurance = requirement.get("min_assurance", "any")
+    hardware = check_hardware and assurance == "hardware_attested"
+    if not hardware and (assurance != "any" or requirement.get("allowed_aaguids")):
         return result(
             "unverifiable_scope",
             "CO_SIGNATURE_QUORUM_ASSURANCE_UNSUPPORTED",
@@ -12729,6 +12756,17 @@ def _adjudicate_permit_co_signature_quorum_v1(
             ],
         )
     eligible = set(eligible_raw)
+    selectors = requirement.get("signer_set")
+    if isinstance(selectors, list) and selectors and all(
+        isinstance(selector, dict) and set(selector) == {"user_id"}
+        for selector in selectors
+    ) and not eligible <= {selector["user_id"] for selector in selectors}:
+        return result(
+            "disproved", "CO_SIGNATURE_QUORUM_MEMBER_INELIGIBLE",
+            "Trusted expansion names a signer outside the signed principal set.",
+            ["export.co_signature_quorum_evidence.eligible_co_signer_ids"],
+        )
+
 
     member_entries = _co_signature_evidence_entries(
         export_document,
@@ -12738,6 +12776,7 @@ def _adjudicate_permit_co_signature_quorum_v1(
     member_results: dict[tuple[str, str], VerdictSubject] = {}
     member_roles: dict[tuple[str, str], str] = {}
     member_times: dict[tuple[str, str], datetime] = {}
+    member_keys: dict[tuple[str, str], str] = {}
     for index, entry in enumerate(member_entries):
         claim = entry.get("claim")
         if not isinstance(claim, Mapping):
@@ -12749,12 +12788,21 @@ def _adjudicate_permit_co_signature_quorum_v1(
         key = (signer_id, digest)
         member_results[key] = member_subjects[index]
         member_roles[key] = str(claim.get("role") or "")
+        member_keys[key] = claim.get("key_id")
         parsed_time = _parse_iso_or_none(claim.get("signed_at"))
         if parsed_time is not None:
             member_times[key] = parsed_time
 
     counted: set[str] = set()
     requester_id = evidence.get("requester_id")
+    if check_hardware and "webauthn_passkey" not in decision_attributes.get(
+        "approval_requirement", {}
+    ).get("auth", {}).get("methods", []) and not hardware:
+        return result(
+            "insufficient_evidence", "CREDENTIAL_HARDWARE_ATTESTATION_MISSING",
+            "The signed credential policy does not require verified hardware attestation.",
+            ["export.co_signature_quorum_evidence.requirement"],
+        )
     decision_time = _parse_iso_or_none(canonical_payload.get("issued_at"))
     timeout_seconds = requirement.get("timeout_seconds")
     for ref in refs_raw:
@@ -12815,6 +12863,14 @@ def _adjudicate_permit_co_signature_quorum_v1(
                     "export.co_signature_quorum_evidence.eligible_co_signer_ids",
                     "export.co_signature_evidence",
                 ],
+            )
+        if hardware and not _hardware_credential_attested(
+            export_document, member_keys[key], signer_id, requirement.get("allowed_aaguids")
+        ):
+            return result(
+                "insufficient_evidence", "CREDENTIAL_HARDWARE_ATTESTATION_MISSING",
+                "The counted credential has no verified hardware attestation for this policy.",
+                ["export.key_status_manifest"],
             )
         if requirement.get("separation_of_duties") is True and signer_id == requester_id:
             return result(
@@ -15719,7 +15775,7 @@ def _check_permit_integrity(body, args, dispatch_time, observed_dispatch, receip
 
 def _approval_credentials(body, args, result, decision_claim, grants, required, claims):
     """Adjudicate the Keel-registered credential, then its distinct approver quorum."""
-    from keel_verifier.approval_evidence import require
+    from keel_verifier.approval_evidence import duration, require
 
     decision = body["permit_decision"]
     attrs = decision["resource_attributes_json"]
@@ -15870,6 +15926,8 @@ def _approval_credentials(body, args, result, decision_claim, grants, required, 
             },
         }
     pending = quorum is None and supplemental is not None
+    native_methods = (result.get("requirement") or {}).get("auth", {}).get("methods", [])
+    hardware = "webauthn_hardware" in native_methods
     if pending:
         require(
             not required and decision["canonical_payload"]["decision"] == "challenge",
@@ -15927,7 +15985,8 @@ def _approval_credentials(body, args, result, decision_claim, grants, required, 
     else:
         checked(
             _adjudicate_permit_co_signature_quorum_v1(
-                export_document=document, decision_claim=decision_claim, member_claim=member
+                export_document=document, decision_claim=decision_claim, member_claim=member,
+                check_hardware=hardware,
             )
         )
         quorum_rule = quorum["requirement"]
@@ -15940,6 +15999,26 @@ def _approval_credentials(body, args, result, decision_claim, grants, required, 
     counted = {signer for signer, _ in references}
     linked = set()
     distinct_keys = set()
+    if native is not None and supplemental is None and result.get("requirement"):
+        approval = result["requirement"]
+        require(
+            not approval["threshold"] or bool(
+                {"webauthn_passkey", "webauthn_hardware"}.intersection(native_methods)
+            ),
+            "UNSATISFIED", "CREDENTIAL_METHOD_INELIGIBLE",
+            "The signed requirement does not allow these credential approvals.",
+        )
+        require(
+            "not_requester" not in approval["separation_of_duties"]
+            or quorum_rule.get("separation_of_duties") is True,
+            "UNSATISFIED", "CREDENTIAL_SEPARATION_MISSING",
+            "The credential policy does not enforce the signed requester separation rule.",
+        )
+        require(
+            quorum_rule["timeout_seconds"] <= duration(approval["timeout"]).total_seconds(),
+            "UNSATISFIED", "CREDENTIAL_TIMEOUT_MISMATCH",
+            "The credential policy exceeds the signed approval window.",
+        )
     if supplemental is not None:
         approved = {
             row["approver"]["principal_id"]: row["eligibility"]["group"]
@@ -16036,9 +16115,124 @@ def _approval_credentials(body, args, result, decision_claim, grants, required, 
         linked_principals=sorted(linked),
     )
     result["verified_assurance"]["phishing_resistant"] = bool(counted)
+    if hardware and quorum_rule.get("min_assurance") == "hardware_attested":
+        result["verified_assurance"]["hardware_key"] = bool(counted)
     result["verified_assurance"]["quorum"] = max(
         len(counted), result["verified_assurance"]["quorum"]
     )
+
+
+def _approval_key_or_transition(body, args, result, claims):
+    from keel_verifier.approval_evidence import duration, require
+
+    requirement = result.get("requirement") or {}
+    if not requirement.get("threshold") or getattr(args, "core_only", False):
+        return
+    methods = requirement["auth"]["methods"]
+    eligible = requirement["eligible"]
+    decision = body["permit_decision"]["canonical_payload"]
+    trust = _key_manifest_source_for_args(args)
+    if "keel_operator_key" in methods:
+        slots = [
+            row for row in body.get("scope_evidence", [])
+            if isinstance(row, dict) and row.get("version") == "permit.operator_approval.v2"
+            and isinstance(row.get("permit"), dict)
+        ]
+        if slots:
+            require(not getattr(args, "self_attested", False), "UNTRUSTED SIGNER",
+                    "OPERATOR_APPROVAL_UNTRUSTED", "Operator evidence requires a trusted export.")
+            require(len(slots) == 1, "TAMPERED", "OPERATOR_APPROVAL_DUPLICATE",
+                    "Multiple operator approval slots were supplied.")
+            scope = slots[0]
+            permit = scope["permit"]
+            slot = permit.get("operator_approval")
+            require(isinstance(slot, dict), "INCOMPLETE", "OPERATOR_APPROVAL_MISSING",
+                    "The operator approval signature slot is missing.")
+            binding = body["permit_decision"]
+            tenant = binding["resource_attributes_json"]["tenant_id"]
+            terms, _, _ = _permit_v2_signed_payload(
+                export_document=body, permit=permit, slot=slot,
+                spec=PERMIT_V2_OPERATOR_APPROVAL_V2_SPEC,
+            )
+            encoded_signature = binding["binding_signature"].removeprefix("ed25519:")
+            signature = base64.b64decode(encoded_signature, validate=True)
+            principal = slot.get("signer_id")
+            issued = _parse_iso_or_none(decision["issued_at"])
+            expires = _parse_iso_or_none(decision["expires_at"])
+            approved = _parse_iso_or_none(slot.get("signed_at"))
+            require(
+                terms and len(signature) == 64
+                and _permit_v2_permit_id(permit) == decision["permit_id"]
+                and permit.get("account_id") == tenant
+                and terms.get("permit_canonical_hash") == binding["binding_canonical_hash"]
+                and terms.get("issuer_signature_hash") == hashlib.sha256(signature).hexdigest()
+                and principal and (
+                    principal == eligible.get("principal_id")
+                    or (eligible.get("operator_registry") is True and "principal_id" not in eligible)
+                )
+                and issued and expires and approved and issued <= approved < expires
+                and approved - issued <= duration(requirement["timeout"]),
+                "UNSATISFIED", "OPERATOR_APPROVAL_INELIGIBLE",
+                "The operator approval does not match the signed permit and eligible principal.",
+            )
+            claim = _adjudicate_permit_operator_approval_v2(
+                export_document={**body, "permit": permit}, manifest={}, key_manifest_source=trust,
+                key_status_manifest=scope.get("key_status_manifest"),
+                key_status_sidecar=scope.get("checkpoint_scope_state"),
+                key_status_checkpoint=scope.get("integrity_checkpoint"),
+                pinned_key_manifest_source=getattr(args, "trust_root", None),
+            )
+            claims.append(claim)
+            require(
+                claim.aggregate_verdict == "supported",
+                "TAMPERED" if claim.aggregate_verdict == "disproved" else "INCOMPLETE",
+                claim.reason_code, claim.message,
+            )
+            _record_keel_approval(result, "keel_operator_key", principal)
+    if "keel_review" in methods:
+        transition = body.get("review_transition") or {}
+        event = transition.get("signed_event") or {}
+        if event.get("to_decision") != "allow":
+            return
+        require(not getattr(args, "self_attested", False), "UNTRUSTED SIGNER",
+                "REVIEW_TRANSITION_UNTRUSTED", "Review evidence requires a trusted export.")
+        claim = next(
+            (c for c in claims if c.name == PERMIT_REVIEW_TRANSITION_CLAIM_NAME),
+            None,
+        )
+        if claim is None:
+            claim = _adjudicate_permit_review_transition_v1(
+                export_document=body, key_manifest_source=trust,
+            )
+            claims.append(claim)
+        require(claim.aggregate_verdict == "supported", "TAMPERED", claim.reason_code,
+                claim.message)
+        issued = _parse_iso_or_none(decision["issued_at"])
+        expires = _parse_iso_or_none(decision["expires_at"])
+        approved = _parse_iso_or_none(event.get("decision_at"))
+        require(
+            decision["decision"] == event.get("from_decision") == "challenge"
+            and event.get("event_type") == "permit.challenge_approved"
+            and event.get("permit_id") == decision["permit_id"]
+            and event.get("project_id") == decision["project_id"]
+            and event.get("actor_kind") == "user"
+            and isinstance(event.get("actor_id"), str) and event["actor_id"]
+            and (not eligible.get("principal_id") or eligible["principal_id"] == event["actor_id"])
+            and issued and approved and expires and issued <= approved <= expires
+            and approved - issued <= duration(requirement["timeout"]),
+            "UNSATISFIED", "REVIEW_TRANSITION_INELIGIBLE",
+            "The Keel review approval falls outside the signed permit or review requirement.",
+        )
+        _record_keel_approval(result, "keel_review", event["actor_id"])
+
+
+def _record_keel_approval(result, method, principal):
+    result["keel_approval"] = {
+        "method": method,
+        "principal_id": principal,
+        "provenance": "Attested by Keel",
+    }
+    result["verified_assurance"]["quorum"] = max(1, result["verified_assurance"]["quorum"])
 
 
 def _apply_approval_evidence(
@@ -16130,6 +16324,11 @@ def _apply_approval_evidence(
     )
     artifact["evidence_mode"] = "core-only" if core else "full"
     evidence = {}
+
+    def approval_checks(result, rows, required):
+        _approval_credentials(body, args, result, decision_claim, rows, required or dispatch, claims)
+        _approval_key_or_transition(body, args, result, claims)
+
     try:
         if not core and body.get("permit_id") and payload["permit_id"] != body["permit_id"]:
             raise EvidenceError(
@@ -16158,9 +16357,7 @@ def _apply_approval_evidence(
                 times if isinstance(times, dict) else {},
                 integrity,
             ),
-            check_credentials=lambda result, rows, required: _approval_credentials(
-                body, args, result, decision_claim, rows, required or dispatch, claims
-            ),
+            check_credentials=approval_checks,
             customer_profile=getattr(args, "customer_profile", None),
             idp_records=getattr(args, "okta_records", None) if check_idp else None,
             compare_customer_profile=not parent_verified,
@@ -16713,7 +16910,7 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
                         break
                     if slot == "reviewed_permit_bundle":
                         reviewed_evidence = child["permit_evidence"]
-                    elif reviewed_evidence.get("approvals"):
+                    elif reviewed_evidence.get("quorum"):
                         child["permit_evidence"]["reviewed_approval"] = reviewed_evidence
                     artifact.update(child)
                 if ok and getattr(args, "customer_profile", None) is not None:

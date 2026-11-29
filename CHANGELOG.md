@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Verify approval eligibility according to the signed method. Approval names
+  the Keel review transition, account operator key, validated SSO record or
+  registered WebAuthn credential that supports it.
+
 - Permit decision signatures must resolve to a trusted permit-binding key at issuance.
   The verifier rejects mismatched key IDs and keys outside their trusted signing window.
 
