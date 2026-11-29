@@ -45,9 +45,15 @@ def test_shared_contract_vectors(expected, capsys):
             "--trust-root", manifest, "--offline",
         ]) == 0
         text = capsys.readouterr().out
-        assert oracle["provenance"] in text.split("Approval", 1)[1].split("Execution", 1)[0]
-        if case.name == "method_hardware":
-            assert report["artifact"]["permit_evidence"]["verified_assurance"]["hardware_key"] is True
+        approval = text.split("Approval", 1)[1].split("Execution", 1)[0]
+        assert oracle["provenance"] in approval
+        if case.name in ("method_hardware", "method_passkey"):
+            hardware = case.name == "method_hardware"
+            credential_line = next(
+                line for line in approval.splitlines() if "Signed by credential (WebAuthn)" in line
+            )
+            assert ("hardware key (attested)" in credential_line) is hardware
+            assert report["artifact"]["permit_evidence"]["verified_assurance"]["hardware_key"] is hardware
     assert report["verdict"] == oracle["verdict"]
     assert report["exit_code"] == oracle["exit_code"]
     if "reason_code" in oracle:
@@ -390,3 +396,72 @@ def test_method_specific_evidence_cannot_be_substituted(case, reason, tmp_path, 
     report = invoke(capsys, tmp_path / case / "permit.json", "--trust-root", str(manifest), manifest=manifest)
     assert report["exit_code"] == 1
     assert report["artifact"]["reason_code"] == reason
+
+
+
+@pytest.mark.parametrize(
+    "eligible, accepted",
+    [
+        ({"group": "fixture-reviewers"}, True),
+        ({"principal_id": "fixture-actor"}, True),
+        ({"principal_id": "fixture-other", "group": "fixture-reviewers"}, False),
+    ],
+)
+def test_keel_review_matches_a_named_principal_and_relies_on_keel_for_groups(
+    tmp_path, eligible, accepted
+):
+    from argparse import Namespace
+    import hashlib
+
+    from keel_verifier.approval_evidence import EvidenceError
+    from keel_verifier.verifier import _approval_key_or_transition
+
+    key = Ed25519PrivateKey.generate()
+    entry = vectors.key_row(key, "permit_binding_signing")
+    manifest = tmp_path / "trust.json"
+    vectors.write(manifest, {"keys": [entry]})
+    event = {
+        "event_type": "permit.challenge_approved",
+        "permit_id": vectors.PERMIT,
+        "project_id": vectors.PROJECT,
+        "decision_at": vectors.REVIEWED,
+        "actor_id": "fixture-actor",
+        "actor_kind": "user",
+        "from_decision": "challenge",
+        "from_status": "awaiting_attestation",
+        "to_decision": "allow",
+        "to_status": "attested",
+    }
+    digest = hashlib.sha256(
+        json.dumps(event, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    body = {
+        "permit_decision": {"canonical_payload": {
+            "permit_id": vectors.PERMIT, "project_id": vectors.PROJECT, "decision": "challenge",
+            "binding_key_id": entry["key_id"], "issued_at": vectors.ISSUED,
+            "expires_at": "2026-11-28T10:10:00Z",
+        }},
+        "review_transition": {
+            "status": "present", "canonical_hash": digest,
+            "signed_event": {**event, "signature": "ed25519:" + vectors.b64(key.sign(digest.encode()))},
+        },
+    }
+    result = {
+        "requirement": {
+            "threshold": 1, "auth": {"methods": ["keel_review"]},
+            "eligible": eligible, "timeout": "PT10M",
+        },
+        "verified_assurance": {"quorum": 0},
+    }
+    args = Namespace(key_manifest=str(manifest))
+    if accepted:
+        _approval_key_or_transition(body, args, result, [])
+        assert result["keel_approval"] == {
+            "method": "keel_review", "principal_id": "fixture-actor", "provenance": "Attested by Keel",
+        }
+        assert result["verified_assurance"]["quorum"] == 1
+    else:
+        with pytest.raises(EvidenceError) as exc:
+            _approval_key_or_transition(body, args, result, [])
+        assert exc.value.code == "REVIEW_TRANSITION_INELIGIBLE"
+        assert result["verified_assurance"]["quorum"] == 0

@@ -667,8 +667,14 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
         if approval.get("review_withheld_count"):
             lines.append(f"  review: partial view ({approval['review_withheld_count']} withheld)")
         if credential:
+            hardware = (
+                " · hardware key (attested)"
+                if (approval.get("verified_assurance") or {}).get("hardware_key") is True
+                else ""
+            )
             lines.append(
-                f"  Transaction-bound signature independently verified · Signed by credential (WebAuthn) · {credential['signatures']} signature(s)"
+                "  Transaction-bound signature independently verified · "
+                f"Signed by credential (WebAuthn){hardware} · {credential['signatures']} signature(s)"
             )
             if credential.get("quorum"):
                 lines.append(
