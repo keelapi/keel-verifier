@@ -168,6 +168,8 @@ COPIES = {
     "presentation_registry/v24.schema.json": ("permit_to_x/presentation_registry/v24.schema.json"),
     "presentation_registry/v25.json": "permit_to_x/presentation_registry/v25.json",
     "presentation_registry/v25.schema.json": ("permit_to_x/presentation_registry/v25.schema.json"),
+    "presentation_registry/v26.json": "permit_to_x/presentation_registry/v26.json",
+    "presentation_registry/v26.schema.json": ("permit_to_x/presentation_registry/v26.schema.json"),
     "review_document_templates/v1.json": "permit_to_x/review_document_templates/v1.json",
     "review_document_templates/v1.schema.json": (
         "permit_to_x/review_document_templates/v1.schema.json"

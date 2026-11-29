@@ -24,8 +24,15 @@
   now verifies with embedded or compact contract pins, and its gateway
   snapshot must be fresh at authorization (the five-minute window used by
   the other signed-snapshot tools). It has no presentation profile and shows
-  the generic "AI Permit" title. The release qualification corpus is pinned
-  to keel-permit `b137704c`.
+  the generic "AI Permit" title.
+
+### Presentation registry v26
+
+- Vendor keel-permit `188540f0` (PR #71) byte-for-byte: presentation registry
+  v26 and its schema (an acronym on every profile, `change_fields` with
+  explicit stages, and the new `sip.r1` profile). Every other vendored file is
+  unchanged from `b137704c`. The release qualification corpus is pinned to
+  keel-permit `188540f0`.
 
 ## 3.37.1
 

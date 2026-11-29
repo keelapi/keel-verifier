@@ -23,8 +23,9 @@ def test_release_checks_out_pinned_permit_contract_before_compatibility_gate() -
 def test_release_pins_the_qualification_corpus_to_the_vendored_permit_commit() -> None:
     """The corpus parity gate must compare against the commit the bytes came from.
 
-    keel-permit b137704c (PR #70) adds selector v24, fact profiles v21 and the
-    Stripe payout-account-change exact-facts schema on top of fcf1176d (PR #68:
+    keel-permit 188540f0 (PR #71) adds presentation registry v26 on top of
+    b137704c (PR #70: selector v24, fact profiles v21 and the Stripe
+    payout-account-change exact-facts schema), fcf1176d (PR #68:
     presentation registry v25 and review document templates v2 and v3),
     9d72119f (PR #67: review document templates v1) and 8016036f (PR #65:
     selector v23, fact profiles v20 and the Aidbox exact-facts schema);
@@ -39,7 +40,8 @@ def test_release_pins_the_qualification_corpus_to_the_vendored_permit_commit() -
     assert checkout < commit_gate < corpus_gate
     block = workflow[checkout:corpus_gate]
     assert "path: keel-permit-corpus" in block
-    assert block.count("b137704cf72bf25ed4a23804dfe967df0970f32b") == 2
+    assert block.count("188540f04ef8a996af1a3c22fba89cedcfb173f2") == 2
+    assert "b137704cf72bf25ed4a23804dfe967df0970f32b" not in block
     assert "fcf1176d11d78099c474543ce615993eb5ecff3b" not in block
     assert "9d72119f661b33351da64d967da0b252b0384cbc" not in block
     assert "8016036f6d8da968a02de47179e4dbc7975b988b" not in block
