@@ -892,6 +892,10 @@ def render_human(
     session: dict[str, Any] | None = None,
 ) -> str:
     """Render the verification report as a human-readable string."""
+    if report.get("artifact", {}).get("evidence_verdict"):
+        from keel_verifier.permit_presentation import render_evidence_contract
+
+        return render_evidence_contract(report, session or {})
     return "\n".join(
         line.text
         for line in build_report_lines(

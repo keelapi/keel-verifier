@@ -1,0 +1,21 @@
+[
+  {
+    "version": "keel.permit_selective_disclosure.v1",
+    "permit_id": "00000000-0000-0000-0000-000000000003",
+    "disclosure_id": "disclosure_00000000-0000-0000-0000-00000000000a",
+    "audience": "authorized",
+    "fact_profile_id": "keel.facts.payment_exact.v1",
+    "reason": "Synthetic named export",
+    "disclosed_at": "2026-11-28T10:02:00Z",
+    "fields": [
+      {
+        "path": "/approvals/00000000-0000-0000-0000-00000000000a/approver/display_commitment",
+        "disposition": "opening",
+        "opening": {
+          "nonce": "TT4HsO-ZtUgacYVkJ6Ob23C2UwOkfcrt",
+          "value": "Fixture Approver"
+        }
+      }
+    ]
+  }
+]

@@ -1,5 +1,39 @@
 # Changelog
 
+## 3.38.0 (2026-11-29)
+
+### High-assurance Permit evidence
+
+- Verify approval eligibility according to the signed method. Approval names
+  the Keel review transition, account operator key, validated SSO record or
+  registered WebAuthn credential that supports it.
+
+- Permit decision signatures must resolve to a trusted permit-binding key at issuance.
+  The verifier rejects mismatched key IDs and keys outside their trusted signing window.
+
+- A passkey-only Permit with a signed, nonzero approval requirement and missing signer eligibility now returns `INCOMPLETE / APPROVAL_REQUIREMENT_FORMAT` (exit 1). Version 3.37.1 accepted the member signature in this case. Historical passkey-only Permits without a signed requirement still verify the credential signature and report the quorum as unestablished.
+
+### Stripe payout-account change exact action
+
+- Vendor keel-permit `b137704c` (PR #70) byte-for-byte: selector registry v24
+  (every v23 entry unchanged, plus `stripe.external_account.create`), fact
+  profiles v21 (every v20 profile unchanged, plus
+  `keel.facts.stripe_payout_account_change_exact.v1`), the
+  `stripe-payout-account-change-exact-facts-v1` schema and its synthetic
+  example. An exact Permit pack for a Stripe Connect payout-account change
+  now verifies with embedded or compact contract pins, and its gateway
+  snapshot must be fresh at authorization (the five-minute window used by
+  the other signed-snapshot tools). It has no presentation profile and shows
+  the generic "AI Permit" title.
+
+### Presentation registry v26
+
+- Vendor keel-permit `188540f0` (PR #71) byte-for-byte: presentation registry
+  v26 and its schema (an acronym on every profile, `change_fields` with
+  explicit stages, and the new `sip.r1` profile). Every other vendored file is
+  unchanged from `b137704c`. The release qualification corpus is pinned to
+  keel-permit `188540f0`.
+
 ## 3.37.1
 
 This release must ship after 3.37.0. Every 3.37.0 behavior is unchanged

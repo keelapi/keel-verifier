@@ -53,14 +53,14 @@ jobs:
         with:
           repository: keelapi/keel-permit
           path: keel-permit-corpus
-          ref: fcf1176d11d78099c474543ce615993eb5ecff3b
+          ref: 188540f04ef8a996af1a3c22fba89cedcfb173f2
           persist-credentials: false
 
       - name: Verify qualification corpus commit
         run: >-
           python -c
           'import subprocess, sys;
-          expected = "fcf1176d11d78099c474543ce615993eb5ecff3b";
+          expected = "188540f04ef8a996af1a3c22fba89cedcfb173f2";
           actual = subprocess.check_output(
           ["git", "-C", "keel-permit-corpus", "rev-parse", "HEAD"], text=True).strip();
           sys.exit(0 if actual == expected else

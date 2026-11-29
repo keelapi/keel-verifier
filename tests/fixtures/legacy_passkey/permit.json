@@ -1,0 +1,166 @@
+{
+  "body": {
+    "artifact_ref": {
+      "digest": "sha256:c0bd7f2eec0461a565d231d5b0ab41ce51e4367722645f27d493c068e90f9534",
+      "id": "8e5c9672-387e-455c-84c5-c8709da93b93",
+      "schema_version": 1,
+      "type": "permit_co_signature_evidence"
+    },
+    "claim_boundary": {
+      "does_not_establish": [
+        "the legal identity of the co-signer",
+        "the correctness of the approver's judgement"
+      ]
+    },
+    "co_signature_evidence": [
+      {
+        "allowed_origins": [
+          "https://dashboard.keelapi.com"
+        ],
+        "claim": {
+          "assertion": {
+            "authenticator_data": "YnC5I97-Vaz_5jNLcC2rH8XlQkJKsVqN9ZlU5rBIMoIdAAAABw",
+            "client_data_json": "eyJjaGFsbGVuZ2UiOiJCT2ExUDdRS3BnUERjUzV4d2h0M2ZJWFdMQUZiQnhYNWpxU0tkaVJrVG5VIiwiY3Jvc3NPcmlnaW4iOmZhbHNlLCJvcmlnaW4iOiJodHRwczovL2Rhc2hib2FyZC5rZWVsYXBpLmNvbSIsInR5cGUiOiJ3ZWJhdXRobi5nZXQifQ",
+            "cose_alg": -7,
+            "credential_id": "b5pioyJiCnOiwooD7TH72KMdrdk",
+            "signature": "MEUCIGgPIA7ZwIE1Cg83XkANzUA5uXJC0YEyXTgggJ9AM5NwAiEAq9SeRYr-vJEpprOSFHj8jSOAia1madW4FyD8MGC8RQY"
+          },
+          "co_signer_id": "60a0eed5-5cfb-4b60-8eaa-851536379144",
+          "custody_tier": "human_passkey",
+          "key_id": "sha256:32229237a6a906c75cb88b00e8754af096a9da9a28571466d14383a6ba3d2edd",
+          "payload_type": "permit.co_signature.v2",
+          "permit_decision_canonical_hash": "04e6b53fb40aa603c3712e71c21b777c85d62c015b0715f98ea48a7624644e75",
+          "permit_id": "8e5c9672-387e-455c-84c5-c8709da93b93",
+          "role": "approver",
+          "signed_at": "2026-08-05T00:05:00+00:00"
+        },
+        "require_user_verification": true
+      }
+    ],
+    "generated_at": "2026-08-05T00:07:23.718509+00:00",
+    "key_status_manifest": {
+      "account_id": "40a5edbc-8869-4579-80a3-26c739de30d0",
+      "canonicalization_profile": "keel.canonical_json.payload.v1",
+      "computed_at": "2026-08-05T00:07:23.718509+00:00",
+      "key_scopes": [
+        "operator",
+        "buyer_principal",
+        "mcp_server",
+        "provider_principal",
+        "co_signer"
+      ],
+      "keys": [
+        {
+          "aaguid": "fbfc3007-154e-4ecc-8c0b-6e020557d7bd",
+          "account_id": "40a5edbc-8869-4579-80a3-26c739de30d0",
+          "allowed_origins": [
+            "https://dashboard.keelapi.com"
+          ],
+          "attestation_format": "none",
+          "attestation_statement": null,
+          "backup_eligible": true,
+          "backup_state": true,
+          "compromised_at": null,
+          "cose_alg": -7,
+          "credential_id": "b5pioyJiCnOiwooD7TH72KMdrdk",
+          "custody_tier": "human_passkey",
+          "event_refs": [],
+          "key_id": "sha256:32229237a6a906c75cb88b00e8754af096a9da9a28571466d14383a6ba3d2edd",
+          "key_scope": "co_signer",
+          "metadata": {
+            "project_id": "40a5edbc-8869-4579-80a3-26c739de30d0"
+          },
+          "principal": {
+            "id": "60a0eed5-5cfb-4b60-8eaa-851536379144",
+            "kind": "co_signer"
+          },
+          "public_key_cose": "pQECAyYgASFYIDZWbg7Rg7hxgZXibCtOIMQg2QhbfUP09fN0xT4MWPvQIlggcf9HrcVx5oebpketyjf2wAnlge8zgTE3ofj49-kO890",
+          "revoked_at": null,
+          "rp_id": "dashboard.keelapi.com",
+          "status": "active",
+          "valid_from": "2026-08-01T00:00:00+00:00",
+          "valid_until": null
+        }
+      ],
+      "manifest_hash": "0140c567ba17d72aebd09f950671ec1cd0279aae39a9075a52b21c545bf20a22",
+      "manifest_type": "permit_v2.key_status_manifest.v1",
+      "signature": "llv2cgGnmhYfJQ8xr98ta+BbpKZ69pRZzLv3GQxyPbyt395f3t3bepO7H1mKW7JB85hUh7O5xISldKFduJvXBw==",
+      "signer": {
+        "algorithm": "ed25519",
+        "key_id": "ed5b602ce0f72c21",
+        "purpose": "permit_binding_signing"
+      }
+    },
+    "permit_decision": {
+      "artifact_type": "permit_decision_binding",
+      "artifact_version": "permit.decision.v1",
+      "binding_canonical_hash": "04e6b53fb40aa603c3712e71c21b777c85d62c015b0715f98ea48a7624644e75",
+      "binding_issued_at": "2026-08-05T00:00:45.179351+00:00",
+      "binding_signature": "ed25519:HdeoUBFY26o8hrofjIfG3bmyonQ66T9pcQIvCgM1eSNbiLElH+kC2GXS5EZAgj08uCm1HqkdeSLV1IUxJQdRBA==",
+      "binding_version": "v7",
+      "canonical_payload": {
+        "account_id": null,
+        "action_name": "ai.generate.external_review_rehearsal",
+        "authority_chain_digest": null,
+        "authority_delta": null,
+        "binding_key_id": "ed5b602ce0f72c21",
+        "binding_project_anchor_hash": null,
+        "binding_session_event_hash": null,
+        "binding_session_id": null,
+        "binding_version": "v7",
+        "constraints": {
+          "schema_version": 1
+        },
+        "decision": "challenge",
+        "delegation_policy_hash": null,
+        "expires_at": "2026-08-05T01:00:45.179351+00:00",
+        "final_request_hash": null,
+        "inherits_from": null,
+        "is_dry_run": false,
+        "issued_at": "2026-08-05T00:00:45.179351+00:00",
+        "model": "gpt-4o-mini",
+        "operation": "generate.text",
+        "org_id": null,
+        "parent_permit_id": null,
+        "permit_chain_role": "session_root",
+        "permit_id": "8e5c9672-387e-455c-84c5-c8709da93b93",
+        "policy_id": "4a010e53-c272-49ab-a386-c580d8014719",
+        "policy_snapshot_hash": "5555555555555555555555555555555555555555555555555555555555555555",
+        "policy_version": "1",
+        "project_id": "40a5edbc-8869-4579-80a3-26c739de30d0",
+        "provider": "openai",
+        "quota_reservation_id": null,
+        "reason": "attestation_required",
+        "request_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "resource_attributes_canonical_hash": "5a6b2e987785ce46fad0aa9b69b46a621ac96a1ea8ab5c4f52f6e881ba986a3a",
+        "routing": {
+          "fallback_chain": [],
+          "reason_code": "explicit_request"
+        },
+        "spend_scope_hash": null,
+        "subject_id": "external-review-requester",
+        "subject_type": "service_principal"
+      },
+      "expected_decision": "challenge",
+      "resource_attributes_json": {
+        "modality": "text",
+        "model": "gpt-5",
+        "operation": "responses.create",
+        "provider": "openai"
+      }
+    },
+    "permit_id": "8e5c9672-387e-455c-84c5-c8709da93b93",
+    "profile": "keel.permit_co_signature/v1",
+    "profile_version": 1,
+    "project_id": "40a5edbc-8869-4579-80a3-26c739de30d0"
+  },
+  "schema_version": "keel.evidence_bundle/v2",
+  "signature_envelope": {
+    "content_hash": "sha256:714e40dee73d35a8fa0d68a60572d8fffcc5723e6249924e42b269786e432958",
+    "public_key": "bKmo3t5HU1uUZHfY35owOOLwM4adHHsKcjMOHzM4OOM=",
+    "public_key_id": "sha256:0d92db234cac4a0f0a57947a137546df",
+    "signature": "7Fjfyj+oXySvjLiRm4Dt/Xs8nOFg+J1F6idBjCLbpQPGo/B2H0AksxNaivY6pnOA3Vw/5lEAZScc9nSKJDYoCw==",
+    "tsa_attempts": [],
+    "tsa_receipts": []
+  }
+}

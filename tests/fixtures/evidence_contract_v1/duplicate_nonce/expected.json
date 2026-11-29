@@ -1,0 +1,5 @@
+{
+  "verdict": "UNSATISFIED",
+  "reason_code": "APPROVAL_NONCE_REUSED",
+  "exit_code": 1
+}

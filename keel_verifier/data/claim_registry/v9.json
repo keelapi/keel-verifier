@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/keelapi/keel-permit/blob/main/claim_registry/v9.json",
+  "title": "Verifier Claim Registry - v9",
+  "version": "verifier-claims.v9",
+  "description": "Keel-attested identity-provider approval statements for signed Permit decisions.",
+  "extends": {
+    "artifact_id": "keel.verifier_claim_registry.v8",
+    "version": "verifier-claims.v8",
+    "sha256": "5e02d14f405be88dd802342a6381e21f87dfd49f370b9f5a7c80eae6377df086"
+  },
+  "verdict_enum": [
+    "supported",
+    "disproved",
+    "insufficient_evidence",
+    "unverifiable_scope"
+  ],
+  "claims": [
+    {
+      "name": "permit.idp_approval.v1",
+      "assertion": "Keel signed an approval record bound to the decision and review transaction, and the recorded approvals meet the applicable signed requirement.",
+      "required_evidence": "Signed decision requirement and, when required, independently checked approval statements with tenant-scoped principals, sign-in, eligibility and review bindings.",
+      "does_not_establish": [
+        "independent verification of an IdP token or of the approver clicking Approve",
+        "person-level uniqueness from distinct accounts"
+      ],
+      "verdict_enum": [
+        "supported",
+        "disproved",
+        "insufficient_evidence",
+        "unverifiable_scope"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "keys": [
+    {
+      "key_id": "cdb886f08ed68df8",
+      "algorithm": "ed25519",
+      "public_key": "ed25519:UccW4qXpYwchRfn7wftx17HZbUXtdm9EeHCIOixLtSk=",
+      "purpose": "permit_binding_signing",
+      "status": "active",
+      "valid_from": "2026-11-28T10:00:00Z",
+      "valid_to": null
+    },
+    {
+      "key_id": "sha256:4f043c7cfca14f49602d42bad55d3b06",
+      "algorithm": "ed25519",
+      "public_key": "ed25519:MY1EyJgPFoc5fYaKcnOGMnEVhY7yfarLbQOrTVnugWI=",
+      "purpose": "export_signing",
+      "status": "active",
+      "valid_from": "2026-11-28T10:00:00Z",
+      "valid_to": null
+    }
+  ]
+}

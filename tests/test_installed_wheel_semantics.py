@@ -357,6 +357,12 @@ def test_installed_wheel_resolves_path_only_semantic_pins(
         "permit_to_x/fact_profiles/v20.schema.json",
         "permit_to_x/schemas/aidbox-fhir-exact-facts-v1.schema.json",
         "permit_to_x/test_vectors/fact_profiles/aidbox-v1.json",
+        "permit_to_x/semantic_registry/v24.json",
+        "permit_to_x/semantic_registry/v24.schema.json",
+        "permit_to_x/fact_profiles/v21.json",
+        "permit_to_x/fact_profiles/v21.schema.json",
+        "permit_to_x/schemas/stripe-payout-account-change-exact-facts-v1.schema.json",
+        "permit_to_x/test_vectors/fact_profiles/stripe-payout-account-change-v1.json",
     ):
         assert f"keel_verifier/data/{relative_path}" in wheel_names
     assert "keel_verifier/data/claim_registry_v0.json" in wheel_names

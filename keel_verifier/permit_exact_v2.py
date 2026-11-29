@@ -251,6 +251,9 @@ def _verify_trusted_preflight_window(
         "keel.commerce_regulated_exact_facts.v1",
         "keel.wave5_breadth_exact_facts.v1",
         "keel.goal3a_portfolio_exact_facts.v1",
+        # Stripe payout-account change (selector v24 / fact profiles v21) rides
+        # the same five-minute signed-snapshot protocol as the Goal 3A tools.
+        "keel.stripe_payout_account_change_exact_facts.v1",
     }:
         return
     issued_at = _parse_time(canonical_payload.get("issued_at"))
@@ -1238,7 +1241,7 @@ def _verify_goal3a_portfolio_invariants(facts: Mapping[str, Any]) -> None:
 def _verifier_safe_facts(
     fact_profile: Mapping[str, Any], facts: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """Project only fields the pinned profile marks verifier-safe."""
+    """Project verifier-safe fields and signed cleartext monetary amounts with currency."""
 
     projected = {
         key: facts[key]
@@ -1255,15 +1258,74 @@ def _verifier_safe_facts(
         path = field_spec.get("path")
         if (
             not isinstance(disclosure, Mapping)
-            or disclosure.get("verifier_safe") == "omit"
             or not isinstance(path, str)
             or path.count("/") != 1
         ):
             continue
         key = path.removeprefix("/").replace("~1", "/").replace("~0", "~")
-        if key in facts:
+        signed_money = (
+            key == "amount_minor"
+            and type(facts.get(key)) is int
+            and isinstance(facts.get("currency"), str)
+            and field_spec.get("commitment_method") == "signed_cleartext"
+            and field_spec.get("classification") == "financial"
+        )
+        if key in facts and (signed_money or disclosure.get("verifier_safe") != "omit"):
             projected[key] = facts[key]
     return projected
+
+
+def core_safe_facts(binding, facts):
+    """Resolve the signed fact-profile pin offline before projecting core-only values."""
+    from keel_verifier.approval_evidence import require
+    import re
+
+    if not isinstance(binding, Mapping):
+        return {}
+    match = re.fullmatch(
+        r"keel\.fact_profile_registry\.v([1-9][0-9]?)",
+        str(binding.get("fact_profile_registry_version")),
+    )
+    require(match, "UNSUPPORTED", "FACT_REGISTRY_VERSION", "Unknown signed fact-profile registry.")
+    resource = resources.files("keel_verifier").joinpath(
+        f"{_DATA_ROOT}/fact_profiles/v{match[1]}.json"
+    )
+    require(
+        resource.is_file(),
+        "UNSUPPORTED",
+        "FACT_REGISTRY_VERSION",
+        "Unknown signed fact-profile registry.",
+    )
+    raw = resource.read_bytes()
+    require(
+        _sha256(raw) == binding.get("fact_profile_registry_digest"),
+        "UNSUPPORTED",
+        "FACT_REGISTRY_PIN",
+        "Unknown signed fact-profile registry digest.",
+    )
+    profile = next(
+        (
+            p
+            for p in json.loads(raw)["profiles"]
+            if p["fact_profile_id"] == binding.get("fact_profile_id")
+        ),
+        None,
+    )
+    require(
+        isinstance(profile, dict)
+        and _jcs_digest(profile) == binding.get("fact_profile_entry_digest"),
+        "UNSUPPORTED",
+        "FACT_PROFILE_PIN",
+        "Unknown signed fact profile.",
+    )
+    require(
+        isinstance(facts, Mapping)
+        and _jcs_digest(facts) == binding.get("authorization_facts_digest"),
+        "TAMPERED",
+        "FACT_DIGEST_MISMATCH",
+        "Authorization facts disagree with their signed semantic binding.",
+    )
+    return _verifier_safe_facts(profile, facts)
 
 
 def _pointer(value: Mapping[str, Any], path: str) -> Any:
@@ -1286,9 +1348,7 @@ def _one_entry(values: Any, *, key: str, expected: str) -> dict[str, Any]:
             f"registry {key} entries are missing",
         )
     matches = [
-        dict(value)
-        for value in values
-        if isinstance(value, dict) and value.get(key) == expected
+        dict(value) for value in values if isinstance(value, dict) and value.get(key) == expected
     ]
     if len(matches) != 1:
         raise _AdjudicationError(
@@ -1659,6 +1719,7 @@ def _resolve_contracts(
             "semantic_registry/v21.json",
             "semantic_registry/v22.json",
             "semantic_registry/v23.json",
+            "semantic_registry/v24.json",
         ),
         artifact_id="keel.permit.semantic_selector_registry",
         allow_compact=allow_compact,
@@ -1685,6 +1746,7 @@ def _resolve_contracts(
             "fact_profiles/v17.json",
             "fact_profiles/v18.json",
             "fact_profiles/v20.json",
+            "fact_profiles/v21.json",
         ),
         artifact_id="keel.permit.fact_profile_registry",
         allow_compact=allow_compact,

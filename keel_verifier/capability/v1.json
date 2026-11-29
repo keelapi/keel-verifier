@@ -2,7 +2,7 @@
   "capability_schema_version": "1.0",
   "verifier": {
     "name": "keel-verifier",
-    "version": "3.37.1",
+    "version": "3.38.0",
     "pypi": "https://pypi.org/project/keel-verifier/",
     "source": "https://github.com/keelapi/keel-verifier",
     "license": "MIT"
@@ -14,6 +14,21 @@
     "comparator_registry": "https://github.com/keelapi/keel-permit/blob/main/comparator_registry/v0.json"
   },
   "claims": [
+    {
+      "name": "permit.idp_approval.v1",
+      "status": "implemented",
+      "description": "Checks the Keel-signed requirement and transaction-bound IdP approval statements, account separation, eligible group, freshness, quorum and presented commitment openings.",
+      "depends_on_semantics": [
+        "keel.permit.decision.v1"
+      ],
+      "semantics_resolution": "evidence_pack_pinned",
+      "verdicts": [
+        "supported",
+        "disproved",
+        "insufficient_evidence",
+        "unverifiable_scope"
+      ]
+    },
     {
       "name": "export.integrity.v1",
       "status": "implemented",
@@ -1665,5 +1680,5 @@
       "status": "allowlisted"
     }
   ],
-  "version": "3.37.1"
+  "version": "3.38.0"
 }

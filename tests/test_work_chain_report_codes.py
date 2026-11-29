@@ -119,6 +119,16 @@ _PARITY_MAP = {
     "permit_to_x/test_vectors/fact_profiles/aidbox-v1.json": (
         "fact_profiles/test-vectors/aidbox-v1.json"
     ),
+    "permit_to_x/semantic_registry/v24.json": "semantic_registry/v24.json",
+    "permit_to_x/semantic_registry/v24.schema.json": "semantic_registry/v24.schema.json",
+    "permit_to_x/fact_profiles/v21.json": "fact_profiles/v21.json",
+    "permit_to_x/fact_profiles/v21.schema.json": "fact_profiles/v21.schema.json",
+    "permit_to_x/schemas/stripe-payout-account-change-exact-facts-v1.schema.json": (
+        "schemas/stripe-payout-account-change-exact-facts-v1.schema.json"
+    ),
+    "permit_to_x/test_vectors/fact_profiles/stripe-payout-account-change-v1.json": (
+        "fact_profiles/test-vectors/stripe-payout-account-change-v1.json"
+    ),
     "permit_to_x/review_document_templates/v1.json": "review_document_templates/v1.json",
     "permit_to_x/review_document_templates/v1.schema.json": "review_document_templates/v1.schema.json",
     "permit_to_x/review_document_templates/v2.json": "review_document_templates/v2.json",

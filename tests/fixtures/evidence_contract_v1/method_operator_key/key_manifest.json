@@ -1,0 +1,55 @@
+{
+  "manifest_version": "keel.public_key_manifest.v1",
+  "canonicalization_profile": "keel.canonical_json.payload.v1",
+  "generated_at": "2026-06-17T12:00:00Z",
+  "keys": [
+    {
+      "key_id": "sha256:fdf72a088f18f7399e8c52bce4484415",
+      "purpose": "export_signing",
+      "public_key": "ed25519:Zr5+Myx6RTMyvZ0Kf32wVfXF7xoGraZtmLOftoEMRzo=",
+      "valid_from": "2026-01-01T00:00:00Z",
+      "valid_to": null,
+      "status": "active"
+    },
+    {
+      "key_id": "ed23d853125a3acf",
+      "purpose": "permit_binding_signing",
+      "public_key": "ed25519:C1E62bSSQBXKCQLtB5BE06xdvsIwbwaUjBDajrbjny0=",
+      "valid_from": "2026-01-01T00:00:00Z",
+      "valid_to": null,
+      "status": "active"
+    },
+    {
+      "key_id": "sha256:defe6330f78fcc11efd0fb28614f0d29",
+      "purpose": "integrity_checkpoint",
+      "public_key": "ed25519:kaKKC3Q4FZOk2UaVeSCJJq/IrYLIg5t2RDWbnrqaSzo=",
+      "valid_from": "2026-01-01T00:00:00Z",
+      "valid_to": null,
+      "status": "active"
+    },
+    {
+      "key_id": "sha256:defe6330f78fcc11efd0fb28614f0d29",
+      "purpose": "scope_state",
+      "public_key": "ed25519:kaKKC3Q4FZOk2UaVeSCJJq/IrYLIg5t2RDWbnrqaSzo=",
+      "valid_from": "2026-01-01T00:00:00Z",
+      "valid_to": null,
+      "status": "active"
+    },
+    {
+      "key_id": "a386f3acdbd0e6e98342699d9fdba775da29efe588a39d74c48b1ee59bbf9362",
+      "purpose": "operator",
+      "public_key": "ed25519:p6dphVYAGme8nrf5niYrOsWoN25tHjAF1rxv1lHcMxY=",
+      "status": "active",
+      "valid_from": "2026-06-17T12:04:00Z",
+      "account_id": "00000000-0000-0000-0000-000000000001",
+      "signer_id": "00000000-0000-0000-0000-000000000034"
+    }
+  ],
+  "manifest_signature": {
+    "signature_type": "ed25519.content_hash.v1",
+    "purpose": "export_signing",
+    "key_id": "sha256:fdf72a088f18f7399e8c52bce4484415",
+    "content_hash": "sha256:b8784ee89a7734e87b52446c46c6d30108a3ac15a5925d5ce79b8f315347c342",
+    "signature": "ed25519:xyj+bCwjEMauyrXN/UeB9PPi8xto+G3smBICwyZwnneZju6iLQB46i5Be0EwhuGRFhkM6zscMTxUuuDqC45GDQ=="
+  }
+}

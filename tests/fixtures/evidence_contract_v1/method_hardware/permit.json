@@ -1,0 +1,536 @@
+{
+  "schema_version": "keel.evidence_bundle/v1",
+  "body": {
+    "profile": "keel.permit_exact/v4",
+    "profile_version": 4,
+    "generated_at": "2026-11-28T10:02:00Z",
+    "permit_id": "00000000-0000-0000-0000-000000000003",
+    "project_id": "00000000-0000-0000-0000-000000000002",
+    "declared_claims": [
+      "permit.decision.v1"
+    ],
+    "semantic_binding": {
+      "version": "keel.permit_semantic_binding.v2",
+      "semantic_id": "keel.action.payment_execute.v1",
+      "selector_registry_version": "keel.semantic_selector_registry.v3",
+      "selector_registry_digest": "sha256:7ea4e6ab2dde98454cd2254b72bf2499e79b8bead396be9b35d2a6a729480ed4",
+      "selector_entry_digest": "sha256:16603227722524139bc5d36e15212aea8bb405312a644132247335b18fcf31e3",
+      "trusted_source_kind": "action_verb_execute",
+      "chain_role": "action_child",
+      "action_name": "payment.execute",
+      "operation": "payment.execute",
+      "governed_surface": "payment_rail",
+      "non_authorizing_presentation_profile_id": "permit_to_pay.r1",
+      "claim_registry_version": "verifier-claims.v2",
+      "claim_registry_digest": "sha256:b21b06402a55ee38ffeafadee8fe491aef786e2a7b29650c762efc7cbe2f1344",
+      "universal_semantics_id": "keel.permit.universal_verification.v1",
+      "universal_semantics_digest": "sha256:13f86e51433620e5a3d53ccc343f097663a8455c39e58c2cfa8a35e556fe5262",
+      "fact_profile_id": "keel.facts.payment_exact.v1",
+      "fact_profile_registry_version": "keel.fact_profile_registry.v2",
+      "fact_profile_registry_digest": "sha256:bedd221a7629a1984ca8ac30d6a4b5c9430f5908cb280b9c1c466412f171e037",
+      "fact_profile_entry_digest": "sha256:9334b824960cdb810ef8ad40d5323ae90b6d38fc1d59a1681364acaea76a8e39",
+      "authorization_facts_schema_digest": "sha256:b12f4bdca4fd759ea624d73f5d1cf65f4f103a2d55218a8be28b156aba871cf2",
+      "authorization_facts_digest": "sha256:e1c836e4aad7edb106a9f323efacc6e7f410588f92a941ad1e0d6004c1e79f34",
+      "authorization_facts_canonicalization": "rfc8785",
+      "derived_at": "2026-07-30T12:00:00Z"
+    },
+    "authorization_facts": {
+      "version": "keel.payment_exact_facts.v1",
+      "fact_profile_id": "keel.facts.payment_exact.v1",
+      "action": "payment.execute",
+      "amount_minor": 5000,
+      "currency": "USD",
+      "recipient_reference_commitment": {
+        "method": "keel.salted_sha256_jcs.v1",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "payment_rail": "stripe.payment_intent",
+      "request_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666"
+    },
+    "contract_pins": {
+      "claim_registry": {
+        "artifact_id": "keel.verifier_claim_registry.v2",
+        "version": "verifier-claims.v2",
+        "sha256": "sha256:b21b06402a55ee38ffeafadee8fe491aef786e2a7b29650c762efc7cbe2f1344",
+        "media_type": "application/json"
+      },
+      "semantic_selector_registry": {
+        "artifact_id": "keel.permit.semantic_selector_registry",
+        "version": "keel.semantic_selector_registry.v3",
+        "sha256": "sha256:7ea4e6ab2dde98454cd2254b72bf2499e79b8bead396be9b35d2a6a729480ed4",
+        "media_type": "application/json"
+      },
+      "semantic_selector_entry_digest": "sha256:16603227722524139bc5d36e15212aea8bb405312a644132247335b18fcf31e3",
+      "fact_profile_registry": {
+        "artifact_id": "keel.permit.fact_profile_registry",
+        "version": "keel.fact_profile_registry.v2",
+        "sha256": "sha256:bedd221a7629a1984ca8ac30d6a4b5c9430f5908cb280b9c1c466412f171e037",
+        "media_type": "application/json"
+      },
+      "fact_profile_entry_digest": "sha256:9334b824960cdb810ef8ad40d5323ae90b6d38fc1d59a1681364acaea76a8e39",
+      "authorization_facts_schema": {
+        "artifact_id": "keel.permit.payment_exact_facts.v1.schema",
+        "version": "draft-2020-12",
+        "sha256": "sha256:b12f4bdca4fd759ea624d73f5d1cf65f4f103a2d55218a8be28b156aba871cf2",
+        "media_type": "application/json"
+      },
+      "universal_semantics": {
+        "artifact_id": "keel.permit.universal_verification.v1",
+        "version": "v1",
+        "sha256": "sha256:13f86e51433620e5a3d53ccc343f097663a8455c39e58c2cfa8a35e556fe5262",
+        "media_type": "application/json"
+      },
+      "provider_receipt_semantics": {
+        "artifact_id": "keel.provider.receipt_state.v1",
+        "version": "1",
+        "sha256": "sha256:9fb425c075b853295be0af0fefd80508a2cf2f78901872b76f5aba14bebdaa26",
+        "media_type": "application/json"
+      }
+    },
+    "permit_decision": {
+      "artifact_type": "permit_decision_binding",
+      "artifact_version": "permit.decision.v1",
+      "canonical_payload": {
+        "binding_version": "v7",
+        "permit_id": "00000000-0000-0000-0000-000000000003",
+        "project_id": "00000000-0000-0000-0000-000000000002",
+        "parent_permit_id": null,
+        "decision": "allow",
+        "reason": "policy.allow",
+        "provider": "stripe",
+        "model": "payment-intent",
+        "operation": "payment.execute",
+        "action_name": "payment.execute",
+        "request_fingerprint": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+        "constraints": {},
+        "routing": {
+          "requested_provider": null,
+          "requested_model": null,
+          "selected_provider": null,
+          "selected_model": null,
+          "fallback_chain": [],
+          "reason_code": null,
+          "fallback_occurred": null,
+          "reason_metadata": null
+        },
+        "policy_id": "policy-fixture",
+        "policy_version": "1",
+        "policy_snapshot_hash": "sha256:2b82b628a7545f7ff477378aed6bb87e4c2db96ea6d901cb1546f80ebc7a2c86",
+        "issued_at": "2026-11-28T10:00:00+00:00",
+        "expires_at": "2026-11-28T11:00:00+00:00",
+        "is_dry_run": false,
+        "binding_key_id": "3b347ada84c0e69e",
+        "final_request_hash": null,
+        "binding_session_id": null,
+        "binding_session_event_hash": null,
+        "binding_project_anchor_hash": null,
+        "permit_chain_role": "session_root",
+        "inherits_from": null,
+        "authority_delta": null,
+        "spend_scope_hash": null,
+        "delegation_policy_hash": null,
+        "resource_attributes_canonical_hash": "0c18585882dfe4d325bf3d3a6959cc25101e1e9d75411a525a0a4686f4c39569",
+        "authority_chain_digest": null,
+        "quota_reservation_id": null,
+        "subject_id": "hmac-sha256:61bf851eb6b6ef54fbfbfd46e8c32c55c47de58f56e203cfd202f4072e328c16",
+        "subject_type": "user",
+        "account_id": null,
+        "org_id": "00000000-0000-0000-0000-000000000001"
+      },
+      "resource_attributes_json": {
+        "permit_semantic_binding_v2": {
+          "version": "keel.permit_semantic_binding.v2",
+          "semantic_id": "keel.action.payment_execute.v1",
+          "selector_registry_version": "keel.semantic_selector_registry.v3",
+          "selector_registry_digest": "sha256:7ea4e6ab2dde98454cd2254b72bf2499e79b8bead396be9b35d2a6a729480ed4",
+          "selector_entry_digest": "sha256:16603227722524139bc5d36e15212aea8bb405312a644132247335b18fcf31e3",
+          "trusted_source_kind": "action_verb_execute",
+          "chain_role": "action_child",
+          "action_name": "payment.execute",
+          "operation": "payment.execute",
+          "governed_surface": "payment_rail",
+          "non_authorizing_presentation_profile_id": "permit_to_pay.r1",
+          "claim_registry_version": "verifier-claims.v2",
+          "claim_registry_digest": "sha256:b21b06402a55ee38ffeafadee8fe491aef786e2a7b29650c762efc7cbe2f1344",
+          "universal_semantics_id": "keel.permit.universal_verification.v1",
+          "universal_semantics_digest": "sha256:13f86e51433620e5a3d53ccc343f097663a8455c39e58c2cfa8a35e556fe5262",
+          "fact_profile_id": "keel.facts.payment_exact.v1",
+          "fact_profile_registry_version": "keel.fact_profile_registry.v2",
+          "fact_profile_registry_digest": "sha256:bedd221a7629a1984ca8ac30d6a4b5c9430f5908cb280b9c1c466412f171e037",
+          "fact_profile_entry_digest": "sha256:9334b824960cdb810ef8ad40d5323ae90b6d38fc1d59a1681364acaea76a8e39",
+          "authorization_facts_schema_digest": "sha256:b12f4bdca4fd759ea624d73f5d1cf65f4f103a2d55218a8be28b156aba871cf2",
+          "authorization_facts_digest": "sha256:e1c836e4aad7edb106a9f323efacc6e7f410588f92a941ad1e0d6004c1e79f34",
+          "authorization_facts_canonicalization": "rfc8785",
+          "derived_at": "2026-07-30T12:00:00Z"
+        },
+        "permit_authorization_facts_v1": {
+          "version": "keel.payment_exact_facts.v1",
+          "fact_profile_id": "keel.facts.payment_exact.v1",
+          "action": "payment.execute",
+          "amount_minor": 5000,
+          "currency": "USD",
+          "recipient_reference_commitment": {
+            "method": "keel.salted_sha256_jcs.v1",
+            "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "payment_rail": "stripe.payment_intent",
+          "request_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666"
+        },
+        "payment_classification_v1": {
+          "invocation": {
+            "operation": "call.tools",
+            "transport": "mcp",
+            "connector_identity": "payments",
+            "canonical_tool_name": "authorize_payment"
+          },
+          "classification": {
+            "class": "value_movement",
+            "subject": {
+              "kind": "registered_tool",
+              "connector_identity": "payments",
+              "canonical_tool_name": "authorize_payment"
+            },
+            "provenance": {
+              "registry": {
+                "artifact_id": "keel.permit.value_movement_classification.v1",
+                "artifact_version": "v1",
+                "artifact_digest": "sha256:c46b8bd165ef16c284621e5349b22e5621fe66c4a25a3c8b18c8d88e20de76d0"
+              },
+              "input": {
+                "profile": "keel.registered_tool_classification_input.v1",
+                "digest": "sha256:f0ba6cc4dd39652b29a20e5a157f75dde7928034eae0828b914e5140914900ae"
+              }
+            }
+          },
+          "control": {
+            "mode": "enforced_in_path"
+          },
+          "transport_surface": "mcp_tool_call",
+          "target_surface": "payment_rail"
+        },
+        "tenant_id": "00000000-0000-0000-0000-000000000001",
+        "requester_principal_id": "hmac-sha256:61bf851eb6b6ef54fbfbfd46e8c32c55c47de58f56e203cfd202f4072e328c16",
+        "approval_requirement": {
+          "threshold": 1,
+          "eligible": {},
+          "auth": {
+            "methods": [
+              "webauthn_hardware"
+            ],
+            "mfa": "optional",
+            "hardware_key": true
+          },
+          "separation_of_duties": [],
+          "timeout": "PT15M",
+          "review_document": "required"
+        },
+        "reviewed_document_digest": "sha256:4e87058049f208aeaa0d0da5a458f0490d013ef197d68b44d65047c5bdd4a6c6",
+        "assurance_profile": {
+          "required_assurance": {
+            "quorum": 1,
+            "phishing_resistant": true,
+            "hardware_key": true,
+            "timestamp": false
+          },
+          "provided_evidence": []
+        },
+        "review_transaction_digest": "sha256:19e6d48650cc9b89df0d375d780668c0579f8789b3fbf952d8877f1951490000",
+        "permit_co_signature_requirement_v1": {
+          "requirement": {
+            "type": "require_co_signature",
+            "role": "approver",
+            "phase": "pre_execution",
+            "min_approvals": 1,
+            "min_assurance": "hardware_attested",
+            "timeout_seconds": 900,
+            "signer_set": [
+              {
+                "user_id": "60a0eed5-5cfb-4b60-8eaa-851536379144"
+              }
+            ],
+            "allowed_aaguids": [
+              "fbfc3007-154e-4ecc-8c0b-6e020557d7bd"
+            ]
+          },
+          "requirement_digest": "sha256:ebe29e7680392562048c01bf48410a4dee45ef44ae550425f460429fc7bec0b3",
+          "requirement_canonicalization": "rfc8785"
+        }
+      },
+      "binding_issued_at": "2026-11-28T10:00:00Z",
+      "binding_canonical_hash": "9ee55cd2b47ca93805490f4a5a347b976977ed49f64f05ef97c787fb7440b245",
+      "binding_signature": "ed25519:hgQdzPwl4b0o+6Ne4OFY/v/pzSmjWnx+Fu9YXf1rnHdkFFZ7IN+L46I8A/7YvrixTQftwLVbpKT4eDjwicGuCg=="
+    },
+    "permit_receipt": {
+      "action": {
+        "resource_attributes_json": {
+          "permit_semantic_binding_v2": {
+            "version": "keel.permit_semantic_binding.v2",
+            "semantic_id": "keel.action.payment_execute.v1",
+            "selector_registry_version": "keel.semantic_selector_registry.v3",
+            "selector_registry_digest": "sha256:7ea4e6ab2dde98454cd2254b72bf2499e79b8bead396be9b35d2a6a729480ed4",
+            "selector_entry_digest": "sha256:16603227722524139bc5d36e15212aea8bb405312a644132247335b18fcf31e3",
+            "trusted_source_kind": "action_verb_execute",
+            "chain_role": "action_child",
+            "action_name": "payment.execute",
+            "operation": "payment.execute",
+            "governed_surface": "payment_rail",
+            "non_authorizing_presentation_profile_id": "permit_to_pay.r1",
+            "claim_registry_version": "verifier-claims.v2",
+            "claim_registry_digest": "sha256:b21b06402a55ee38ffeafadee8fe491aef786e2a7b29650c762efc7cbe2f1344",
+            "universal_semantics_id": "keel.permit.universal_verification.v1",
+            "universal_semantics_digest": "sha256:13f86e51433620e5a3d53ccc343f097663a8455c39e58c2cfa8a35e556fe5262",
+            "fact_profile_id": "keel.facts.payment_exact.v1",
+            "fact_profile_registry_version": "keel.fact_profile_registry.v2",
+            "fact_profile_registry_digest": "sha256:bedd221a7629a1984ca8ac30d6a4b5c9430f5908cb280b9c1c466412f171e037",
+            "fact_profile_entry_digest": "sha256:9334b824960cdb810ef8ad40d5323ae90b6d38fc1d59a1681364acaea76a8e39",
+            "authorization_facts_schema_digest": "sha256:b12f4bdca4fd759ea624d73f5d1cf65f4f103a2d55218a8be28b156aba871cf2",
+            "authorization_facts_digest": "sha256:e1c836e4aad7edb106a9f323efacc6e7f410588f92a941ad1e0d6004c1e79f34",
+            "authorization_facts_canonicalization": "rfc8785",
+            "derived_at": "2026-07-30T12:00:00Z"
+          },
+          "permit_authorization_facts_v1": {
+            "version": "keel.payment_exact_facts.v1",
+            "fact_profile_id": "keel.facts.payment_exact.v1",
+            "action": "payment.execute",
+            "amount_minor": 5000,
+            "currency": "USD",
+            "recipient_reference_commitment": {
+              "method": "keel.salted_sha256_jcs.v1",
+              "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            "payment_rail": "stripe.payment_intent",
+            "request_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666"
+          },
+          "payment_classification_v1": {
+            "invocation": {
+              "operation": "call.tools",
+              "transport": "mcp",
+              "connector_identity": "payments",
+              "canonical_tool_name": "authorize_payment"
+            },
+            "classification": {
+              "class": "value_movement",
+              "subject": {
+                "kind": "registered_tool",
+                "connector_identity": "payments",
+                "canonical_tool_name": "authorize_payment"
+              },
+              "provenance": {
+                "registry": {
+                  "artifact_id": "keel.permit.value_movement_classification.v1",
+                  "artifact_version": "v1",
+                  "artifact_digest": "sha256:c46b8bd165ef16c284621e5349b22e5621fe66c4a25a3c8b18c8d88e20de76d0"
+                },
+                "input": {
+                  "profile": "keel.registered_tool_classification_input.v1",
+                  "digest": "sha256:f0ba6cc4dd39652b29a20e5a157f75dde7928034eae0828b914e5140914900ae"
+                }
+              }
+            },
+            "control": {
+              "mode": "enforced_in_path"
+            },
+            "transport_surface": "mcp_tool_call",
+            "target_surface": "payment_rail"
+          },
+          "tenant_id": "00000000-0000-0000-0000-000000000001",
+          "requester_principal_id": "hmac-sha256:61bf851eb6b6ef54fbfbfd46e8c32c55c47de58f56e203cfd202f4072e328c16",
+          "approval_requirement": {
+            "threshold": 1,
+            "eligible": {},
+            "auth": {
+              "methods": [
+                "webauthn_hardware"
+              ],
+              "mfa": "optional",
+              "hardware_key": true
+            },
+            "separation_of_duties": [],
+            "timeout": "PT15M",
+            "review_document": "required"
+          },
+          "reviewed_document_digest": "sha256:4e87058049f208aeaa0d0da5a458f0490d013ef197d68b44d65047c5bdd4a6c6",
+          "assurance_profile": {
+            "required_assurance": {
+              "quorum": 1,
+              "phishing_resistant": true,
+              "hardware_key": true,
+              "timestamp": false
+            },
+            "provided_evidence": []
+          },
+          "review_transaction_digest": "sha256:19e6d48650cc9b89df0d375d780668c0579f8789b3fbf952d8877f1951490000",
+          "permit_co_signature_requirement_v1": {
+            "requirement": {
+              "type": "require_co_signature",
+              "role": "approver",
+              "phase": "pre_execution",
+              "min_approvals": 1,
+              "min_assurance": "hardware_attested",
+              "timeout_seconds": 900,
+              "signer_set": [
+                {
+                  "user_id": "60a0eed5-5cfb-4b60-8eaa-851536379144"
+                }
+              ],
+              "allowed_aaguids": [
+                "fbfc3007-154e-4ecc-8c0b-6e020557d7bd"
+              ]
+            },
+            "requirement_digest": "sha256:ebe29e7680392562048c01bf48410a4dee45ef44ae550425f460429fc7bec0b3",
+            "requirement_canonicalization": "rfc8785"
+          }
+        }
+      }
+    },
+    "decision_state": {
+      "decision": "allow",
+      "status": "evaluated"
+    },
+    "review_transition": {
+      "status": "not_present"
+    },
+    "bounded_use_transitions": [],
+    "provider_receipts": [],
+    "selective_disclosures": [],
+    "scope_evidence": [
+      {
+        "version": "permit.review_webauthn.v1",
+        "key_status_manifest": {
+          "manifest_type": "permit_v2.key_status_manifest.v1",
+          "canonicalization_profile": "keel.canonical_json.payload.v1",
+          "computed_at": "2026-11-28T10:02:00Z",
+          "account_id": "00000000-0000-0000-0000-000000000001",
+          "key_scopes": [
+            "operator",
+            "buyer_principal",
+            "mcp_server",
+            "provider_principal",
+            "co_signer"
+          ],
+          "keys": [
+            {
+              "account_id": "00000000-0000-0000-0000-000000000001",
+              "key_scope": "co_signer",
+              "key_id": "sha256:f0c454e2866243761a517eee3e356ec2d790651097211355e4d5e2cba0eabb3f",
+              "credential_id": "b5pioyJiCnOiwooD7TH72KMdrdk",
+              "public_key_cose": "pQECAyYgASFYIK2MaS_5hcN2ORrBFxnfUhgu62NzOnoKojBsXbW1nos6IlggvJCZD398s4N-ol6li-cl_kY1kykP0MoWss7cUgGxJSw",
+              "cose_alg": -7,
+              "rp_id": "dashboard.keelapi.com",
+              "allowed_origins": [
+                "https://dashboard.keelapi.com"
+              ],
+              "custody_tier": "human_passkey",
+              "status": "active",
+              "valid_from": "2026-08-01T00:00:00+00:00",
+              "valid_until": null,
+              "revoked_at": null,
+              "compromised_at": null,
+              "aaguid": "fbfc3007-154e-4ecc-8c0b-6e020557d7bd",
+              "attestation_format": "packed",
+              "attestation_statement": {
+                "type": "synthetic reviewed packed statement"
+              },
+              "backup_eligible": false,
+              "backup_state": false,
+              "metadata": {
+                "project_id": "40a5edbc-8869-4579-80a3-26c739de30d0",
+                "attestation_verified_by_keel": true
+              },
+              "event_refs": [],
+              "principal": {
+                "kind": "co_signer",
+                "id": "60a0eed5-5cfb-4b60-8eaa-851536379144"
+              }
+            }
+          ],
+          "signer": {
+            "purpose": "permit_binding_signing",
+            "key_id": "3b347ada84c0e69e",
+            "algorithm": "ed25519"
+          },
+          "manifest_hash": "e5a62418c70a4d527dca5539406d45624d101e7749c8a4011c3bdfd0c5938f2f",
+          "signature": "CN78cbY2kl6KL6HWn8bUslDDw5lPXFfNlwWdhV6e8T56In+ygbfJisfuvvb30puwJYS8EunuzT3sKiIQHXJGBQ=="
+        },
+        "co_signature_evidence": [
+          {
+            "claim": {
+              "payload_type": "permit.co_signature.v2",
+              "permit_id": "00000000-0000-0000-0000-000000000003",
+              "permit_decision_canonical_hash": "9ee55cd2b47ca93805490f4a5a347b976977ed49f64f05ef97c787fb7440b245",
+              "co_signer_id": "60a0eed5-5cfb-4b60-8eaa-851536379144",
+              "role": "approver",
+              "key_id": "sha256:f0c454e2866243761a517eee3e356ec2d790651097211355e4d5e2cba0eabb3f",
+              "custody_tier": "human_passkey",
+              "signed_at": "2026-11-28T10:02:00Z",
+              "assertion": {
+                "credential_id": "b5pioyJiCnOiwooD7TH72KMdrdk",
+                "authenticator_data": "YnC5I97-Vaz_5jNLcC2rH8XlQkJKsVqN9ZlU5rBIMoIFAAAABw",
+                "client_data_json": "eyJjaGFsbGVuZ2UiOiJudVZjMHJSOHFUZ0ZTUTlLV2pSN2wybDM3VW4yVHdYdmw4ZUgtM1JBc2tVIiwiY3Jvc3NPcmlnaW4iOmZhbHNlLCJvcmlnaW4iOiJodHRwczovL2Rhc2hib2FyZC5rZWVsYXBpLmNvbSIsInR5cGUiOiJ3ZWJhdXRobi5nZXQifQ",
+                "signature": "MEUCIGlyvxuTSbAnCcu2xT0mxIoN_esS3_WcZNTvTwKATYjbAiEAu1ZESF2DouhTZLyNZg1HUgcYPbZZ5AJXwCyvtwzI4BA",
+                "cose_alg": -7
+              }
+            },
+            "allowed_origins": [
+              "https://dashboard.keelapi.com"
+            ],
+            "require_user_verification": true
+          }
+        ],
+        "co_signature_quorum_evidence": {
+          "payload_type": "permit.co_signature.quorum_evidence.v1",
+          "permit_id": "00000000-0000-0000-0000-000000000003",
+          "permit_decision_canonical_hash": "9ee55cd2b47ca93805490f4a5a347b976977ed49f64f05ef97c787fb7440b245",
+          "requirement": {
+            "type": "require_co_signature",
+            "role": "approver",
+            "phase": "pre_execution",
+            "min_approvals": 1,
+            "min_assurance": "hardware_attested",
+            "timeout_seconds": 900,
+            "signer_set": [
+              {
+                "user_id": "60a0eed5-5cfb-4b60-8eaa-851536379144"
+              }
+            ],
+            "allowed_aaguids": [
+              "fbfc3007-154e-4ecc-8c0b-6e020557d7bd"
+            ]
+          },
+          "requirement_digest": "sha256:ebe29e7680392562048c01bf48410a4dee45ef44ae550425f460429fc7bec0b3",
+          "requirement_canonicalization": "rfc8785",
+          "eligible_co_signer_ids": [
+            "60a0eed5-5cfb-4b60-8eaa-851536379144"
+          ],
+          "co_signature_refs": [
+            {
+              "co_signer_id": "60a0eed5-5cfb-4b60-8eaa-851536379144",
+              "claim_digest": "sha256:5a20fecd43109af756d0477d5e9d359e1303138f74d4082feaadcfaeaa778344"
+            }
+          ]
+        }
+      }
+    ],
+    "does_not_establish": [
+      "external real-world outcome"
+    ],
+    "artifact_ref": {
+      "schema_version": "artifact_ref.v1",
+      "type": "decision_evidence",
+      "id": "00000000-0000-0000-0000-000000000003",
+      "urn": "urn:x-keel:artifact:decision_evidence:00000000-0000-0000-0000-000000000003",
+      "region": "us-west-1",
+      "path": "/v1/permits/00000000-0000-0000-0000-000000000003/bundle",
+      "canonical_url": "https://fixture.example.invalid/v1/permits/00000000-0000-0000-0000-000000000003/bundle",
+      "digest": "sha256:0c0b270304988919f7e12c37a72ba65820a817e25604ab7b5a69e6529bb795f4"
+    }
+  },
+  "signature_envelope": {
+    "content_hash": "sha256:f43dac8f4164943c32719357497466bbc46c1fce3d3037c11f6db3200d04c6d9",
+    "signature": "OUCzYc+QdFNzOsko+TObhNmrsrdGfWkX+opAenn/Zo5smKTZjNvcAHBEK7oYiawwTPAJLsFz1TErTDMITH0WAw==",
+    "public_key_id": "sha256:08ef475c9aab9a758c67bb1d2b27d65c",
+    "public_key": "rqmu4pefTSENDQAYS17BjrZCGKgOLcCk35BF11df6qg=",
+    "tsa_receipts": [],
+    "tsa_attempts": []
+  }
+}

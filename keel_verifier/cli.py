@@ -19,6 +19,7 @@ from keel_verifier.verifier_output_render import (
     render_output,
 )
 from keel_verifier.verifier import (
+    SUPPORTED_SELF_ATTESTING_BUNDLE_SCHEMA_VERSIONS,
     KEELAPI_CHECKPOINT_PUBLIC_KEY_URL,
     KEELAPI_COMPLIANCE_KEYS_URL,
     REFRESH_KEYS_SOURCES,
@@ -128,6 +129,18 @@ def _cmd_export_cli(parser: argparse.ArgumentParser, args: argparse.Namespace) -
     args.manifest = args.manifest_flag or args.manifest_pos
     if not args.export_file:
         parser.error("export requires EXPORT_FILE or --export-file")
+    from keel_verifier.permit_assurance import load_customer_profile, load_idp_records
+    try:
+        args.customer_profile = load_customer_profile(args.require_profile) if args.require_profile else None
+        args.okta_records = load_idp_records(args.idp_records) if args.idp_records else None
+    except (OSError, ValueError, RecursionError) as exc:
+        parser.error(f"Invalid local assurance input: {exc}")
+    if (args.require_profile or args.idp_records) and args.manifest:
+        parser.error("--require-profile and --idp-records require a single-file AI Permit")
+    if (args.core_only or args.openings) and args.manifest:
+        parser.error("--core-only and --openings require a single-file Permit")
+    if args.core_only and (args.self_attested or args.walk_events or args.verify_closure):
+        parser.error("--core-only requires independent decision trust and cannot verify outer-only claims")
     if not args.manifest and _looks_like_work_chain(str(args.export_file)):
         return _cmd_export_work_chain(parser, args)
     if _trust_flag_count(args, include_public_key_url=False) > 1:
@@ -145,6 +158,11 @@ def _cmd_export_cli(parser: argparse.ArgumentParser, args: argparse.Namespace) -
 # VERIFIED under a check the caller asked for but the pack verifier skipped.
 _EXPORT_FLAGS_UNSUPPORTED_FOR_WORK_CHAIN = (
     ("as_raw", "--raw"),
+    ("core_only", "--core-only"),
+    ("require_profile", "--require-profile"),
+    ("idp_records", "--idp-records"),
+    ("openings", "--openings"),
+    ("tsa_ca_bundle", "--tsa-ca-bundle"),
     ("walk_events", "--walk-events"),
     ("verify_closure", "--verify-closure"),
     ("allow_unsigned", "--allow-unsigned"),
@@ -639,6 +657,11 @@ def _build_parser() -> argparse.ArgumentParser:
     p_export.add_argument("manifest_pos", nargs="?", metavar="MANIFEST")
     p_export.add_argument("--export-file", dest="export_file_flag")
     p_export.add_argument("--manifest", dest="manifest_flag")
+    p_export.add_argument("--require-profile", metavar="FILE", help="Require the verified assurance specified by a local customer policy.")
+    p_export.add_argument("--idp-records", metavar="FILE", help="Compare opened Okta correlations against a customer-supplied System Log export.")
+    p_export.add_argument("--core-only", action="store_true", help="Verify the signed decision and its bound approvals independently of the export envelope.")
+    p_export.add_argument("--tsa-ca-bundle", metavar="PEM", help="Offline CA bundle used to authenticate RFC 3161 tokens on the signed decision.")
+    p_export.add_argument("--openings", metavar="FILE", help="Check an external selective-disclosure array against signed commitments.")
     p_export.add_argument("--json", action="store_true", dest="as_json")
     p_export.add_argument(
         "--report",
@@ -1266,9 +1289,6 @@ def _main_legacy(argv: list[str]) -> int:
     return 0 if result.ok else 1
 
 
-_SELF_ATTESTING_BUNDLE_SCHEMA_VERSION = "keel.evidence_bundle/v1"
-
-
 def _looks_like_self_attesting_bundle(path: str) -> bool:
     """Peek at a JSON file to detect the self-attesting bundle shape.
 
@@ -1287,9 +1307,12 @@ def _looks_like_self_attesting_bundle(path: str) -> bool:
     if not isinstance(data, dict):
         return False
     return (
-        data.get("schema_version") == _SELF_ATTESTING_BUNDLE_SCHEMA_VERSION
+        data.get("schema_version") in SUPPORTED_SELF_ATTESTING_BUNDLE_SCHEMA_VERSIONS
         and isinstance(data.get("body"), dict)
-        and isinstance(data.get("signature_envelope"), dict)
+        and (
+            isinstance(data.get("signature_envelope"), dict)
+            or str(data["body"].get("profile", "")).startswith("keel.permit_exact/")
+        )
     )
 
 
@@ -1412,7 +1435,9 @@ def _route_argv(raw: list[str]) -> list[str] | None:
         return ["export", *raw]
     if _looks_like_work_chain(target):
         return ["work-chain", *raw]
-    if _looks_like_self_attesting_bundle(target):
+    if _looks_like_self_attesting_bundle(target) or any(
+        token.partition("=")[0] in {"--require-profile", "--idp-records"} for token in raw
+    ):
         return ["export", *raw]
     return None
 

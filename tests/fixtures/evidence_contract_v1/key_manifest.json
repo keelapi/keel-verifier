@@ -1,0 +1,40 @@
+{
+  "keys": [
+    {
+      "key_id": "e17066b0a80cf55e",
+      "algorithm": "ed25519",
+      "public_key": "ed25519:TMJTHZKksBJ+1bIR5hh9gaGo6JBjP6kDkXmgjgJ4pcM=",
+      "purpose": "permit_binding_signing",
+      "status": "active",
+      "valid_from": "2026-11-28T10:00:00Z",
+      "valid_to": null
+    },
+    {
+      "key_id": "sha256:fd9a2ec6d576200ff5be49d10ef97dfb",
+      "algorithm": "ed25519",
+      "public_key": "ed25519:hKEIdxjw3Mj6ciPHSvW1CXLFjT816Zz9C/1Rmg7s4ww=",
+      "purpose": "export_signing",
+      "status": "active",
+      "valid_from": "2026-11-28T10:00:00Z",
+      "valid_to": null
+    },
+    {
+      "key_id": "d8f5c11ac7ef27e6",
+      "algorithm": "ed25519",
+      "public_key": "ed25519:I+DKXk5LrAL7itb0elpef20Je2DdeEZVFn3kMZ8LEDc=",
+      "purpose": "permit_binding_signing",
+      "status": "active",
+      "valid_from": "2026-11-28T10:00:00Z",
+      "valid_to": null
+    },
+    {
+      "key_id": "sha256:f639ff21af23ff7d4608efde393b213c",
+      "algorithm": "ed25519",
+      "public_key": "ed25519:Ot9T7iAmGhUO3PjGJ5iaJ7/sGFfCVUE7PoKqquUh6VA=",
+      "purpose": "export_signing",
+      "status": "active",
+      "valid_from": "2026-11-28T10:00:00Z",
+      "valid_to": null
+    }
+  ]
+}

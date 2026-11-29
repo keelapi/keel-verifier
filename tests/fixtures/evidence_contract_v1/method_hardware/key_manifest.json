@@ -1,0 +1,32 @@
+{
+  "canonicalization_profile": "keel.canonical_json.payload.v1",
+  "generated_at": "2026-07-14T12:00:00Z",
+  "keys": [
+    {
+      "algorithm": "ed25519",
+      "key_id": "sha256:08ef475c9aab9a758c67bb1d2b27d65c",
+      "public_key": "ed25519:rqmu4pefTSENDQAYS17BjrZCGKgOLcCk35BF11df6qg=",
+      "purpose": "export_signing",
+      "status": "active",
+      "valid_from": "2026-01-01T00:00:00Z",
+      "valid_to": null
+    },
+    {
+      "algorithm": "ed25519",
+      "key_id": "3b347ada84c0e69e",
+      "public_key": "ed25519:3LolmodfIJkEcG6VVGdRpERMnrnMghC0DQAp8+9PQHY=",
+      "purpose": "permit_binding_signing",
+      "status": "active",
+      "valid_from": "2026-01-01T00:00:00Z",
+      "valid_to": null
+    }
+  ],
+  "manifest_signature": {
+    "content_hash": "sha256:4be818a175a13837af1c268d9f0fc7760e62ea4f198c3c6b5c3ad8d94d361aec",
+    "key_id": "sha256:08ef475c9aab9a758c67bb1d2b27d65c",
+    "purpose": "export_signing",
+    "signature": "ed25519:2uc58zwWZVvbkz4AfilawYHj3372D5x5dyrk7hO9KCwDFmRO1HxYGWrfXLRNmTC3dkxG1Z5/lz/QhmO27/D8Dw==",
+    "signature_type": "ed25519.content_hash.v1"
+  },
+  "manifest_version": "keel.public_key_manifest.v1"
+}

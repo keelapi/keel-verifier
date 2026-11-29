@@ -60,6 +60,7 @@ _SEMANTIC_REGISTRY_BY_VERSION = {
     "keel.semantic_selector_registry.v21": "semantic_registry/v21.json",
     "keel.semantic_selector_registry.v22": "semantic_registry/v22.json",
     "keel.semantic_selector_registry.v23": "semantic_registry/v23.json",
+    "keel.semantic_selector_registry.v24": "semantic_registry/v24.json",
 }
 
 # Registry used for permits carrying no version at all (pre-versioning records).
@@ -244,6 +245,7 @@ def _presentation_registry_for(
             "keel.semantic_selector_registry.v21",
             "keel.semantic_selector_registry.v22",
             "keel.semantic_selector_registry.v23",
+            "keel.semantic_selector_registry.v24",
         }:
             if registry.get("semantic_registry_version") != selector_version:
                 continue
@@ -253,13 +255,16 @@ def _presentation_registry_for(
     # synthetic Aidbox actions.  Its preserved entries keep their v24 titles.
     # An Aidbox Permit issued under v24 carries no presentation profile id and
     # falls back to the generic title; one whose issuer pinned a v25 profile id
-    # was returned from v25 by the scan above.
+    # was returned from v25 by the scan above.  Selector v24 preserves every
+    # v23 entry and adds only the Stripe payout-account change, which has no
+    # presentation profile and falls back to the generic title.
     legacy_name = (
         "presentation_registry/v24.json"
         if selector_version
         in {
             "keel.semantic_selector_registry.v22",
             "keel.semantic_selector_registry.v23",
+            "keel.semantic_selector_registry.v24",
         }
         else "presentation_registry/v20.json"
         if selector_version == "keel.semantic_selector_registry.v21"
@@ -496,3 +501,365 @@ __all__ = [
     "render_work_chain_human",
     "resolve_permit_presentation",
 ]
+
+
+def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, Any]) -> str:
+    """Render authenticated decision fields and checked approvals in the eight-section layout."""
+    artifact = report["artifact"]
+    result = artifact.get("permit_evidence") or {}
+    summary = artifact.get("permit") or {}
+    registry, _ = _load("presentation_registry/v26.json")
+    presentation = resolve_permit_presentation(
+        summary.get("semantic_binding"), presentation_registry=registry
+    )
+    sections = set(presentation.get("evidence_sections", []))
+    change_fields = presentation.get("change_fields", [])
+    verdict = artifact["evidence_verdict"]
+    lines = [
+        f"{presentation.get('acronym', 'AI-P')} · {presentation['customer_title']}",
+        f"{verdict} · {artifact['evidence_trust']}",
+    ]
+    decision = result.get("decision") or {}
+    facts = summary.get("authorization_facts") or {}
+    if not result:
+        lines.append("Decision   Signed decision not established.")
+        if change_fields:
+            lines.append("Change     ✗ Signed change facts not established.")
+        if "authorization" in sections:
+            lines.append("Policy     ✗ Signed requirements not established.")
+        lines.append(f"Finding    {report.get('error') or artifact.get('reason_code')}")
+        lines.append("Approval   Verification did not complete.")
+        lines.append("Execution  Verification did not complete.")
+        lines.append("Integrity  " + str(artifact.get("reason_code") or verdict))
+        lines.extend(
+            [
+                "  Key valid at issuance  unknown",
+                "  Key trusted today  unknown",
+                "  Revocation: unknown offline",
+            ]
+        )
+    else:
+        choice = decision["decision"]
+        action = summary.get("authorized_action") or decision.get("action_name")
+        lines.append(f"Decision   {choice.upper()} · {action} · Attested by Keel")
+        for label, key in (
+            ("Permit", "permit_id"),
+            ("Account", "account_id"),
+            ("Subject", "subject_id"),
+            ("Project", "project_id"),
+            ("Linked", "parent_permit_id"),
+            ("Reviewed Permit", "reviewed_permit_id"),
+        ):
+            if label in {"Linked", "Reviewed Permit"} and "relationship" not in sections:
+                continue
+            if decision.get(key):
+                lines.append(f"  {label}  {decision[key]}")
+        lines.append(f"  Valid  {decision.get('issued_at')} → {decision.get('expires_at')}")
+        if "limits" in sections and result.get("max_uses"):
+            lines.append(f"  Use limit  {result['max_uses']}")
+        if decision.get("is_dry_run"):
+            lines.append("  Sandbox / dry run")
+        change_lines = []
+        for field in change_fields:
+            before = facts.get(field.get("observed_before"))
+            after = facts.get(field.get("expected_after"))
+            transition = type(before) is bool and type(after) is bool
+            if transition:
+                change_lines.append(
+                    f"  {field['label']} · observed before → expected after  "
+                    f"{_display_value(before)} → {_display_value(after)}"
+                )
+            for stage in ("observed_before", "authorized", "expected_after", "observed_after"):
+                if transition and stage in {"observed_before", "expected_after"}:
+                    continue
+                key = field.get(stage)
+                if key and key in facts and facts[key] is not None:
+                    value = facts[key]
+                    if isinstance(value, dict):
+                        value = value.get("digest")
+                    if value is None:
+                        continue
+                    if "/" + key in result["opened"]:
+                        value = result["opened"]["/" + key]["value"]
+                    label = field["label"]
+                    display = _display_value(value)
+                    if key.endswith("amount_minor") and type(value) is int and facts.get("currency"):
+                        display = _display_money(value, facts["currency"])
+                        label = label.removesuffix(" (minor units)")
+                    change_lines.append(f"  {label} · {stage.replace('_', ' ')}  {display}")
+            if field.get("provider_attested_after"):
+                # The baseline records Keel's observations. It has no independent
+                # asymmetric provider receipt that authenticates an after-value.
+                change_lines.append(
+                    f"  {field['label']} · provider attested after  not established"
+                )
+        if change_lines:
+            lines.extend(["Change     Attested by Keel", *change_lines])
+        elif change_fields:
+            lines.append("Change     ✗ No signed change values recorded.")
+        if "authorization" in sections:
+            lines.append("Policy     Attested by Keel")
+            for label, key in (
+                ("Name", "policy_name"),
+                ("Policy", "policy_id"),
+                ("Version", "policy_version"),
+                ("Snapshot", "policy_snapshot_hash"),
+                ("Rule", "reason"),
+                ("Rule text", "rule_text"),
+            ):
+                if decision.get(key) is not None:
+                    lines.append(f"  {label}  {_display_value(decision[key])}")
+        approval = result.get("reviewed_approval") or result
+        req = approval.get("requirement")
+        standing = summary.get("standing_approval")
+        if standing:
+            statement = "covered by standing approval · no per-action human review"
+            if req is None:
+                statement += " · approval requirement: not established for this permit version"
+        elif req is None:
+            statement = "approval requirement: not established for this permit version"
+        elif not isinstance(req, dict) or type(req.get("threshold")) is not int:
+            statement = "invalid signed approval requirement"
+        elif req["threshold"] == 0:
+            statement = "not required by policy"
+        else:
+            group = req.get("eligible") if isinstance(req.get("eligible"), dict) else {}
+            signer = group.get("group") or group.get("principal_id")
+            statement = f"{approval['quorum']} of {req['threshold']}"
+            if signer:
+                statement += " · " + _display_value(signer)
+            if group.get("group_name"):
+                statement += f" ({_display_value(group['group_name'])})"
+        customer = result.get("customer_policy_signature")
+        if customer:
+            lines.append(
+                "  Customer policy signature · "
+                + (
+                    "Attested by customer · " + customer["key_id"]
+                    if customer["status"] == "verified"
+                    else customer["status"]
+                )
+            )
+        credential = approval.get("credential_approval")
+        approvals = approval.get("approvals", [])
+        keel_approval = approval.get("keel_approval")
+        if report.get("ok") and keel_approval:
+            method = (
+                "Keel's operator key" if keel_approval["method"] == "keel_operator_key"
+                else "Keel review transition"
+            )
+            lines.append(f"Approval verified · {method} · Attested by Keel")
+        elif report.get("ok") and isinstance(req, dict) and req.get("threshold") and approvals:
+            identities = []
+            for review in approvals:
+                path = "/approvals/" + review["approval_id"] + "/approver/display_commitment"
+                name = approval["opened"].get(path, {}).get("value")
+                identities.append(
+                    _display_value(name)
+                    if name is not None
+                    else "Principal " + review["principal_id"].split(":")[-1][:12]
+                )
+            status = "verified" if approval["quorum"] >= req["threshold"] else "pending"
+            statement = f"{status} · {approval['quorum']} of {req['threshold']} · Approved by {', '.join(identities)}"
+            lines.append(f"Approval {statement} · Attested by Keel")
+        elif report.get("ok") and credential and credential.get("quorum"):
+            lines.append(
+                f"Approval verified · {credential['quorum']} of {credential['required_quorum']} registered credential approvers"
+            )
+        else:
+            source = " · Attested by Keel" if req is not None else ""
+            lines.append(f"Approval   {statement}{source}")
+        if approval.get("review_withheld_count"):
+            lines.append(f"  review: partial view ({approval['review_withheld_count']} withheld)")
+        if credential:
+            hardware = (
+                " · hardware key (attested)"
+                if (approval.get("verified_assurance") or {}).get("hardware_key") is True
+                else ""
+            )
+            lines.append(
+                "  Transaction-bound signature independently verified · "
+                f"Signed by credential (WebAuthn){hardware} · {credential['signatures']} signature(s)"
+            )
+            if credential.get("quorum"):
+                lines.append(
+                    f"  Credential quorum · {credential['quorum']} distinct eligible approver(s) · registration and eligibility attested by Keel"
+                )
+            elif credential.get("pending_votes"):
+                lines.append(
+                    f"  Credential quorum pending · {credential['pending_votes']} of {credential['required_quorum']} verified votes · eligibility attested by Keel"
+                )
+            elif credential.get("role") == "witness":
+                lines.append("  Post-execution witness credential")
+            elif credential.get("quorum_status"):
+                lines.append(f"  Credential quorum: {credential['quorum_status']}")
+        if approval.get("idp_corroboration"):
+            lines.append(
+                "  Sign-in corroborated by customer-supplied Okta records · approval recorded by Keel"
+            )
+        if report.get("error"):
+            lines.append(f"  {report['error']}")
+        historical = result.get("reviewed_approval")
+        if historical:
+            lines.append(
+                f"  Reviewed Permit {historical['decision']['permit_id']} · {historical['quorum']} checked approval(s)"
+            )
+        review_sources = [approval]
+        if historical and result.get("approvals"):
+            review_sources.append(result)
+        for source in review_sources:
+            if source is result and historical:
+                lines.append("  Execution permit approvals")
+                if source.get("review_withheld_count"):
+                    lines.append(
+                        f"  review: partial view ({source['review_withheld_count']} withheld)"
+                    )
+            for review in source.get("approvals", []):
+                path = "/approvals/" + review["approval_id"] + "/approver/display_commitment"
+                name = source["opened"].get(path, {}).get("value")
+                identity = (
+                    _display_value(name)
+                    if name is not None
+                    else "Principal " + review["principal_id"].split(":")[-1][:12]
+                )
+                lines.append(
+                    f"  {identity} · {review['group']} · {_display_code(review['method'])} · {review['decision']} {review['signed_at']}"
+                )
+                lines.append(
+                    f"  Sign-in {review['auth_time']} · {', '.join(_display_code(code) for code in review['amr'])} · group checked {review['checked_at']}"
+                )
+                lines.append(f"  Reviewed document {review['reviewed_document_digest']}")
+                if "challenge_nonce_digest" in review:
+                    lines.append(
+                        f"  Challenge {review['challenge_nonce_digest']} · issued {review['challenge_issued_at']}"
+                    )
+        if any(
+            opening.get("method") == "keel.salted_sha256_jcs.v1"
+            for opening in result["opened"].values()
+        ):
+            lines.append(
+                "  Legacy v1 opening verifies the value and salt. Its digest excludes permit and field identity."
+            )
+        execution = result["execution"]
+        if result["mode"] == "core-only":
+            lines.append("Execution  Outside the signed decision · core-only verification")
+        elif execution["recorded_dispatch"]:
+            lines.append("Execution  Dispatch recorded · Attested by Keel")
+            if execution.get("first_dispatch_at"):
+                timing = {True: "within validity", False: "outside validity"}.get(
+                    execution.get("within_validity")
+                )
+                lines.append(
+                    f"  First dispatch  {_display_value(execution['first_dispatch_at'])}"
+                    + (f" · {timing}" if timing else "")
+                )
+            if execution["use_count"] is not None:
+                lines.append(f"  Uses  {execution['use_count']}")
+            if execution["response_digest"]:
+                lines.append(f"  Provider response digest  {execution['response_digest']}")
+            if execution["closure_status"]:
+                lines.append(f"  Recorded closure  {_display_value(execution['closure_status'])}")
+            for state in execution["provider_states"]:
+                lines.append(f"  Provider state reported by Keel  {_display_value(state)}")
+        else:
+            lines.append("Execution  No dispatch recorded · Attested by Keel")
+        lines.append(
+            "Integrity  "
+            + (
+                "Signed decision only"
+                if result["mode"] == "core-only"
+                else "File signature verified"
+            )
+            + " · decision signature verified"
+        )
+        if artifact.get("export_key_id"):
+            lines.append(f"  File key  {artifact['export_key_id']}")
+        lines.append(f"  Decision key  {decision['binding_key_id']}")
+        integrity = result.get("integrity", {})
+        key = integrity.get("decision_key", {})
+        lines.append(f"  Key valid at issuance  {key.get('valid_at_issuance', 'unknown')}")
+        lines.append(
+            f"  Key trusted today  {key.get('trusted_today', 'unknown')} · selected trust input"
+        )
+        revocation = integrity.get("revocation", {})
+        revoked_at = revocation.get("effective_at")
+        lines.append(
+            f"  Revocation: {('signed · effective ' + revoked_at) if revoked_at else 'unknown offline'}"
+        )
+        timestamp = integrity.get("timestamp")
+        if timestamp and timestamp.get("signer"):
+            timing = (
+                "no later than first recorded dispatch"
+                if timestamp.get("no_later_than_recorded_dispatch")
+                else "pre-dispatch order not established"
+            )
+            if timestamp.get("ordering_source") == "Attested by Keel at dispatch":
+                timing += " · ordering attested by Keel at dispatch"
+            lines.append(
+                f"  Independently timestamped · {_display_value(timestamp['signer'])} · {timestamp['gen_time']} · {timing}"
+            )
+            lines.append(f"  TSA trust  {_display_value(timestamp['trust_source'])}")
+            if not timestamp["revocation_checked"]:
+                lines.append("  TSA certificate revocation: unknown offline")
+        else:
+            lines.append("  Pre-dispatch timestamp not established")
+        executed = {True: "within signed validity", False: "outside signed validity"}.get(
+            execution.get("within_validity"), "not established"
+        )
+        if artifact.get("reason_code") == "DISPATCH_AFTER_REVOCATION":
+            executed = "revoked at recorded dispatch"
+        lines.append(f"  Permit valid when executed  {executed}")
+        lines.append(f"  Permit usable now  {integrity.get('usable_now', 'unknown offline')}")
+    limits = [str(v).replace("_", " ") for v in presentation.get("does_not_establish", [])]
+    lines.append(
+        "Boundary   "
+        + (
+            "Signed evidence verifies within the checks above."
+            if report.get("ok")
+            else "The requested evidence checks did not pass."
+        )
+    )
+    lines.append(
+        "  Does not prove  "
+        + ", ".join([*limits, "absence of manipulation by Keel at signing time"])
+        + "."
+    )
+    footer = [f"Verifier {session.get('verifier_version', 'unknown')}", registry["version"]]
+    if artifact.get("payload_hash"):
+        footer.append(artifact["payload_hash"])
+    if session.get("verified_at"):
+        footer.append(session["verified_at"])
+    return "\n".join([*lines, " · ".join(footer)])
+
+
+def _display_money(amount: int, currency: str) -> str:
+    # Exact exponents for currencies recognized here. Keep the signed minor units
+    # explicit for other currency codes instead of assuming a decimal scale.
+    if currency in {"USD", "EUR", "GBP", "CAD", "AUD", "CHF", "CNY", "INR", "NZD"}:
+        places = 2
+    elif currency in {"JPY", "KRW", "CLP", "VND"}:
+        places = 0
+    elif currency in {"BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"}:
+        places = 3
+    elif currency in {"CLF", "UYW"}:
+        places = 4
+    else:
+        return f"{amount} minor units {_display_value(currency)}"
+    whole, fraction = divmod(abs(amount), 10**places)
+    decimals = f".{fraction:0{places}d}" if places else ""
+    sign = "-" if amount < 0 else ""
+    return f"{sign}{whole}{decimals} {currency}"
+
+
+def _display_code(code: str) -> str:
+    return {"okta_sso": "Okta SSO", "webauthn": "WebAuthn", "mfa": "MFA", "pwd": "password"}.get(
+        code, _display_value(code)
+    )
+
+
+def _display_value(value: Any) -> str:
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if not isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in value)
