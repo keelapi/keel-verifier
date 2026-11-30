@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.38.1 (2026-11-30)
 
 ### Approval evidence
 
