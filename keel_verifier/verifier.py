@@ -16206,6 +16206,12 @@ def _approval_key_or_transition(body, args, result, claims):
             )
             _record_keel_approval(result, "keel_operator_key", principal)
     if "keel_review" in methods:
+        # keel_review is one way to meet the signed quorum, not a rule over
+        # every transition. When signed IdP or credential approvals already
+        # meet it (a review-sheet approval), the Keel transition is not the
+        # approval and is not judged as one. Below quorum it must qualify.
+        if result["verified_assurance"]["quorum"] >= requirement["threshold"]:
+            return
         transition = body.get("review_transition") or {}
         event = transition.get("signed_event") or {}
         if event.get("to_decision") != "allow":
