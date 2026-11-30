@@ -279,6 +279,30 @@ def _standing_approval(permit: Mapping[str, Any]) -> dict[str, Any] | None:
     return dict(view)
 
 
+def _security_key_approval(report: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The verified security-key proof of a reviewed approval, if any.
+
+    Read from this Permit's own approval evidence or, for an execution Permit,
+    from the reviewed Permit it cites. No key identifier is shown.
+    """
+
+    artifact = report.get("artifact")
+    evidence = artifact.get("permit_evidence") if isinstance(artifact, Mapping) else None
+    if not isinstance(evidence, Mapping):
+        return None
+    for source in (evidence, evidence.get("reviewed_approval")):
+        view = source.get("review_key") if isinstance(source, Mapping) else None
+        if isinstance(view, Mapping) and isinstance(view.get("status"), str):
+            return {
+                "kind": "security_key",
+                "statement": view["status"],
+                "approvers": view.get("approvers"),
+                "hardware_verified_approvers": view.get("hardware_verified_approvers"),
+                "provenance": view.get("provenance"),
+            }
+    return None
+
+
 def _status(report: Mapping[str, Any], permit: Mapping[str, Any]) -> str:
     decision = _normalize(permit.get("decision"))
     if decision == "deny":
@@ -522,7 +546,7 @@ def derive_human_artifact(
                 {"kind": "standing_approval", **coverage}
                 if (coverage := _standing_approval(permit)) is not None
                 and decision == "allow"
-                else None
+                else _security_key_approval(report)
             ),
         },
         "lifecycle": {

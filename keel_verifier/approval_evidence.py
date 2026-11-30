@@ -761,19 +761,26 @@ def evaluate(
                 "Independent person mapping is missing.",
             )
             if required["phishing_resistant"]:
+                from keel_verifier.review_key_vote import PROOF_NOT_SUPPLIED
+
                 require(
                     (result.get("credential_approval") or {}).get("quorum", 0)
                     >= max(1, req["threshold"]),
                     "INCOMPLETE",
                     "ASSURANCE_REQUIRED",
-                    "Required credential quorum has not been established.",
+                    PROOF_NOT_SUPPLIED + "."
+                    if (result.get("review_key") or {}).get("proof_not_supplied")
+                    else "Required credential quorum has not been established.",
                 )
+            from keel_verifier.review_key_vote import missing_hardware_message
+
             for k in ("phishing_resistant", "hardware_key", "timestamp"):
                 require(
                     not required[k] or result["verified_assurance"][k],
                     "INCOMPLETE",
                     "ASSURANCE_REQUIRED",
-                    f"Required {k} evidence has not been established.",
+                    (k == "hardware_key" and missing_hardware_message(result))
+                    or f"Required {k} evidence has not been established.",
                 )
     elif check_credentials:
         check_credentials(result, rows, enforce)

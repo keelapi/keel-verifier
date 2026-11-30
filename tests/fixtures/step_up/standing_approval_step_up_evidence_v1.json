@@ -1,0 +1,496 @@
+{
+  "binding_key_id": "0a29bdf95ea78250",
+  "binding_public_key": "ed25519:EqQVksi3wX1AWeeym2Ho/5bHQV8vgDNI8vAX4Fueodo=",
+  "description": "keel.step_up_evidence.v1 export minted by keel-api tests/test_step_up_evidence_export.py: real create, activate and resume step-ups through the account-assertion ceremony. TEST MATERIAL ONLY: the step-up key is an in-process P-256 software key, its packed attestation chains to a throwaway test CA admitted by a test snapshot, and the manifest signer is the keel-api test permit-binding key.",
+  "export": {
+    "credential_status_manifest": {
+      "canonicalization_profile": "keel.canonical_json.payload.v1",
+      "computed_at": "2026-11-20T08:09:00.584771+00:00",
+      "credentials": [
+        {
+          "aaguid": "12345678-1234-5678-1234-567812345678",
+          "account_credential_id": "7d69bdf6-0a6e-4811-8b1d-c858416161ff",
+          "admission_snapshot_hash": "sha256:b1a952b76560271e428259efc17a113852b2796296519d5cdb2e02d1859d5faf",
+          "allowed_origins": [
+            "https://app.keel.test"
+          ],
+          "authority_class": "authority_capable",
+          "backup_eligible": false,
+          "backup_state": false,
+          "compromised_at": null,
+          "cose_alg": -7,
+          "credential_id": "lDnHQZ7fSGaXZxJIdQRK8g",
+          "enrollment_path": "root_independent",
+          "expires_at": null,
+          "organization_id": null,
+          "principal": {
+            "id": "50a54ce0-8d83-48f4-8632-502983b376c7",
+            "kind": "user"
+          },
+          "principal_is_organization_member_at_computed_at": null,
+          "public_key_cose": "pQECAyYgASFYIMt8Lj6iwL3I4xmHn2NMOi4fRQq3k3MeKxcykryZ4klaIlggJBov1nG0zD0g1-7TWdTgUdI8mp2CVB5jpXH9y0efrnE",
+          "registered_at": "2026-01-01T00:00:00+00:00",
+          "revoked_at": null,
+          "root_artifact_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "root_source_id": "test-independent-root",
+          "rp_id": "keel.test",
+          "status": "active",
+          "suspended_at": null
+        }
+      ],
+      "manifest_hash": "8778c9381388104e36bb7bf7a622ae418976f8545ce8a7c4b621cf60f88bef8d",
+      "manifest_type": "keel.step_up.credential_status_manifest.v1",
+      "organization_id": null,
+      "project_id": "dc387a24-4e9a-442b-a2df-5fc1f054958e",
+      "signature": "UbCU0PFtB17AnKUMGN8grMmPd+uRnoPTHeW2XBkl2WQSCihgzfFeUv7CjbyZrXOk+4E/YnamGfqoZm5C5OB4DQ==",
+      "signer": {
+        "algorithm": "ed25519",
+        "key_id": "0a29bdf95ea78250",
+        "purpose": "permit_binding_signing"
+      },
+      "statement": "Keel states that each listed account credential belonged to the listed user, was registered in this deployment's account-security store, and had the listed status at computed_at. For each listed step-up, Keel states the credential was active and authority-capable when Keel verified the step-up: Keel's step-up ceremony refuses any other credential. These are Keel's records, signed by Keel; they are not the identity provider's or the key holder's statements.",
+      "step_ups": [
+        {
+          "account_credential_id": "7d69bdf6-0a6e-4811-8b1d-c858416161ff",
+          "basis": "keel.step_up.ceremony_precondition.v1",
+          "credential_status_at_verified_at": "active",
+          "principal_id": "50a54ce0-8d83-48f4-8632-502983b376c7",
+          "project_id": "dc387a24-4e9a-442b-a2df-5fc1f054958e",
+          "purpose": "step_up.standing_approval.create",
+          "redeemed_at": "2026-11-20T08:09:00.547726+00:00",
+          "redeemed_by": "standing_approval_version:b8745049-c453-45cc-9e16-6a20f64b1c07",
+          "step_up_assertion_id": "529e26a7-7d9d-49ab-9d29-997476d3fe0f",
+          "terms_digest": "sha256:28c2dffde54ceb4b4ae7a4ee198dda7844cd3d4857421d550849d0724958821f",
+          "verified_at": "2026-11-20T08:09:00.540308+00:00"
+        },
+        {
+          "account_credential_id": "7d69bdf6-0a6e-4811-8b1d-c858416161ff",
+          "basis": "keel.step_up.ceremony_precondition.v1",
+          "credential_status_at_verified_at": "active",
+          "principal_id": "50a54ce0-8d83-48f4-8632-502983b376c7",
+          "project_id": "dc387a24-4e9a-442b-a2df-5fc1f054958e",
+          "purpose": "step_up.standing_approval.activate",
+          "redeemed_at": "2026-11-20T08:09:00.563533+00:00",
+          "redeemed_by": "standing_approval_transition:fea490f6-ca5a-41ff-a8a9-b0d9399735c5",
+          "step_up_assertion_id": "1b70a7be-d672-48f0-99cd-b77b142aab03",
+          "terms_digest": "sha256:de7bc629782a545e652a5d1fc51de22415e0bd75ab217b2f2cd7f9e33372ae81",
+          "verified_at": "2026-11-20T08:09:00.560237+00:00"
+        },
+        {
+          "account_credential_id": "7d69bdf6-0a6e-4811-8b1d-c858416161ff",
+          "basis": "keel.step_up.ceremony_precondition.v1",
+          "credential_status_at_verified_at": "active",
+          "principal_id": "50a54ce0-8d83-48f4-8632-502983b376c7",
+          "project_id": "dc387a24-4e9a-442b-a2df-5fc1f054958e",
+          "purpose": "step_up.standing_approval.resume",
+          "redeemed_at": "2026-11-20T08:09:00.580056+00:00",
+          "redeemed_by": "standing_approval_version:a4ffce4c-590a-4265-a831-f705addc2587",
+          "step_up_assertion_id": "46a98e37-e769-46a2-bc87-ea6de58abf48",
+          "terms_digest": "sha256:9334d32e13e299f9a3279270e8c1035a96871eb393aed58782e36987e26ecf90",
+          "verified_at": "2026-11-20T08:09:00.576201+00:00"
+        }
+      ]
+    },
+    "generated_at": "2026-11-20T08:09:00.584771+00:00",
+    "methods": {
+      "challenge": "sha256(keel.canonical_json.payload.v1(commitment))",
+      "commitment_version": "keel.step_up.commitment.v1",
+      "credential_status_manifest_signature": "ed25519(permit_binding_signing, sha256_hex(keel.canonical_json.payload.v1(signed fields)))",
+      "terms_digest": "sha256(keel.canonical_json.payload.v1(terms))"
+    },
+    "not_established": [
+      "that a human read or understood the terms (WebAuthn shows no transaction text)",
+      "who physically held the key",
+      "that the browser or endpoint was uncompromised",
+      "the identity-provider facts at the key's root enrollment (Keel-recorded; Keel did not verify the identity provider's authenticator assertion)",
+      "that the key was not revoked after the credential status manifest's computed_at, unless a newer manifest is supplied",
+      "that the action the terms name took effect"
+    ],
+    "organization_id": null,
+    "profile": "keel.step_up_evidence.v1",
+    "project_id": "dc387a24-4e9a-442b-a2df-5fc1f054958e",
+    "step_ups": [
+      {
+        "action": {
+          "kind": "standing_approval.create",
+          "redeemed_by": "standing_approval_version:b8745049-c453-45cc-9e16-6a20f64b1c07",
+          "standing_approval_id": "e4a164c4-b738-4ca8-a468-2a7e7f525437",
+          "standing_approval_version_id": "b8745049-c453-45cc-9e16-6a20f64b1c07",
+          "transition_id": null
+        },
+        "authenticator_flags": {
+          "backup_eligible": false,
+          "backup_state": false,
+          "user_present": true,
+          "user_verified": true
+        },
+        "credential_registration": {
+          "aaguid": "12345678-1234-5678-1234-567812345678",
+          "admission_snapshot": {
+            "document": {
+              "entries": [
+                {
+                  "aaguids": [
+                    "12345678-1234-5678-1234-567812345678"
+                  ],
+                  "assurance_level": "hardware_bound_uv",
+                  "entry_id": "test-vendor-model",
+                  "model": "Test Authenticator",
+                  "status": "admitted",
+                  "trust_anchors": [
+                    {
+                      "der_base64": "MIIBfTCCASOgAwIBAgIBATAKBggqhkjOPQQDAjAUMRIwEAYDVQQDDAlUZXN0IFJvb3QwHhcNMjUxMjAyMDAwMDAwWhcNMzUxMjMwMDAwMDAwWjAUMRIwEAYDVQQDDAlUZXN0IFJvb3QwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAASuX/RGnPbrtork2By3t9REc6GTgn4ZfVwGripqSJrXNZXn7Nx/fJX5cAqcRs/BDnHQAHc0D6aMdMYv86hkXUaPo2YwZDASBgNVHRMBAf8ECDAGAQH/AgEBMA4GA1UdDwEB/wQEAwIBBjAdBgNVHQ4EFgQUy58qVX0SZRsn8L7Gzm0LIYSeLcYwHwYDVR0jBBgwFoAUy58qVX0SZRsn8L7Gzm0LIYSeLcYwCgYIKoZIzj0EAwIDSAAwRQIgTjC4FPqLwqUer8zCXLny50ItXujlzY9ePF/U/+wM2DQCIQDgkKvgUwDwmFxXs/WAuBwKiuyalQEFuvkvx0VNxvFCcQ==",
+                      "sha256": "sha256:bd336f2dc4b1be0f50d363b01317ce3310a352b2513b91d4d89a1731b26687c6"
+                    }
+                  ],
+                  "vendor": "Test Vendor"
+                }
+              ],
+              "payload_type": "keel.account_authenticator_admission_snapshot.v1",
+              "snapshot_hash": "sha256:b1a952b76560271e428259efc17a113852b2796296519d5cdb2e02d1859d5faf",
+              "snapshot_id": "test-v1",
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2036-08-26T12:00:00Z",
+              "version": 1
+            },
+            "snapshot_hash": "sha256:b1a952b76560271e428259efc17a113852b2796296519d5cdb2e02d1859d5faf",
+            "snapshot_version": "test-v1"
+          },
+          "attestation_object": "o2NmbXRmcGFja2VkZ2F0dFN0bXSjY2FsZyZjc2lnWEYwRAIgHRjntS9Wh8VmVC2tyD1UMxE_U7sHlBukUpSjSufRFbwCIDc0mhTkuJFI1pHtZFoo7MFqGx9Yvm5hnKJjXCbu-bT0Y3g1Y4FZAfAwggHsMIIBkqADAgECAgECMAoGCCqGSM49BAMCMBQxEjAQBgNVBAMMCVRlc3QgUm9vdDAeFw0yNTEyMzEwMDAwMDBaFw0yNjAxMzEwMDAwMDBaMGQxCzAJBgNVBAYTAlVTMRQwEgYDVQQKDAtUZXN0IFZlbmRvcjEiMCAGA1UECwwZQXV0aGVudGljYXRvciBBdHRlc3RhdGlvbjEbMBkGA1UEAwwSVGVzdCBBdXRoZW50aWNhdG9yMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEDSQSI7Tv3jRHBzPiqFjE7B15WfNmysQjKoQaBA9JINSMnV2RXTSsO_LlC4FCKrsO3KNgT8BxNgqGFudEEXLGjaOBhDCBgTAMBgNVHRMBAf8EAjAAMA4GA1UdDwEB_wQEAwIHgDAdBgNVHQ4EFgQUYgpyHZAe4SFRO5dXAT7NQnPI3BIwHwYDVR0jBBgwFoAUy58qVX0SZRsn8L7Gzm0LIYSeLcYwIQYLKwYBBAGC5RwBAQQEEgQQEjRWeBI0VngSNFZ4EjRWeDAKBggqhkjOPQQDAgNIADBFAiEA44kqa29oZxL2rDAHuxtbMzIW_TzcIDZ9Afs_6PpFd8oCIFqpImIcwsvgEPcR0aB-p4oj3XDOwX1Ebt25W7A56plqaGF1dGhEYXRhWJSvvh7U568leuwORHcPmih3pdYNJXbDjrWlNuUcHhWN10UAAAAAEjRWeBI0VngSNFZ4EjRWeAAQlDnHQZ7fSGaXZxJIdQRK8qUBAgMmIAEhWCDLfC4-osC9yOMZh59jTDouH0UKt5NzHisXMpK8meJJWiJYICQaL9ZxtMw9INfu01nU4FHSPJqdglQeY6Vx_ctHn65x",
+          "format": "packed",
+          "path_building_intermediates": [],
+          "registered_at": "2026-01-01T00:00:00+00:00",
+          "registration_client_data_json": null,
+          "trust_anchor_sha256": "sha256:bd336f2dc4b1be0f50d363b01317ce3310a352b2513b91d4d89a1731b26687c6"
+        },
+        "step_up_assertion": {
+          "account_credential_id": "7d69bdf6-0a6e-4811-8b1d-c858416161ff",
+          "authenticator_data": "r74e1OevJXrsDkR3D5ood6XWDSV2w461pTblHB4VjdcFAAAABA",
+          "authenticator_data_sha256": "981df6f06841c22b5b9f75fc18664ef9e68b7ce8f699819b3a41dc307a0a95be",
+          "challenge": "fX-lWBdJAJ9zhGD_nzIkih8i-mSS3eMl5vAPyCZmJh0",
+          "challenge_id": "20fe208b-fd0a-489a-8dc8-d46ea849f623",
+          "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiZlgtbFdCZEpBSjl6aEdEX256SWtpaDhpLW1TUzNlTWw1dkFQeUNabUpoMCIsIm9yaWdpbiI6Imh0dHBzOi8vYXBwLmtlZWwudGVzdCIsImNyb3NzT3JpZ2luIjpmYWxzZX0",
+          "commitment": {
+            "account_credential_id": "7d69bdf6-0a6e-4811-8b1d-c858416161ff",
+            "nonce": "WgvA7qk_p2fIdemkwo3LAQb6iaofmDzFnVNHJ551CLU",
+            "principal_id": "50a54ce0-8d83-48f4-8632-502983b376c7",
+            "project_id": "dc387a24-4e9a-442b-a2df-5fc1f054958e",
+            "purpose": "step_up.standing_approval.create",
+            "terms_digest": "sha256:28c2dffde54ceb4b4ae7a4ee198dda7844cd3d4857421d550849d0724958821f",
+            "version": "keel.step_up.commitment.v1"
+          },
+          "cose_alg": -7,
+          "counter_branch": "C2",
+          "credential_id": "lDnHQZ7fSGaXZxJIdQRK8g",
+          "id": "529e26a7-7d9d-49ab-9d29-997476d3fe0f",
+          "origin": "https://app.keel.test",
+          "principal_id": "50a54ce0-8d83-48f4-8632-502983b376c7",
+          "project_id": "dc387a24-4e9a-442b-a2df-5fc1f054958e",
+          "public_key_cose": "pQECAyYgASFYIMt8Lj6iwL3I4xmHn2NMOi4fRQq3k3MeKxcykryZ4klaIlggJBov1nG0zD0g1-7TWdTgUdI8mp2CVB5jpXH9y0efrnE",
+          "purpose": "step_up.standing_approval.create",
+          "redeemed_at": "2026-11-20T08:09:00.547726+00:00",
+          "redeemed_by": "standing_approval_version:b8745049-c453-45cc-9e16-6a20f64b1c07",
+          "rp_id": "keel.test",
+          "sign_count": 4,
+          "signature": "MEQCIH4AMPpZzd88Xt1uGTfy9tnKz-IaIuJzOi6iOQrJJ5AjAiB9AMft8ZKVjKFDcPUf7gkCvUrEl6IeOAOXP-QxrM6-DQ",
+          "terms_digest": "sha256:28c2dffde54ceb4b4ae7a4ee198dda7844cd3d4857421d550849d0724958821f",
+          "user_verified": true,
+          "verified_at": "2026-11-20T08:09:00.540308+00:00"
+        },
+        "terms": {
+          "agents": [
+            "3f7fc516-1d27-453b-b5fb-0575f3c75c1d"
+          ],
+          "authorized_by_user_id": "50a54ce0-8d83-48f4-8632-502983b376c7",
+          "connector_identity": "okta",
+          "daily_cap": 10,
+          "effect": "watching_only_no_permit_coverage",
+          "expires_at": "2026-12-20T08:09:00.527092+00:00",
+          "group_evidence_statement": "Group facts are gateway-asserted and Keel-authenticated. Keel verifies who sent them, not the group itself.",
+          "groups": [
+            {
+              "decision_id": "c8d3b926-b3d5-4801-8e95-ea95a5ed55b0",
+              "decision_trace_hash": "b6a1ba12785d5ca1414e266f1306ca00e5bb60415ec156072d49b0826327f98e",
+              "evidence_expires_at": "2026-11-20T08:13:00Z",
+              "group_app_assignments_digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "group_state_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "observed_at": "2026-11-20T08:09:00Z",
+              "preflight_snapshot_digest": "sha256:35cdce00d976281529d96b6a059fe64051732f8c24ec97181eb579051e21f222",
+              "provider_environment": "dedicated_demo",
+              "reference": "sha256:fb7adcc99e27fc2002f6e54984d7cb1ca0190224856cbd1b5b02908d1d1e280b"
+            }
+          ],
+          "kind": "okta.group_grant",
+          "mcp_server_id": "c0c6fb42-bcb7-4f03-886a-66561333d101",
+          "name": "Field Operations Staff",
+          "pinned_agent_credential_ids": [
+            "00b3ea6f-3bb7-4a03-92af-54df474580d3",
+            "cc5c1759-d5d4-42bc-8252-5812bbe59892"
+          ],
+          "project_id": "dc387a24-4e9a-442b-a2df-5fc1f054958e",
+          "project_policy_epoch": 0,
+          "runtime_config_hash": "359dd2bc6775f1060817937d4f666fcf2507740fb82e7e82b8f80aa48efaf958",
+          "secret_version": {
+            "id": "b5c8af2d-d126-46b2-9f10-0e1376330d2d",
+            "rotated_at": "2026-11-20T08:09:00.356987+00:00"
+          },
+          "state": "watching",
+          "target_tier": "standard",
+          "tool": "identity.group_access.grant",
+          "tool_schema_hashes": [
+            "8f09c274b6bac74e03b58cfc5a2baa4ac319a73ecd526a65209154cb6ea56bd7"
+          ],
+          "version": "keel.standing_approval.create.v2"
+        },
+        "terms_status": "exported"
+      },
+      {
+        "action": {
+          "kind": "standing_approval.activate",
+          "redeemed_by": "standing_approval_transition:fea490f6-ca5a-41ff-a8a9-b0d9399735c5",
+          "standing_approval_id": "e4a164c4-b738-4ca8-a468-2a7e7f525437",
+          "standing_approval_version_id": "b8745049-c453-45cc-9e16-6a20f64b1c07",
+          "transition_id": "fea490f6-ca5a-41ff-a8a9-b0d9399735c5"
+        },
+        "authenticator_flags": {
+          "backup_eligible": false,
+          "backup_state": false,
+          "user_present": true,
+          "user_verified": true
+        },
+        "credential_registration": {
+          "aaguid": "12345678-1234-5678-1234-567812345678",
+          "admission_snapshot": {
+            "document": {
+              "entries": [
+                {
+                  "aaguids": [
+                    "12345678-1234-5678-1234-567812345678"
+                  ],
+                  "assurance_level": "hardware_bound_uv",
+                  "entry_id": "test-vendor-model",
+                  "model": "Test Authenticator",
+                  "status": "admitted",
+                  "trust_anchors": [
+                    {
+                      "der_base64": "MIIBfTCCASOgAwIBAgIBATAKBggqhkjOPQQDAjAUMRIwEAYDVQQDDAlUZXN0IFJvb3QwHhcNMjUxMjAyMDAwMDAwWhcNMzUxMjMwMDAwMDAwWjAUMRIwEAYDVQQDDAlUZXN0IFJvb3QwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAASuX/RGnPbrtork2By3t9REc6GTgn4ZfVwGripqSJrXNZXn7Nx/fJX5cAqcRs/BDnHQAHc0D6aMdMYv86hkXUaPo2YwZDASBgNVHRMBAf8ECDAGAQH/AgEBMA4GA1UdDwEB/wQEAwIBBjAdBgNVHQ4EFgQUy58qVX0SZRsn8L7Gzm0LIYSeLcYwHwYDVR0jBBgwFoAUy58qVX0SZRsn8L7Gzm0LIYSeLcYwCgYIKoZIzj0EAwIDSAAwRQIgTjC4FPqLwqUer8zCXLny50ItXujlzY9ePF/U/+wM2DQCIQDgkKvgUwDwmFxXs/WAuBwKiuyalQEFuvkvx0VNxvFCcQ==",
+                      "sha256": "sha256:bd336f2dc4b1be0f50d363b01317ce3310a352b2513b91d4d89a1731b26687c6"
+                    }
+                  ],
+                  "vendor": "Test Vendor"
+                }
+              ],
+              "payload_type": "keel.account_authenticator_admission_snapshot.v1",
+              "snapshot_hash": "sha256:b1a952b76560271e428259efc17a113852b2796296519d5cdb2e02d1859d5faf",
+              "snapshot_id": "test-v1",
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2036-08-26T12:00:00Z",
+              "version": 1
+            },
+            "snapshot_hash": "sha256:b1a952b76560271e428259efc17a113852b2796296519d5cdb2e02d1859d5faf",
+            "snapshot_version": "test-v1"
+          },
+          "attestation_object": "o2NmbXRmcGFja2VkZ2F0dFN0bXSjY2FsZyZjc2lnWEYwRAIgHRjntS9Wh8VmVC2tyD1UMxE_U7sHlBukUpSjSufRFbwCIDc0mhTkuJFI1pHtZFoo7MFqGx9Yvm5hnKJjXCbu-bT0Y3g1Y4FZAfAwggHsMIIBkqADAgECAgECMAoGCCqGSM49BAMCMBQxEjAQBgNVBAMMCVRlc3QgUm9vdDAeFw0yNTEyMzEwMDAwMDBaFw0yNjAxMzEwMDAwMDBaMGQxCzAJBgNVBAYTAlVTMRQwEgYDVQQKDAtUZXN0IFZlbmRvcjEiMCAGA1UECwwZQXV0aGVudGljYXRvciBBdHRlc3RhdGlvbjEbMBkGA1UEAwwSVGVzdCBBdXRoZW50aWNhdG9yMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEDSQSI7Tv3jRHBzPiqFjE7B15WfNmysQjKoQaBA9JINSMnV2RXTSsO_LlC4FCKrsO3KNgT8BxNgqGFudEEXLGjaOBhDCBgTAMBgNVHRMBAf8EAjAAMA4GA1UdDwEB_wQEAwIHgDAdBgNVHQ4EFgQUYgpyHZAe4SFRO5dXAT7NQnPI3BIwHwYDVR0jBBgwFoAUy58qVX0SZRsn8L7Gzm0LIYSeLcYwIQYLKwYBBAGC5RwBAQQEEgQQEjRWeBI0VngSNFZ4EjRWeDAKBggqhkjOPQQDAgNIADBFAiEA44kqa29oZxL2rDAHuxtbMzIW_TzcIDZ9Afs_6PpFd8oCIFqpImIcwsvgEPcR0aB-p4oj3XDOwX1Ebt25W7A56plqaGF1dGhEYXRhWJSvvh7U568leuwORHcPmih3pdYNJXbDjrWlNuUcHhWN10UAAAAAEjRWeBI0VngSNFZ4EjRWeAAQlDnHQZ7fSGaXZxJIdQRK8qUBAgMmIAEhWCDLfC4-osC9yOMZh59jTDouH0UKt5NzHisXMpK8meJJWiJYICQaL9ZxtMw9INfu01nU4FHSPJqdglQeY6Vx_ctHn65x",
+          "format": "packed",
+          "path_building_intermediates": [],
+          "registered_at": "2026-01-01T00:00:00+00:00",
+          "registration_client_data_json": null,
+          "trust_anchor_sha256": "sha256:bd336f2dc4b1be0f50d363b01317ce3310a352b2513b91d4d89a1731b26687c6"
+        },
+        "step_up_assertion": {
+          "account_credential_id": "7d69bdf6-0a6e-4811-8b1d-c858416161ff",
+          "authenticator_data": "r74e1OevJXrsDkR3D5ood6XWDSV2w461pTblHB4VjdcFAAAABQ",
+          "authenticator_data_sha256": "ce6a7c8cfa88ae5a36741892ad4cae1b0ba688c4a52d29c007d344ae2a03e01d",
+          "challenge": "Zu4K3b5NsBLi6hpAVO-kuHYqzCNgCIvpQ3jhB5Ugkq0",
+          "challenge_id": "1952ed0a-5a4e-4100-9eca-defe59dc9aba",
+          "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiWnU0SzNiNU5zQkxpNmhwQVZPLWt1SFlxekNOZ0NJdnBRM2poQjVVZ2txMCIsIm9yaWdpbiI6Imh0dHBzOi8vYXBwLmtlZWwudGVzdCIsImNyb3NzT3JpZ2luIjpmYWxzZX0",
+          "commitment": {
+            "account_credential_id": "7d69bdf6-0a6e-4811-8b1d-c858416161ff",
+            "nonce": "FqpHVvzKFLSnIvGxhVzvaeW1ukddXN3Ak_KVX31M0Z0",
+            "principal_id": "50a54ce0-8d83-48f4-8632-502983b376c7",
+            "project_id": "dc387a24-4e9a-442b-a2df-5fc1f054958e",
+            "purpose": "step_up.standing_approval.activate",
+            "terms_digest": "sha256:de7bc629782a545e652a5d1fc51de22415e0bd75ab217b2f2cd7f9e33372ae81",
+            "version": "keel.step_up.commitment.v1"
+          },
+          "cose_alg": -7,
+          "counter_branch": "C2",
+          "credential_id": "lDnHQZ7fSGaXZxJIdQRK8g",
+          "id": "1b70a7be-d672-48f0-99cd-b77b142aab03",
+          "origin": "https://app.keel.test",
+          "principal_id": "50a54ce0-8d83-48f4-8632-502983b376c7",
+          "project_id": "dc387a24-4e9a-442b-a2df-5fc1f054958e",
+          "public_key_cose": "pQECAyYgASFYIMt8Lj6iwL3I4xmHn2NMOi4fRQq3k3MeKxcykryZ4klaIlggJBov1nG0zD0g1-7TWdTgUdI8mp2CVB5jpXH9y0efrnE",
+          "purpose": "step_up.standing_approval.activate",
+          "redeemed_at": "2026-11-20T08:09:00.563533+00:00",
+          "redeemed_by": "standing_approval_transition:fea490f6-ca5a-41ff-a8a9-b0d9399735c5",
+          "rp_id": "keel.test",
+          "sign_count": 5,
+          "signature": "MEQCIBoJXDbMOY99vyIBtlNx3vPRdseZMWnhO5lI94aCGAyEAiBFJaXMJr3DokpRBgh8IR-Oy3AbOQ357ok_srbwaufdRA",
+          "terms_digest": "sha256:de7bc629782a545e652a5d1fc51de22415e0bd75ab217b2f2cd7f9e33372ae81",
+          "user_verified": true,
+          "verified_at": "2026-11-20T08:09:00.560237+00:00"
+        },
+        "terms": {
+          "effect": "covers_matching_requests_without_per_action_review",
+          "from_state": "watching",
+          "previous_version_id": "b8745049-c453-45cc-9e16-6a20f64b1c07",
+          "project_id": "dc387a24-4e9a-442b-a2df-5fc1f054958e",
+          "reason_code": "activated",
+          "sequence": 1,
+          "standing_approval_id": "e4a164c4-b738-4ca8-a468-2a7e7f525437",
+          "standing_approval_version_id": "b8745049-c453-45cc-9e16-6a20f64b1c07",
+          "terms_digest": "sha256:28c2dffde54ceb4b4ae7a4ee198dda7844cd3d4857421d550849d0724958821f",
+          "to_state": "active",
+          "version": "keel.standing_approval.transition.v1"
+        },
+        "terms_status": "exported"
+      },
+      {
+        "action": {
+          "kind": "standing_approval.resume",
+          "redeemed_by": "standing_approval_version:a4ffce4c-590a-4265-a831-f705addc2587",
+          "standing_approval_id": "e4a164c4-b738-4ca8-a468-2a7e7f525437",
+          "standing_approval_version_id": "a4ffce4c-590a-4265-a831-f705addc2587",
+          "transition_id": "5fa55c61-04a0-4cee-a510-ad0c4b845b84"
+        },
+        "authenticator_flags": {
+          "backup_eligible": false,
+          "backup_state": false,
+          "user_present": true,
+          "user_verified": true
+        },
+        "credential_registration": {
+          "aaguid": "12345678-1234-5678-1234-567812345678",
+          "admission_snapshot": {
+            "document": {
+              "entries": [
+                {
+                  "aaguids": [
+                    "12345678-1234-5678-1234-567812345678"
+                  ],
+                  "assurance_level": "hardware_bound_uv",
+                  "entry_id": "test-vendor-model",
+                  "model": "Test Authenticator",
+                  "status": "admitted",
+                  "trust_anchors": [
+                    {
+                      "der_base64": "MIIBfTCCASOgAwIBAgIBATAKBggqhkjOPQQDAjAUMRIwEAYDVQQDDAlUZXN0IFJvb3QwHhcNMjUxMjAyMDAwMDAwWhcNMzUxMjMwMDAwMDAwWjAUMRIwEAYDVQQDDAlUZXN0IFJvb3QwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAASuX/RGnPbrtork2By3t9REc6GTgn4ZfVwGripqSJrXNZXn7Nx/fJX5cAqcRs/BDnHQAHc0D6aMdMYv86hkXUaPo2YwZDASBgNVHRMBAf8ECDAGAQH/AgEBMA4GA1UdDwEB/wQEAwIBBjAdBgNVHQ4EFgQUy58qVX0SZRsn8L7Gzm0LIYSeLcYwHwYDVR0jBBgwFoAUy58qVX0SZRsn8L7Gzm0LIYSeLcYwCgYIKoZIzj0EAwIDSAAwRQIgTjC4FPqLwqUer8zCXLny50ItXujlzY9ePF/U/+wM2DQCIQDgkKvgUwDwmFxXs/WAuBwKiuyalQEFuvkvx0VNxvFCcQ==",
+                      "sha256": "sha256:bd336f2dc4b1be0f50d363b01317ce3310a352b2513b91d4d89a1731b26687c6"
+                    }
+                  ],
+                  "vendor": "Test Vendor"
+                }
+              ],
+              "payload_type": "keel.account_authenticator_admission_snapshot.v1",
+              "snapshot_hash": "sha256:b1a952b76560271e428259efc17a113852b2796296519d5cdb2e02d1859d5faf",
+              "snapshot_id": "test-v1",
+              "valid_from": "2026-01-01T00:00:00Z",
+              "valid_until": "2036-08-26T12:00:00Z",
+              "version": 1
+            },
+            "snapshot_hash": "sha256:b1a952b76560271e428259efc17a113852b2796296519d5cdb2e02d1859d5faf",
+            "snapshot_version": "test-v1"
+          },
+          "attestation_object": "o2NmbXRmcGFja2VkZ2F0dFN0bXSjY2FsZyZjc2lnWEYwRAIgHRjntS9Wh8VmVC2tyD1UMxE_U7sHlBukUpSjSufRFbwCIDc0mhTkuJFI1pHtZFoo7MFqGx9Yvm5hnKJjXCbu-bT0Y3g1Y4FZAfAwggHsMIIBkqADAgECAgECMAoGCCqGSM49BAMCMBQxEjAQBgNVBAMMCVRlc3QgUm9vdDAeFw0yNTEyMzEwMDAwMDBaFw0yNjAxMzEwMDAwMDBaMGQxCzAJBgNVBAYTAlVTMRQwEgYDVQQKDAtUZXN0IFZlbmRvcjEiMCAGA1UECwwZQXV0aGVudGljYXRvciBBdHRlc3RhdGlvbjEbMBkGA1UEAwwSVGVzdCBBdXRoZW50aWNhdG9yMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEDSQSI7Tv3jRHBzPiqFjE7B15WfNmysQjKoQaBA9JINSMnV2RXTSsO_LlC4FCKrsO3KNgT8BxNgqGFudEEXLGjaOBhDCBgTAMBgNVHRMBAf8EAjAAMA4GA1UdDwEB_wQEAwIHgDAdBgNVHQ4EFgQUYgpyHZAe4SFRO5dXAT7NQnPI3BIwHwYDVR0jBBgwFoAUy58qVX0SZRsn8L7Gzm0LIYSeLcYwIQYLKwYBBAGC5RwBAQQEEgQQEjRWeBI0VngSNFZ4EjRWeDAKBggqhkjOPQQDAgNIADBFAiEA44kqa29oZxL2rDAHuxtbMzIW_TzcIDZ9Afs_6PpFd8oCIFqpImIcwsvgEPcR0aB-p4oj3XDOwX1Ebt25W7A56plqaGF1dGhEYXRhWJSvvh7U568leuwORHcPmih3pdYNJXbDjrWlNuUcHhWN10UAAAAAEjRWeBI0VngSNFZ4EjRWeAAQlDnHQZ7fSGaXZxJIdQRK8qUBAgMmIAEhWCDLfC4-osC9yOMZh59jTDouH0UKt5NzHisXMpK8meJJWiJYICQaL9ZxtMw9INfu01nU4FHSPJqdglQeY6Vx_ctHn65x",
+          "format": "packed",
+          "path_building_intermediates": [],
+          "registered_at": "2026-01-01T00:00:00+00:00",
+          "registration_client_data_json": null,
+          "trust_anchor_sha256": "sha256:bd336f2dc4b1be0f50d363b01317ce3310a352b2513b91d4d89a1731b26687c6"
+        },
+        "step_up_assertion": {
+          "account_credential_id": "7d69bdf6-0a6e-4811-8b1d-c858416161ff",
+          "authenticator_data": "r74e1OevJXrsDkR3D5ood6XWDSV2w461pTblHB4VjdcFAAAABg",
+          "authenticator_data_sha256": "b32eda924c6e8d19921bb453c1307d7040fd2c3726c16ad13e8c556ed95332fa",
+          "challenge": "BfIHbsCEfldBRs9fD247wbDgbpo72-nJQU39v6hsQ5E",
+          "challenge_id": "7341ffcb-d744-4fcc-9eae-a07fafac18ba",
+          "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiQmZJSGJzQ0VmbGRCUnM5ZkQyNDd3YkRnYnBvNzItbkpRVTM5djZoc1E1RSIsIm9yaWdpbiI6Imh0dHBzOi8vYXBwLmtlZWwudGVzdCIsImNyb3NzT3JpZ2luIjpmYWxzZX0",
+          "commitment": {
+            "account_credential_id": "7d69bdf6-0a6e-4811-8b1d-c858416161ff",
+            "nonce": "xTU4iA-oFQ2bhAbPSQpG4xBvr2ZCSGAvcxuVGuIYaA4",
+            "principal_id": "50a54ce0-8d83-48f4-8632-502983b376c7",
+            "project_id": "dc387a24-4e9a-442b-a2df-5fc1f054958e",
+            "purpose": "step_up.standing_approval.resume",
+            "terms_digest": "sha256:9334d32e13e299f9a3279270e8c1035a96871eb393aed58782e36987e26ecf90",
+            "version": "keel.step_up.commitment.v1"
+          },
+          "cose_alg": -7,
+          "counter_branch": "C2",
+          "credential_id": "lDnHQZ7fSGaXZxJIdQRK8g",
+          "id": "46a98e37-e769-46a2-bc87-ea6de58abf48",
+          "origin": "https://app.keel.test",
+          "principal_id": "50a54ce0-8d83-48f4-8632-502983b376c7",
+          "project_id": "dc387a24-4e9a-442b-a2df-5fc1f054958e",
+          "public_key_cose": "pQECAyYgASFYIMt8Lj6iwL3I4xmHn2NMOi4fRQq3k3MeKxcykryZ4klaIlggJBov1nG0zD0g1-7TWdTgUdI8mp2CVB5jpXH9y0efrnE",
+          "purpose": "step_up.standing_approval.resume",
+          "redeemed_at": "2026-11-20T08:09:00.580056+00:00",
+          "redeemed_by": "standing_approval_version:a4ffce4c-590a-4265-a831-f705addc2587",
+          "rp_id": "keel.test",
+          "sign_count": 6,
+          "signature": "MEQCIGnyj5qzXiDpleYuW-BHGYHBAQ08R9gLhoJCgvJPebi-AiByqicJFV1PVmXQuKMSOzoW3adAl8WE3TXgXoGtS47SmQ",
+          "terms_digest": "sha256:9334d32e13e299f9a3279270e8c1035a96871eb393aed58782e36987e26ecf90",
+          "user_verified": true,
+          "verified_at": "2026-11-20T08:09:00.576201+00:00"
+        },
+        "terms": {
+          "agents": [
+            "3f7fc516-1d27-453b-b5fb-0575f3c75c1d"
+          ],
+          "authorized_by_user_id": "50a54ce0-8d83-48f4-8632-502983b376c7",
+          "connector_identity": "okta",
+          "daily_cap": 10,
+          "effect": "covers_matching_requests_without_per_action_review",
+          "expires_at": "2026-12-20T08:09:00.527092+00:00",
+          "group_evidence_statement": "Group facts are gateway-asserted and Keel-authenticated. Keel verifies who sent them, not the group itself.",
+          "groups": [
+            {
+              "decision_id": "c8d3b926-b3d5-4801-8e95-ea95a5ed55b0",
+              "decision_trace_hash": "b6a1ba12785d5ca1414e266f1306ca00e5bb60415ec156072d49b0826327f98e",
+              "evidence_expires_at": "2026-11-20T08:13:00Z",
+              "group_app_assignments_digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "group_state_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "observed_at": "2026-11-20T08:09:00Z",
+              "preflight_snapshot_digest": "sha256:35cdce00d976281529d96b6a059fe64051732f8c24ec97181eb579051e21f222",
+              "provider_environment": "dedicated_demo",
+              "reference": "sha256:fb7adcc99e27fc2002f6e54984d7cb1ca0190224856cbd1b5b02908d1d1e280b"
+            }
+          ],
+          "kind": "okta.group_grant",
+          "mcp_server_id": "c0c6fb42-bcb7-4f03-886a-66561333d101",
+          "name": "Field Operations Staff",
+          "org_policy_epoch": null,
+          "pinned_agent_credential_ids": [
+            "00b3ea6f-3bb7-4a03-92af-54df474580d3",
+            "cc5c1759-d5d4-42bc-8252-5812bbe59892"
+          ],
+          "previous_terms_digest": "sha256:28c2dffde54ceb4b4ae7a4ee198dda7844cd3d4857421d550849d0724958821f",
+          "previous_version_id": "b8745049-c453-45cc-9e16-6a20f64b1c07",
+          "project_id": "dc387a24-4e9a-442b-a2df-5fc1f054958e",
+          "project_policy_epoch": 0,
+          "rebind_action": "resume",
+          "runtime_config_hash": "359dd2bc6775f1060817937d4f666fcf2507740fb82e7e82b8f80aa48efaf958",
+          "secret_version": {
+            "id": "b5c8af2d-d126-46b2-9f10-0e1376330d2d",
+            "rotated_at": "2026-11-20T08:09:00.356987+00:00"
+          },
+          "state": "active",
+          "target_tier": "standard",
+          "tool": "identity.group_access.grant",
+          "tool_schema_hashes": [
+            "8f09c274b6bac74e03b58cfc5a2baa4ac319a73ecd526a65209154cb6ea56bd7"
+          ],
+          "version": "keel.standing_approval.rebind.v1"
+        },
+        "terms_status": "exported"
+      }
+    ],
+    "subject": {
+      "id": "e4a164c4-b738-4ca8-a468-2a7e7f525437",
+      "kind": "standing_approval"
+    }
+  },
+  "test_only_registration_client_data_json": {
+    "7d69bdf6-0a6e-4811-8b1d-c858416161ff": "eyJ0eXBlIjoid2ViYXV0aG4uY3JlYXRlIiwiY2hhbGxlbmdlIjoiQndjSEJ3Y0hCd2NIQndjSEJ3Y0hCd2NIQndjSEJ3Y0hCd2NIQndjSEJ3YyIsIm9yaWdpbiI6Imh0dHBzOi8vYXBwLmtlZWwudGVzdCIsImNyb3NzT3JpZ2luIjpmYWxzZX0"
+  }
+}

@@ -55,6 +55,7 @@ LEGACY_COMMANDS = {
     "render",
     "work-chain",
     "native-action-pack",
+    "step-up-evidence",
 }
 
 
@@ -308,6 +309,97 @@ def _extract_native_action_pack(pack: Path, target: Path) -> Path:
                 raise ValueError(f"pack member {member} is too large")
             (target / member).write_bytes(data)
     return target
+
+
+def _step_up_manifest_signature_check(key_manifest: str | None):
+    """Resolve the signer from a signed Keel public-key manifest.
+
+    The same strict rule as co-signer key manifests: the public-key manifest
+    must be ``keel.public_key_manifest.v1`` and signed by an ``export_signing``
+    key that the trust root (bundled, or ``--trust-root``) pins.
+    """
+
+    from keel_verifier import step_up as _step_up
+    from keel_verifier import verifier as _v
+
+    source = key_manifest or _v._pinned_key_manifest_source()
+
+    def check(manifest):
+        if source is None:
+            return False, "no pinned Keel trust root is available"
+        try:
+            entries = _v._load_strict_signed_trust_entries(source)
+        except Exception as exc:
+            return False, f"could not load signed Keel trust root: {exc}"
+        public_key, error = _v._select_pinned_trust_key(
+            entries,
+            key_id=str(manifest["signer"]["key_id"]),
+            purpose=_step_up.PERMIT_BINDING_SIGNING_PURPOSE,
+            signing_time=_v._parse_iso_or_none(manifest.get("computed_at")),
+        )
+        if public_key is None:
+            return False, error or "the manifest signer is not pinned"
+        if not _v._verify_ed25519(
+            public_key,
+            _step_up.manifest_hash(manifest).encode("utf-8"),
+            str(manifest["signature"]),
+        ):
+            return False, "the manifest signature does not verify under the pinned key"
+        return True, None
+
+    return check
+
+
+def _cmd_step_up_evidence(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    """Verify a Keel step-up evidence export (``keel.step_up_evidence.v1``)."""
+
+    from keel_verifier import step_up as _step_up
+
+    path = Path(args.evidence)
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"FAILED: step-up evidence is unreadable: {exc}", file=sys.stderr)
+        return 1
+    required = _step_up.DEFAULT_REQUIRED_CLAIMS + (
+        (_step_up.CLAIM_ATTESTATION,) if args.require_attestation else ()
+    )
+    with _signed_key_manifest_trust_root(args.trust_root):
+        report = _step_up.verify_step_up_evidence(
+            document,
+            verify_manifest_signature=_step_up_manifest_signature_check(
+                args.key_manifest or args.trust_root
+            ),
+            required_claims=required,
+            pinned_snapshot_hashes=tuple(args.admission_snapshot_hash or ()),
+        )
+    if args.as_json:
+        print(json.dumps(report, indent=2, sort_keys=True))
+        return 0 if report["ok"] else 1
+    stream = sys.stdout if report["ok"] else sys.stderr
+    print("VERIFIED" if report["ok"] else "FAILED", file=stream)
+    print(f"  Evidence:      {path.name}", file=stream)
+    if report.get("error"):
+        print(f"  error: {report['error']}", file=stream)
+        return 1
+    manifest = report["credential_status_manifest"]
+    print(
+        f"  credential status manifest: {manifest['verdict']} ({manifest['reason_code']})",
+        file=stream,
+    )
+    for item in report["step_ups"]:
+        print(f"  step-up {item.get('step_up_assertion_id')} ({item.get('purpose')})", file=stream)
+        for claim in item.get("claims", []):
+            reason = "" if claim["verdict"] == "supported" else f" ({claim['reason_code']}: {claim['message']})"
+            print(f"    {claim['claim']}: {claim['verdict']}{reason}", file=stream)
+            if claim.get("sentence"):
+                print(f"      {claim['sentence']}", file=stream)
+        if item.get("sentence"):
+            print(f"    summary: {item['sentence']}", file=stream)
+        print("    does not establish:", file=stream)
+        for line in item.get("not_established", []):
+            print(f"      - {line}", file=stream)
+    return 0 if report["ok"] else 1
 
 
 def _cmd_native_action_pack(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
@@ -744,6 +836,47 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_common_trust_args(p_native)
     _add_key_manifest_args(p_native)
     p_native.set_defaults(func=lambda args: _cmd_native_action_pack(p_native, args))
+
+    p_step_up = sub.add_parser(
+        "step-up-evidence",
+        help=(
+            "Verify a Keel passkey step-up evidence export (keel.step_up_evidence.v1): "
+            "the WebAuthn assertion over the exact terms, Keel's signed credential "
+            "status manifest, and optionally the key's registration attestation."
+        ),
+    )
+    p_step_up.add_argument("evidence", metavar="EVIDENCE", help="Step-up evidence JSON.")
+    p_step_up.add_argument("--json", action="store_true", dest="as_json")
+    p_step_up.add_argument(
+        "--trust-root",
+        help=(
+            "Signed Keel public-key manifest used as the trust root instead of the "
+            "bundled one. It pins the export_signing key that signs the key "
+            "manifest; used as the key manifest too when --key-manifest is absent."
+        ),
+    )
+    p_step_up.add_argument(
+        "--key-manifest",
+        help=(
+            "Signed Keel public-key manifest (keel.public_key_manifest.v1) that "
+            "pins the credential status manifest's permit_binding_signing key."
+        ),
+    )
+    p_step_up.add_argument(
+        "--admission-snapshot-hash",
+        action="append",
+        metavar="sha256:HEX",
+        help=(
+            "Admission snapshot hash you trust from another source (repeatable). "
+            "Without it, only a snapshot named in Keel's signed manifest counts."
+        ),
+    )
+    p_step_up.add_argument(
+        "--require-attestation",
+        action="store_true",
+        help="Also require step_up.credential_attestation.v1 to be supported.",
+    )
+    p_step_up.set_defaults(func=lambda args: _cmd_step_up_evidence(p_step_up, args))
 
     p_authority = sub.add_parser(
         "authority-proof",
@@ -1357,6 +1490,23 @@ def _looks_like_native_action_pack(path: str) -> bool:
     return isinstance(manifest, dict) and manifest.get("export_type") == "native_action"
 
 
+def _looks_like_step_up_evidence(path: str) -> bool:
+    """A JSON file whose ``profile`` is ``keel.step_up_evidence.v1``."""
+
+    try:
+        candidate = Path(path)
+        if (
+            not candidate.is_file()
+            or candidate.suffix.lower() != ".json"
+            or candidate.stat().st_size > 64 * 1024 * 1024
+        ):
+            return False
+        document = json.loads(candidate.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(document, dict) and document.get("profile") == "keel.step_up_evidence.v1"
+
+
 _TOP_LEVEL_FLAGS = {"-h", "--help", "--version"}
 
 
@@ -1431,6 +1581,8 @@ def _route_argv(raw: list[str]) -> list[str] | None:
         return [target, *raw[:position], *raw[position + 1 :]]
     if _looks_like_native_action_pack(target):
         return ["native-action-pack", *raw]
+    if _looks_like_step_up_evidence(target):
+        return ["step-up-evidence", *raw]
     if _looks_like_permit_package(target):
         return ["export", *raw]
     if _looks_like_work_chain(target):

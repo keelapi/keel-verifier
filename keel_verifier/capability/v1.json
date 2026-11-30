@@ -1177,6 +1177,18 @@
   ],
   "artifact_formats": [
     {
+      "name": "step_up_evidence_v1",
+      "status": "supported",
+      "permit_spec": null,
+      "note": "Keel passkey step-up evidence export (profile keel.step_up_evidence.v1), checked with keel-verify step-up-evidence. Per step-up it reports three verifier-local results, not registered claim ids: step_up.assertion.v1 (challenge recomputed from the commitment; clientDataJSON type, challenge and origin; rpIdHash, UP, UV and counter; ES256 or EdDSA signature under the exported public key; terms hash to terms_digest and name the action), step_up.credential_status.v1 (Keel-signed credential status manifest, permit_binding_signing key pinned by a signed Keel trust root: owner, key, RP, origin and BE flag match, and Keel states the credential was active at verification), and the optional step_up.credential_attestation.v1 (packed x5c attestation of this credential and key, AAGUID admitted once in an admission snapshot pinned by the signed manifest or the caller, path to the entry's trust anchor, and the attestation signature, which needs the registration clientDataJSON that Keel exports do not carry). Never establishes that a human read the terms, who held the key, endpoint integrity, identity-provider facts at enrollment, revocation after the manifest's computed_at, or that the named action took effect."
+    },
+    {
+      "name": "review_key_vote_v1",
+      "status": "supported",
+      "permit_spec": null,
+      "note": "Security-key proof for a counted review vote (scope_evidence permit.review_key_vote.v1): Keel's per-vote statement signed with the Permit-binding key at step-up redemption, the raw WebAuthn tap and the key's registration evidence. Checks the statement signature and binding (Permit, request fingerprint, eligible approver, key active, review window), the tap (digest, redemption by that vote, challenge from the commitment, clientDataJSON, rpIdHash, UP, UV, ES256/EdDSA signature, signed relying party, origin and key) and the registration attestation against the signed admission snapshot. Counts once per approver toward the credential quorum and the hardware-key assurance. Also checks the execution Permit's dispatch-time key record (permit.review_key_dispatch_check.v1). Never establishes that a human read the terms or who held the key."
+    },
+    {
       "name": "native_action_pack_v1",
       "status": "supported",
       "permit_spec": null,

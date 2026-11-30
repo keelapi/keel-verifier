@@ -1,5 +1,79 @@
 # Changelog
 
+## Unreleased
+
+### Security-key proof for reviewed approvals
+
+- A Permit whose review rule requires a security key now carries Keel's
+  per-vote statement (`permit.review_key_vote.v1` in `scope_evidence`), signed
+  with the Permit-binding key when the approver's WebAuthn step-up was
+  redeemed, plus the raw tap and the key's registration evidence. The
+  verifier checks the statement's signature and that it names this Permit,
+  request, eligible approver, an active key and a time inside the review
+  window; that the tap is exactly the one signed for that vote, its challenge
+  recomputes from a commitment to these terms, its `clientDataJSON`, rpIdHash,
+  UP, UV and ES256/EdDSA signature hold, and its relying party, origin and key
+  are the ones Keel signed; and the key's registration attestation against the
+  admission snapshot Keel signed.
+- Verified votes count toward the credential quorum, once per approver however
+  many keys or votes they bring, and set the hardware-key assurance when every
+  counted approver's hardware origin verifies. The human artifact shows
+  `Hardware security key independently verified for this approval`.
+- A key whose tap verifies but whose hardware origin cannot be shown reads
+  `Approval signature verified` and `Hardware origin unproven`; a rule that
+  requires a hardware key stays incomplete (`ASSURANCE_REQUIRED`). A statement
+  without its proof reads `Hardware-key proof not supplied`.
+- Eligibility: when the signed rule names the eligible principal, the vote's
+  approver must be that principal (checked independently). When it names a
+  group, team or role, membership cannot be proven offline: the vote counts
+  only if Keel's signed statement asserts this approver was eligible under
+  exactly that group, and the result says `group eligibility attested by
+  Keel`. Otherwise `KEY_VOTE_ELIGIBILITY_UNATTESTED`; a rule naming no
+  eligible approver is `KEY_VOTE_ELIGIBILITY_UNKNOWN`.
+- The vote's frozen requirement and review hashes are matched to the execution
+  Permit's signed `mcp_review_resume_v1` citation whenever that Permit is
+  supplied (native review parent and MCP review journey), failing with
+  `KEY_VOTE_REQUIREMENT_MISMATCH` or `KEY_VOTE_REVIEW_MISMATCH`. On the
+  approval Permit alone no independent value exists; the result lists that
+  limit instead of skipping it silently.
+- An execution Permit may carry Keel's separate dispatch-time record
+  (`permit.review_key_dispatch_check.v1`) that each counted key was still
+  active at dispatch; it is checked against the reviewed Permit's votes.
+
+### Passkey step-up evidence
+
+- New `keel-verify step-up-evidence FILE` for Keel's step-up evidence export
+  (profile `keel.step_up_evidence.v1`). A JSON file with that profile is
+  detected automatically. Nothing changes for any other input.
+- For each step-up it reports three results. They are this verifier's own
+  checks, not claim-registry ids:
+  - `step_up.assertion.v1`: the challenge recomputes from the commitment;
+    `clientDataJSON` is a `webauthn.get` over it from the recorded origin; the
+    authenticator data names the recorded RP ID and carries UP and UV and the
+    recorded counter; the ES256 or EdDSA signature verifies under the exported
+    public key; the terms hash to `terms_digest` and name the standing-approval
+    action that used the step-up.
+  - `step_up.credential_status.v1`: Keel's credential status manifest is
+    signed by a `permit_binding_signing` key that a signed Keel trust root
+    pins. It records this key as the user's authority-capable credential,
+    active when the step-up was verified, and its status at `computed_at`.
+  - `step_up.credential_attestation.v1` (optional, `--require-attestation`):
+    a packed `x5c` attestation of this credential and key for this RP, an
+    AAGUID admitted exactly once in an admission snapshot that the signed
+    manifest (or `--admission-snapshot-hash`) pins, and a certificate path to
+    that entry's trust anchor. The attestation signature needs the
+    registration `clientDataJSON`. Keel exports do not carry it, so on a Keel
+    export this result stops at `insufficient_evidence`
+    (`STEP_UP_ATTESTATION_SIGNATURE_UNCHECKED`) with every other check listed.
+- The default verdict needs the first two. Every result lists what it does
+  not establish: that a human read the terms, who held the key, that the
+  endpoint was uncompromised, the identity-provider facts at the key's
+  enrollment, revocation after the manifest's `computed_at`, how user
+  verification was performed, that Keel redeemed the step-up once, and that
+  the named action took effect.
+- Test vector: `tests/fixtures/step_up/`, a byte-identical copy of a keel-api
+  test export (see `SOURCE.md`).
+
 ## 3.38.1 (2026-11-30)
 
 ### Approval evidence
