@@ -92,10 +92,10 @@ def _rehash(statement: dict) -> None:
     statement["canonical_hash"] = digest(unsigned)
 
 
-def _run(body: dict) -> dict:
+def _run(body: dict, requirement: dict | None = None) -> dict:
     attrs = body["permit_decision"]["resource_attributes_json"]
     result = {
-        "requirement": attrs["approval_requirement"],
+        "requirement": requirement or attrs["approval_requirement"],
         "verified_assurance": {"quorum": 0, "phishing_resistant": False, "hardware_key": False, "timestamp": False},
     }
     adjudicate(body, None, result, verify_signature=lambda row, at: None)
@@ -206,3 +206,80 @@ def test_a_registration_without_client_data_leaves_hardware_unproven(vector):
     assert result["review_key"]["hardware_verified_approvers"] == 0
     assert result["verified_assurance"]["hardware_key"] is False
     assert result["verified_assurance"]["phishing_resistant"] is True
+
+
+# --- Frozen requirement and review hashes ------------------------------------
+
+
+def _execution_body(vector) -> dict:
+    return copy.deepcopy(vector["execution_permit"]["body"]["execution_permit_bundle"]["body"])
+
+
+def test_the_journey_binds_vote_hashes_to_the_execution_citation(vector, tmp_path, capsys):
+    code, report = _cli(vector["execution_permit"], vector["key_manifest"], tmp_path, capsys)
+    assert code == 0
+    assert "requirement and review hashes match the execution Permit's signed citation" in json.dumps(report)
+
+
+def test_the_approval_permit_alone_says_the_hashes_are_keel_attested(vector):
+    result = _run(copy.deepcopy(vector["approval_permit"]["body"]))
+    assert any("attested by Keel" in limit for limit in result["review_key"]["limits"])
+    assert "review_key_binding" not in result
+
+
+@pytest.mark.parametrize("field, reason", [
+    ("approval_requirement_hash", "KEY_VOTE_REQUIREMENT_MISMATCH"),
+    ("exact_request_review_hash", "KEY_VOTE_REVIEW_MISMATCH"),
+])
+def test_a_vote_naming_another_frozen_hash_fails_on_the_execution_permit(vector, field, reason):
+    parent = _run(copy.deepcopy(vector["approval_permit"]["body"]))
+    child = _execution_body(vector)
+    result = {"requirement": {"threshold": 0}, "verified_assurance": {"quorum": 0}}
+    adjudicate(child, None, dict(result), verify_signature=lambda row, at: None, parent=parent)
+    parent["review_key"]["votes"][0][field] = "0" * 64
+    with pytest.raises(EvidenceError) as refused:
+        adjudicate(child, None, dict(result), verify_signature=lambda row, at: None, parent=parent)
+    assert refused.value.code == reason
+
+
+# --- Group eligibility -------------------------------------------------------
+
+
+def _group_rule(vector, group: str) -> dict:
+    rule = copy.deepcopy(vector["approval_permit"]["body"]["permit_decision"]["resource_attributes_json"]["approval_requirement"])
+    rule["eligible"] = {"group": group, "idp": rule["eligible"]["idp"], "idp_issuer": rule["eligible"]["idp_issuer"]}
+    return rule
+
+
+def test_a_group_rule_counts_only_with_keel_attested_eligibility(vector):
+    body = copy.deepcopy(vector["approval_permit"]["body"])
+    result = _run(body, _group_rule(vector, "project_owner"))
+    assert result["review_key"]["approvers"] == 1
+    assert result["review_key"]["eligibility"] == ["group eligibility attested by Keel"]
+
+
+@pytest.mark.parametrize("change", ["other group", "not eligible"])
+def test_a_group_rule_refuses_a_vote_keel_did_not_attest(vector, change):
+    body = copy.deepcopy(vector["approval_permit"]["body"])
+    slot = _slot(body)
+    if change == "other group":
+        slot["statement"]["eligibility"]["group"] = "another-group"
+    else:
+        slot["statement"]["eligibility"]["eligible"] = False
+    _rehash(slot["statement"])
+    with pytest.raises(EvidenceError) as refused:
+        _run(body, _group_rule(vector, "project_owner"))
+    assert refused.value.code == "KEY_VOTE_ELIGIBILITY_UNATTESTED"
+
+
+def test_a_rule_naming_no_eligible_approver_counts_nothing(vector):
+    rule = _group_rule(vector, "x")
+    rule["eligible"] = {}
+    with pytest.raises(EvidenceError) as refused:
+        _run(copy.deepcopy(vector["approval_permit"]["body"]), rule)
+    assert refused.value.code == "KEY_VOTE_ELIGIBILITY_UNKNOWN"
+
+
+def test_a_named_principal_is_matched_independently(vector):
+    result = _run(copy.deepcopy(vector["approval_permit"]["body"]))
+    assert result["review_key"]["eligibility"] == ["approver matched to the signed eligible principal"]

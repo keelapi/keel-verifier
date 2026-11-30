@@ -413,7 +413,7 @@
     "keel_verifier/permit_presentation.py": "7ff7c71c952661e0a22334a8f0bb91b510d4a40f0ed6abbba20305c69906cdca",
     "keel_verifier/report_render.py": "8ff14fd1867093c4c8e2f00f8ff4f0375fc069c3537b35b5a834fb433cde97d5",
     "keel_verifier/review_document_templates.py": "3d06a80de3f64ac40cf67500bbc700b1feb46f11f953d296f34054b1ea65def0",
-    "keel_verifier/review_key_vote.py": "d18e0f54b40a0b04961016c38c8a5b63f6ed5255395ccc780d2dad4b28d7887d",
+    "keel_verifier/review_key_vote.py": "93e94f676ab075878f2d5d30ee13cb53bacb0ce9a996f44b84e61612db424b92",
     "keel_verifier/schemas/__init__.py": "4ba50e793b1a1fbb3b7c71df394d94fd4856f6745add3da4964d14123882f58f",
     "keel_verifier/schemas/artifact_ref.py": "fa4602aff953d4b7543fc6ffee04f8e81d6ca78ae43c29931db769b21e5b5347",
     "keel_verifier/self_check.py": "b9e98799b80947b11745e8a74a6d64161c0c4732b80a973ed0cefea95c06ab53",
@@ -421,7 +421,7 @@
     "keel_verifier/standing_approval.py": "89a007ce776e12f512c0fc1c67cc9af5fcc00112771e76afb75317f442409508",
     "keel_verifier/step_up.py": "5191a240550500675ec83c26b19415179cd25590f0499157c6b6dcf41d37b626",
     "keel_verifier/verdicts.py": "85d9672d44b82b53bd31d95e5cccc262801e312484c54860daccedd338d8b496",
-    "keel_verifier/verifier.py": "79f6130d4ee7a086322a9223ced618ae501dad877213f9d17114a4e9515ce8a3",
+    "keel_verifier/verifier.py": "cd11051c44682e802c342897ee084ffcdab816a0da9a53dfa6971cfa4a2a66a8",
     "keel_verifier/verifier_output_render.py": "af29253b764dce39d8c2a04a25155eca63ad2524437040fdd248d891196424f6",
     "keel_verifier/work_chain.py": "9a026a140a5f62dad1d2e395e79d627a1b26c888fee07ffb0c5cfe568d865bf7",
     "keel_verifier/work_chain_v2.py": "7c18bb7735686fa09837ef43c6558831ca00a47a2ebc7fc462387979d3088650"

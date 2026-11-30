@@ -53,9 +53,17 @@ PROOF_NOT_SUPPLIED = "Hardware-key proof not supplied"
 _SLOT_FIELDS = {"version", "statement", "proof"}
 _STATEMENT_FIELDS = {
     "version", "issuer_key_id", "tenant_id", "project_id", "permit_id", "vote_id",
-    "approver", "terms", "terms_digest", "tap_digest", "credential",
+    "approver", "eligibility", "terms", "terms_digest", "tap_digest", "credential",
     "status_at_approval", "signed_at", "provenance", "canonical_hash", "signature",
 }
+_ELIGIBILITY_FIELDS = {"eligible", "principal_id", "group", "checked_at"}
+ELIGIBILITY_INDEPENDENT = "approver matched to the signed eligible principal"
+ELIGIBILITY_KEEL_ATTESTED = "group eligibility attested by Keel"
+UNBOUND_ON_APPROVAL_PERMIT = (
+    "the vote's frozen requirement and review hashes are attested by Keel; they are "
+    "checked against authenticated Permit evidence only when the execution Permit's "
+    "signed citation is supplied"
+)
 _CREDENTIAL_FIELDS = {
     "public_key_sha256", "rp_id", "origin", "aaguid", "admission_entry_id",
     "admission_snapshot_hash", "registered_at", "registration_digest",
@@ -124,9 +132,37 @@ def _dispatch_checks(body, args, result, *, verify_signature, parent) -> None:
     }
 
 
+def _bind_to_citation(body: dict, result: dict, parent: Any) -> None:
+    """On an execution Permit: the reviewed Permit's counted key votes must name
+    the frozen requirement and review hashes this Permit's signed citation names."""
+
+    from keel_verifier.approval_evidence import require
+
+    view = parent.get("review_key") if isinstance(parent, dict) else None
+    attrs = body["permit_decision"].get("resource_attributes_json") or {}
+    citation = attrs.get("mcp_review_resume_v1")
+    if not isinstance(view, dict) or not isinstance(citation, dict):
+        return
+    for vote in view.get("votes", []):
+        require(
+            vote.get("approval_requirement_hash") == citation.get("approval_requirement_hash"),
+            "TAMPERED", "KEY_VOTE_REQUIREMENT_MISMATCH",
+            "The security-key vote names another frozen approval requirement than the execution Permit cites.",
+        )
+        require(
+            vote.get("exact_request_review_hash") == citation.get("exact_request_review_hash"),
+            "TAMPERED", "KEY_VOTE_REVIEW_MISMATCH",
+            "The security-key vote names another reviewed request than the execution Permit cites.",
+        )
+    result["review_key_binding"] = (
+        "requirement and review hashes match the execution Permit's signed citation"
+    )
+
+
 def adjudicate(body: dict, args: Any, result: dict, *, verify_signature: Callable, parent=None) -> None:
     """Count verified security-key votes into ``result``; raise on any failure."""
 
+    _bind_to_citation(body, result, parent)
     _dispatch_checks(body, args, result, verify_signature=verify_signature, parent=parent)
 
     from keel_verifier import step_up
@@ -195,11 +231,27 @@ def adjudicate(body: dict, args: Any, result: dict, *, verify_signature: Callabl
         require(statement["vote_id"] not in seen_votes, "TAMPERED", "KEY_VOTE_DUPLICATE",
                 "The same vote appears more than once.")
         seen_votes.add(statement["vote_id"])
-        require(
-            not eligible.get("principal_id") or eligible["principal_id"] == approver,
-            "UNSATISFIED", "KEY_VOTE_INELIGIBLE",
-            "The security-key vote's approver is not the eligible principal.",
-        )
+        asserted = statement["eligibility"]
+        require(isinstance(asserted, dict) and set(asserted) == _ELIGIBILITY_FIELDS,
+                "INCOMPLETE", "KEY_VOTE_STATEMENT_FORMAT", "Malformed security-key vote statement.")
+        if eligible.get("principal_id"):
+            # Independently checkable: the signed rule names the approver.
+            require(eligible["principal_id"] == approver, "UNSATISFIED", "KEY_VOTE_INELIGIBLE",
+                    "The security-key vote's approver is not the eligible principal.")
+            basis = ELIGIBILITY_INDEPENDENT
+        elif eligible.get("group"):
+            # Membership cannot be proven offline. Count the vote only when
+            # Keel's signed statement asserts this approver was eligible under
+            # exactly the signed group, and say so.
+            require(
+                asserted["eligible"] is True and asserted["group"] == eligible["group"],
+                "UNSATISFIED", "KEY_VOTE_ELIGIBILITY_UNATTESTED",
+                "Keel's statement does not attest this approver's eligibility under the signed group.",
+            )
+            basis = ELIGIBILITY_KEEL_ATTESTED
+        else:
+            raise EvidenceError("INCOMPLETE", "KEY_VOTE_ELIGIBILITY_UNKNOWN",
+                                "The signed approval rule names no eligible approver.")
         require((statement.get("status_at_approval") or {}).get("state") == "active",
                 "UNSATISFIED", "KEY_VOTE_KEY_INACTIVE",
                 "The security key was not active when the vote was counted.")
@@ -215,6 +267,9 @@ def adjudicate(body: dict, args: Any, result: dict, *, verify_signature: Callabl
             not_supplied = True
             votes.append({"vote_id": statement["vote_id"], "approver": approver,
                           "statement_digest": statement["canonical_hash"],
+                          "approval_requirement_hash": terms.get("approval_requirement_hash"),
+                          "exact_request_review_hash": terms.get("exact_request_review_hash"),
+                          "eligibility": basis,
                           "status": PROOF_NOT_SUPPLIED})
             continue
         require(isinstance(proof, dict) and set(proof) == {"tap", "registration"},
@@ -287,6 +342,9 @@ def adjudicate(body: dict, args: Any, result: dict, *, verify_signature: Callabl
             "vote_id": statement["vote_id"],
             "approver": approver,
             "statement_digest": statement["canonical_hash"],
+            "approval_requirement_hash": terms.get("approval_requirement_hash"),
+            "exact_request_review_hash": terms.get("exact_request_review_hash"),
+            "eligibility": basis,
             "status": VERIFIED_SENTENCE if hardware else f"{SIGNATURE_VERIFIED} · {HARDWARE_UNPROVEN}",
         })
 
@@ -298,7 +356,10 @@ def adjudicate(body: dict, args: Any, result: dict, *, verify_signature: Callabl
         label = VERIFIED_SENTENCE
     else:
         label = f"{SIGNATURE_VERIFIED} · {HARDWARE_UNPROVEN}"
+    bases = sorted({vote["eligibility"] for vote in votes})
     result["review_key"] = {
+        "eligibility": bases,
+        "limits": [UNBOUND_ON_APPROVAL_PERMIT],
         "approvers": len(approvers),
         "hardware_verified_approvers": hardware_approvers,
         "proof_not_supplied": not_supplied,

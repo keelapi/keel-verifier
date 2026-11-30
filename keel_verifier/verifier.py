@@ -16329,6 +16329,7 @@ def _apply_approval_evidence(
     parent_verified=False,
     check_idp=True,
     nonce_digests=None,
+    reviewed_evidence=None,
 ):
     from keel_verifier.approval_evidence import EvidenceError, evaluate, require
     from keel_verifier.permit_exact_v2 import _signed_maximum_uses
@@ -16414,7 +16415,8 @@ def _apply_approval_evidence(
 
         _approval_credentials(body, args, result, decision_claim, rows, required or dispatch, claims)
         review_key_votes(
-            body, args, result, verify_signature=verify_statement, parent=reviewed_approval
+            body, args, result, verify_signature=verify_statement,
+            parent=reviewed_approval or reviewed_evidence,
         )
         _approval_key_or_transition(body, args, result, claims)
 
@@ -16994,6 +16996,9 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
                         parent_verified=True,
                         check_idp=slot == "reviewed_permit_bundle",
                         nonce_digests=nonce_digests,
+                        # The execution Permit's citation authenticates the
+                        # reviewed votes' frozen requirement and review hashes.
+                        reviewed_evidence=reviewed_evidence or None,
                     )
                     claims.extend(child_claims[1:])
                     if issue:

@@ -23,6 +23,19 @@
   `Approval signature verified` and `Hardware origin unproven`; a rule that
   requires a hardware key stays incomplete (`ASSURANCE_REQUIRED`). A statement
   without its proof reads `Hardware-key proof not supplied`.
+- Eligibility: when the signed rule names the eligible principal, the vote's
+  approver must be that principal (checked independently). When it names a
+  group, team or role, membership cannot be proven offline: the vote counts
+  only if Keel's signed statement asserts this approver was eligible under
+  exactly that group, and the result says `group eligibility attested by
+  Keel`. Otherwise `KEY_VOTE_ELIGIBILITY_UNATTESTED`; a rule naming no
+  eligible approver is `KEY_VOTE_ELIGIBILITY_UNKNOWN`.
+- The vote's frozen requirement and review hashes are matched to the execution
+  Permit's signed `mcp_review_resume_v1` citation whenever that Permit is
+  supplied (native review parent and MCP review journey), failing with
+  `KEY_VOTE_REQUIREMENT_MISMATCH` or `KEY_VOTE_REVIEW_MISMATCH`. On the
+  approval Permit alone no independent value exists; the result lists that
+  limit instead of skipping it silently.
 - An execution Permit may carry Keel's separate dispatch-time record
   (`permit.review_key_dispatch_check.v1`) that each counted key was still
   active at dispatch; it is checked against the reviewed Permit's votes.
