@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Approval evidence
+
+- A signed approval requirement that lists `keel_review` alongside another
+  method (for example `okta_sso`) is met by either one. The Keel review
+  transition is judged as the approval only when signed IdP or credential
+  approvals have not already met the quorum. Before, a review-sheet approval
+  under such a requirement failed with `REVIEW_TRANSITION_INELIGIBLE`. A
+  missing quorum still fails with `APPROVAL_QUORUM_MISSING`, and an ineligible
+  Keel approver still fails when it is the only approval.
+
 ## 3.38.0 (2026-11-29)
 
 ### High-assurance Permit evidence

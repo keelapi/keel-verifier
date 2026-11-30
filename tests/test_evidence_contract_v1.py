@@ -400,15 +400,18 @@ def test_method_specific_evidence_cannot_be_substituted(case, reason, tmp_path, 
 
 
 @pytest.mark.parametrize(
-    "eligible, accepted",
+    "eligible, accepted, prior_quorum",
     [
-        ({"group": "fixture-reviewers"}, True),
-        ({"principal_id": "fixture-actor"}, True),
-        ({"principal_id": "fixture-other", "group": "fixture-reviewers"}, False),
+        ({"group": "fixture-reviewers"}, True, 0),
+        ({"principal_id": "fixture-actor"}, True, 0),
+        ({"principal_id": "fixture-other", "group": "fixture-reviewers"}, False, 0),
+        # A signed IdP approval already met the quorum: the transition is the
+        # sheet's, not a Keel review, and is not judged as one.
+        ({"principal_id": "fixture-other", "group": "fixture-reviewers"}, None, 1),
     ],
 )
 def test_keel_review_matches_a_named_principal_and_relies_on_keel_for_groups(
-    tmp_path, eligible, accepted
+    tmp_path, eligible, accepted, prior_quorum
 ):
     from argparse import Namespace
     import hashlib
@@ -451,10 +454,14 @@ def test_keel_review_matches_a_named_principal_and_relies_on_keel_for_groups(
             "threshold": 1, "auth": {"methods": ["keel_review"]},
             "eligible": eligible, "timeout": "PT10M",
         },
-        "verified_assurance": {"quorum": 0},
+        "verified_assurance": {"quorum": prior_quorum},
     }
     args = Namespace(key_manifest=str(manifest))
-    if accepted:
+    if accepted is None:
+        _approval_key_or_transition(body, args, result, [])
+        assert "keel_approval" not in result
+        assert result["verified_assurance"]["quorum"] == 1
+    elif accepted:
         _approval_key_or_transition(body, args, result, [])
         assert result["keel_approval"] == {
             "method": "keel_review", "principal_id": "fixture-actor", "provenance": "Attested by Keel",
