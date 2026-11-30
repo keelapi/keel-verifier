@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Security-key proof for reviewed approvals
+
+- A Permit whose review rule requires a security key now carries Keel's
+  per-vote statement (`permit.review_key_vote.v1` in `scope_evidence`), signed
+  with the Permit-binding key when the approver's WebAuthn step-up was
+  redeemed, plus the raw tap and the key's registration evidence. The
+  verifier checks the statement's signature and that it names this Permit,
+  request, eligible approver, an active key and a time inside the review
+  window; that the tap is exactly the one signed for that vote, its challenge
+  recomputes from a commitment to these terms, its `clientDataJSON`, rpIdHash,
+  UP, UV and ES256/EdDSA signature hold, and its relying party, origin and key
+  are the ones Keel signed; and the key's registration attestation against the
+  admission snapshot Keel signed.
+- Verified votes count toward the credential quorum, once per approver however
+  many keys or votes they bring, and set the hardware-key assurance when every
+  counted approver's hardware origin verifies. The human artifact shows
+  `Hardware security key independently verified for this approval`.
+- A key whose tap verifies but whose hardware origin cannot be shown reads
+  `Approval signature verified` and `Hardware origin unproven`; a rule that
+  requires a hardware key stays incomplete (`ASSURANCE_REQUIRED`). A statement
+  without its proof reads `Hardware-key proof not supplied`.
+- An execution Permit may carry Keel's separate dispatch-time record
+  (`permit.review_key_dispatch_check.v1`) that each counted key was still
+  active at dispatch; it is checked against the reviewed Permit's votes.
+
 ### Passkey step-up evidence
 
 - New `keel-verify step-up-evidence FILE` for Keel's step-up evidence export
