@@ -16410,7 +16410,12 @@ def _apply_approval_evidence(
     evidence = {}
 
     def approval_checks(result, rows, required):
+        from keel_verifier.review_key_vote import adjudicate as review_key_votes
+
         _approval_credentials(body, args, result, decision_claim, rows, required or dispatch, claims)
+        review_key_votes(
+            body, args, result, verify_signature=verify_statement, parent=reviewed_approval
+        )
         _approval_key_or_transition(body, args, result, claims)
 
     try:
