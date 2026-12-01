@@ -299,7 +299,8 @@ def test_expected_change_without_values_has_one_missing_line(capsys):
     report["artifact"]["permit"]["authorization_facts"] = {}
     lines = render_evidence_contract(report, {}).splitlines()
     change = lines.index("Change     ✗ No signed change values recorded.")
-    assert lines[change + 1].startswith("Policy ")
+    assert lines[change + 1] == ""
+    assert lines[change + 2].startswith("Policy ")
 
 
 def test_signed_payment_projection_and_human_values(capsys):

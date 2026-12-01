@@ -503,8 +503,15 @@ __all__ = [
 ]
 
 
-def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, Any]) -> str:
-    """Render authenticated decision fields and checked approvals in the eight-section layout."""
+def render_evidence_contract(
+    report: Mapping[str, Any], session: Mapping[str, Any], *, details: bool = False
+) -> str:
+    """Render authenticated decision fields and checked approvals in the eight-section layout.
+
+    Sections are separated by one blank line. ``details`` adds the exact signed rule as
+    indented JSON, every claim with its verdict and reason code, and untruncated
+    principal identifiers. The checks and verdicts are the same either way.
+    """
     artifact = report["artifact"]
     result = artifact.get("permit_evidence") or {}
     summary = artifact.get("permit") or {}
@@ -605,10 +612,11 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
                 ("Version", "policy_version"),
                 ("Snapshot", "policy_snapshot_hash"),
                 ("Rule", "reason"),
-                ("Rule text", "rule_text"),
             ):
                 if decision.get(key) is not None:
                     lines.append(f"  {label}  {_display_value(decision[key])}")
+            if decision.get("rule_text") is not None:
+                lines.extend(_rule_lines(decision["rule_text"], details=details))
         approval = result.get("reviewed_approval") or result
         req = approval.get("requirement")
         standing = summary.get("standing_approval")
@@ -657,7 +665,7 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
                 identities.append(
                     _display_value(name)
                     if name is not None
-                    else "Principal " + review["principal_id"].split(":")[-1][:12]
+                    else "Principal " + _principal(review["principal_id"], details)
                 )
             status = "verified" if approval["quorum"] >= req["threshold"] else "pending"
             statement = f"{status} · {approval['quorum']} of {req['threshold']} · Approved by {', '.join(identities)}"
@@ -672,15 +680,27 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
         if approval.get("review_withheld_count"):
             lines.append(f"  review: partial view ({approval['review_withheld_count']} withheld)")
         if credential:
-            hardware = (
-                " · hardware key (attested)"
-                if (approval.get("verified_assurance") or {}).get("hardware_key") is True
-                else ""
-            )
-            lines.append(
-                "  Transaction-bound signature independently verified · "
-                f"Signed by credential (WebAuthn){hardware} · {credential['signatures']} signature(s)"
-            )
+            review_key = approval.get("review_key")
+            key_votes = review_key.get("approvers", 0) if isinstance(review_key, dict) else 0
+            if key_votes:
+                # A security-key vote on the review (permit.review_key_vote.v1) carries its
+                # own result sentence; it is not a transaction-bound review-sheet signature.
+                lines.append(
+                    f"  {review_key['status']} · {review_key['provenance']} · {key_votes} approver(s)"
+                )
+            other_signatures = credential.get("signatures", 0) - key_votes
+            if not key_votes or other_signatures > 0:
+                hardware = (
+                    " · hardware key (attested)"
+                    if not key_votes
+                    and (approval.get("verified_assurance") or {}).get("hardware_key") is True
+                    else ""
+                )
+                lines.append(
+                    "  Transaction-bound signature independently verified · "
+                    f"Signed by credential (WebAuthn){hardware} · "
+                    f"{other_signatures if key_votes else credential['signatures']} signature(s)"
+                )
             if credential.get("quorum"):
                 lines.append(
                     f"  Credential quorum · {credential['quorum']} distinct eligible approver(s) · registration and eligibility attested by Keel"
@@ -693,6 +713,12 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
                 lines.append("  Post-execution witness credential")
             elif credential.get("quorum_status"):
                 lines.append(f"  Credential quorum: {credential['quorum_status']}")
+        dispatch_check = result.get("review_key_dispatch")
+        if isinstance(dispatch_check, dict) and dispatch_check.get("status"):
+            lines.append(
+                f"  {dispatch_check['status']} · checked {dispatch_check.get('checked_at')} · "
+                f"{dispatch_check.get('provenance', 'Attested by Keel')}"
+            )
         if approval.get("idp_corroboration"):
             lines.append(
                 "  Sign-in corroborated by customer-supplied Okta records · approval recorded by Keel"
@@ -720,7 +746,7 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
                 identity = (
                     _display_value(name)
                     if name is not None
-                    else "Principal " + review["principal_id"].split(":")[-1][:12]
+                    else "Principal " + _principal(review["principal_id"], details)
                 )
                 lines.append(
                     f"  {identity} · {review['group']} · {_display_code(review['method'])} · {review['decision']} {review['signed_at']}"
@@ -810,6 +836,17 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
             executed = "revoked at recorded dispatch"
         lines.append(f"  Permit valid when executed  {executed}")
         lines.append(f"  Permit usable now  {integrity.get('usable_now', 'unknown offline')}")
+    if details:
+        lines.append("Claims")
+        for claim in report.get("claims") or []:
+            if not isinstance(claim, Mapping):
+                continue
+            mark = "✓" if claim.get("verdict") == "supported" else "✗"
+            required = "required" if claim.get("required") else "optional"
+            lines.append(
+                f"  {mark} {claim.get('name')} · {claim.get('verdict')} · "
+                f"{claim.get('reason_code')} · {required}"
+            )
     limits = [str(v).replace("_", " ") for v in presentation.get("does_not_establish", [])]
     lines.append(
         "Boundary   "
@@ -829,7 +866,241 @@ def render_evidence_contract(report: Mapping[str, Any], session: Mapping[str, An
         footer.append(artifact["payload_hash"])
     if session.get("verified_at"):
         footer.append(session["verified_at"])
-    return "\n".join([*lines, " · ".join(footer)])
+    return "\n".join(_spaced([*lines, " · ".join(footer)]))
+
+
+_HEADER_LINES = 2
+
+
+def _spaced(lines: list[str]) -> list[str]:
+    """One blank line before every section heading (a line that is not indented)."""
+
+    out: list[str] = []
+    for index, line in enumerate(lines):
+        if index >= _HEADER_LINES and line and not line.startswith(" "):
+            out.append("")
+        out.append(line)
+    return out
+
+
+def _principal(principal_id: str, details: bool) -> str:
+    tail = principal_id.split(":")[-1]
+    return tail if details else tail[:12]
+
+
+def _rule_lines(rule_text: Any, *, details: bool) -> list[str]:
+    """The signed rule in plain words, or as indented JSON when any part of it cannot
+    be translated exactly. ``details`` always appends the exact signed JSON."""
+
+    rule = rule_text
+    if isinstance(rule_text, str):
+        try:
+            rule = json.loads(rule_text)
+        except ValueError:
+            return [f"  Rule text  {_display_value(rule_text)}"]
+    plain = _plain_rule(rule) if isinstance(rule, Mapping) else None
+    exact = json.dumps(rule, indent=2, ensure_ascii=False).splitlines()
+    if plain is None:
+        return ["  Rule text", *("    " + line for line in exact)]
+    if details:
+        return [*plain, "  Rule (exact signed JSON)", *("    " + line for line in exact)]
+    return plain
+
+
+class _Untranslatable(Exception):
+    pass
+
+
+_RULE_ACTIONS = {
+    "allow": "Allow",
+    "deny": "Deny",
+    "require_human_review": "Hold for human review",
+}
+_RULE_KEYS = {"action", "if", "approval_requirement", "require_attestation", "id", "name", "description"}
+_OPS = {
+    "eq": "is",
+    "neq": "is not",
+    "in": "is one of",
+    "not_in": "is not one of",
+    "gt": ">",
+    "gte": "≥",
+    "lt": "<",
+    "lte": "≤",
+}
+
+
+def _plain_rule(rule: Mapping[str, Any]) -> list[str] | None:
+    try:
+        if set(rule) - _RULE_KEYS or rule.get("action") not in _RULE_ACTIONS:
+            raise _Untranslatable
+        lines = []
+        if "if" in rule:
+            when = _plain_condition(rule["if"])
+            lines.append(f"  When  {when[0]}")
+            lines.extend("    " + line.strip() for line in when[1:])
+        else:
+            lines.append("  When  every request this policy covers")
+        approval = rule.get("approval_requirement")
+        owner = rule.get("require_attestation")
+        if approval is not None and owner is not None:
+            raise _Untranslatable
+        then = _RULE_ACTIONS[rule["action"]]
+        requires: list[str] = []
+        approver = None
+        if approval is not None:
+            approver, requires = _plain_approval(approval)
+        elif owner is not None:
+            approver, requires = _plain_owner(owner)
+        if approver and rule["action"] == "allow":
+            then += " after approval"
+        lines.append(f"  Then  {then}")
+        if approver:
+            lines.append(f"  Approver  {approver}")
+        if requires:
+            lines.append("  Requires  " + " · ".join(requires))
+        return lines
+    except _Untranslatable:
+        return None
+
+
+def _plain_condition(condition: Any, depth: int = 0) -> list[str]:
+    if not isinstance(condition, Mapping) or depth > 1:
+        raise _Untranslatable
+    if set(condition) == {"all"} or set(condition) == {"any"}:
+        joiner = "all" if "all" in condition else "any"
+        parts = condition[joiner]
+        if depth or not isinstance(parts, list) or not parts:
+            raise _Untranslatable
+        leaves = [_plain_leaf(part) for part in parts]
+        return [f"{joiner} of:", *("  " + leaf for leaf in leaves)] if len(leaves) > 1 else leaves
+    return [_plain_leaf(condition)]
+
+
+def _plain_leaf(condition: Any) -> str:
+    if not isinstance(condition, Mapping) or set(condition) != {"field", "op", "value"}:
+        raise _Untranslatable
+    op = _OPS.get(condition["op"])
+    field = condition["field"]
+    value = condition["value"]
+    if op is None or not isinstance(field, str):
+        raise _Untranslatable
+    if condition["op"] in {"in", "not_in"}:
+        if not isinstance(value, list) or not value:
+            raise _Untranslatable
+        shown = ", ".join(_plain_scalar(item) for item in value)
+    else:
+        shown = _plain_scalar(value)
+    return f"{field} {op} {shown}"
+
+
+def _plain_scalar(value: Any) -> str:
+    if isinstance(value, bool) or value is None:
+        return json.dumps(value)
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    raise _Untranslatable
+
+
+_APPROVER_FIELDS = {
+    "user": ("user_id", "user"),
+    "org_role": ("role", "organization role"),
+    "team": (("team_slug", "team_id"), "team"),
+    "approver_group": (("group_slug", "group_id"), "approver group"),
+    "email": ("email", "email"),
+    "service_principal": ("service_principal_id", "service principal"),
+}
+_APPROVAL_KEYS = {
+    "type", "user_id", "role", "team_id", "team_slug", "group_id", "group_slug", "email",
+    "service_principal_id", "min_approvals", "separation_of_duties", "timeout_seconds",
+    "verification",
+}
+
+
+def _plain_approval(requirement: Any) -> tuple[str, list[str]]:
+    if not isinstance(requirement, Mapping) or set(requirement) - _APPROVAL_KEYS:
+        raise _Untranslatable
+    spec = _APPROVER_FIELDS.get(requirement.get("type"))
+    if spec is None:
+        raise _Untranslatable
+    keys, noun = spec
+    keys = keys if isinstance(keys, tuple) else (keys,)
+    present = [key for key in keys if requirement.get(key) is not None]
+    if len(present) != 1:
+        raise _Untranslatable
+    approver = f"{noun} {_plain_text(requirement[present[0]])}"
+    count = requirement.get("min_approvals", 1)
+    if type(count) is not int or count < 1:
+        raise _Untranslatable
+    if count > 1:
+        approver = f"{count} approvals from {approver}"
+    requires = _plain_verification(requirement.get("verification"))
+    if requirement.get("separation_of_duties") is True:
+        requires.append("approver is not the requester")
+    elif requirement.get("separation_of_duties") not in (None, False):
+        raise _Untranslatable
+    requires.extend(_plain_timeout(requirement.get("timeout_seconds")))
+    return approver, requires
+
+
+def _plain_owner(attestation: Any) -> tuple[str, list[str]]:
+    if (
+        not isinstance(attestation, Mapping)
+        or set(attestation) - {"attestor", "timeout_seconds", "verification"}
+        or attestation.get("attestor") != "project_owner"
+    ):
+        raise _Untranslatable
+    requires = _plain_verification(attestation.get("verification"))
+    requires.extend(_plain_timeout(attestation.get("timeout_seconds")))
+    return "project owner", requires
+
+
+def _plain_verification(verification: Any) -> list[str]:
+    if verification is None:
+        return []
+    if not isinstance(verification, Mapping) or set(verification) - {
+        "require", "security_key", "idp_level", "version"
+    }:
+        raise _Untranslatable
+    checks = verification.get("require")
+    if not isinstance(checks, list) or not checks or set(checks) - {"security_key", "idp_level"}:
+        raise _Untranslatable
+    out = []
+    if "security_key" in checks:
+        key = verification.get("security_key")
+        if not isinstance(key, Mapping) or set(key) - {"authenticator_class"} or key.get(
+            "authenticator_class", "hardware_attested"
+        ) != "hardware_attested":
+            raise _Untranslatable
+        out.append("hardware security key")
+    if "idp_level" in checks:
+        level = verification.get("idp_level")
+        acr = level.get("accepted_acr") if isinstance(level, Mapping) else None
+        if not isinstance(acr, list) or not acr or not all(isinstance(a, str) for a in acr):
+            raise _Untranslatable
+        out.append("identity-provider sign-in level " + " or ".join(acr))
+    return out
+
+
+def _plain_timeout(seconds: Any) -> list[str]:
+    if seconds is None:
+        return []
+    if type(seconds) is not int or seconds <= 0:
+        raise _Untranslatable
+    if seconds % 3600 == 0:
+        amount, unit = seconds // 3600, "hour"
+    elif seconds % 60 == 0:
+        amount, unit = seconds // 60, "minute"
+    else:
+        amount, unit = seconds, "second"
+    return [f"decision within {amount} {unit}{'' if amount == 1 else 's'}"]
+
+
+def _plain_text(value: Any) -> str:
+    if not isinstance(value, str) or not value:
+        raise _Untranslatable
+    return value
 
 
 def _display_money(amount: int, currency: str) -> str:

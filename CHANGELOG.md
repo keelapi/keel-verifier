@@ -1,5 +1,41 @@
 # Changelog
 
+## 3.40.0 (2026-12-01)
+
+### Easier-to-read AI Permit report
+
+- `keel-verify <file>` puts one blank line before every section (Decision,
+  Change, Policy, Approval, Execution, Integrity, Boundary and the footer).
+- The signed policy rule is shown in plain words: `When`, `Then`,
+  `Approver` and `Requires`. Only rule shapes that translate exactly are
+  rewritten: `allow`, `deny` and `require_human_review` with `eq`, `neq`,
+  `in`, `not_in` and comparison conditions (one level of `all` or `any`),
+  a project-owner review or a typed approver (user, organization role, team,
+  approver group, email or service principal), a hardware security key, an
+  identity-provider sign-in level, separation of duties and a decision
+  timeout. Anything else is shown as indented JSON under `Rule text`, never
+  guessed.
+- New `--details`: adds the exact signed rule as indented JSON, every claim
+  with its verdict, reason code and whether it is required, and untruncated
+  principal identifiers. The checks, verdict and exit code are the same with
+  or without it. `--json` is unchanged.
+
+### Security-key approvals
+
+- A counted security-key vote (`permit.review_key_vote.v1`) now reads
+  `Hardware security key independently verified for this approval` (or
+  `Approval signature verified · Hardware origin unproven`) in the text
+  report, with `key-to-approver link attested by Keel`. 3.39.0 printed the
+  generic `Transaction-bound signature independently verified` line for it.
+  A review-sheet transaction signature keeps that line.
+- An execution Permit shows Keel's dispatch-time check that the key was still
+  active (`Security key still active at dispatch`).
+
+### TSA trust
+
+- Refreshed the release-pinned DigiCert CRL snapshots. The bundle's CRL
+  refresh deadline moves from 2026-12-09T16:40:26Z to 2026-12-16T16:40:26Z.
+
 ## 3.39.0 (2026-11-30)
 
 ### Security-key proof for reviewed approvals

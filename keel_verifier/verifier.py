@@ -18634,6 +18634,7 @@ def _cmd_export(args: argparse.Namespace) -> int:
                     args.export_file,
                     trust_root_source=_key_manifest_source_for_args(args),
                 ),
+                details=bool(getattr(args, "details", False)),
             )
         )
         return report.exit_code
