@@ -576,7 +576,7 @@ def _cmd_permit_package(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return cmd_export(nested)
-        print(render_human(payload, session=session))
+        print(render_human(payload, session=session, details=bool(getattr(args, "details", False))))
         print()
         print("Package")
         print("  Inventory: verified")
@@ -755,6 +755,14 @@ def _build_parser() -> argparse.ArgumentParser:
     p_export.add_argument("--tsa-ca-bundle", metavar="PEM", help="Offline CA bundle used to authenticate RFC 3161 tokens on the signed decision.")
     p_export.add_argument("--openings", metavar="FILE", help="Check an external selective-disclosure array against signed commitments.")
     p_export.add_argument("--json", action="store_true", dest="as_json")
+    p_export.add_argument(
+        "--details",
+        action="store_true",
+        help=(
+            "Add the exact signed rule as indented JSON, every claim with its verdict "
+            "and reason code, and full identifiers to the AI Permit report."
+        ),
+    )
     p_export.add_argument(
         "--report",
         action="store_true",

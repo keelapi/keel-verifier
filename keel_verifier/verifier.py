@@ -18634,6 +18634,7 @@ def _cmd_export(args: argparse.Namespace) -> int:
                     args.export_file,
                     trust_root_source=_key_manifest_source_for_args(args),
                 ),
+                details=bool(getattr(args, "details", False)),
             )
         )
         return report.exit_code
@@ -19049,7 +19050,7 @@ TSA_TRUST_BUNDLE_V1_PATH = (
     / "tsa_trust_bundle_v1.json"
 )
 TSA_TRUST_BUNDLE_V1_HASH = (
-    "sha256:44056b00d50a116e61915ca6a1e6560663ebf079bb6835e0765098d907e94bf3"
+    "sha256:b8061f7dcf22d44ba1413f32a0a25473056832941c810958636cf152207b4d5f"
 )
 
 

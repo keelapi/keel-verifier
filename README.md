@@ -103,6 +103,12 @@ not authority: the verifier rejects unsafe paths, duplicate or unlisted members,
 digest/size divergence, ambiguous roles, and pointer substitution before it
 adjudicates the signed evidence.
 
+The default report states the signed policy rule in plain words (When, Then,
+Approver, Requires) and falls back to indented JSON for any rule it cannot
+translate exactly. Add `--details` for the exact signed rule as indented JSON,
+every claim with its verdict and reason code, and full identifiers; the
+verdict and exit code do not change.
+
 Use `--json` for the structured verification report plus regenerated human
 artifact. Use `--raw` for the legacy technical evidence output. Raw signed
 evidence, canonical bytes, hex/Base64, signatures, digests, and contract pins
