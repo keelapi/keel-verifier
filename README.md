@@ -483,8 +483,13 @@ keel-verify checkpoint checkpoint.json --require-tsa-chain
 ```
 
 This uses OpenSSL 3.x with the release-pinned TSA trust bundle to verify the
-CMS signature, certificate chain, timestamping purpose, and bundled CRL snapshot
-at `genTime`. `--tsa-ca-bundle` remains available for custom CA material, but
+CMS signature, certificate chain, timestamping purpose, and revocation status at
+`genTime`. The bundle keeps every DigiCert and GlobalSign CRL snapshot it has
+shipped (append-only), so a receipt is checked against a snapshot whose
+`thisUpdate..nextUpdate` window covers its `genTime`, and against every later
+snapshot for revocations; a newer verifier never strands an older receipt. A
+`genTime` no bundled snapshot covers fails closed with
+`not_validated_revocation_snapshot_stale`. `--tsa-ca-bundle` remains available for custom CA material, but
 custom bundles are reported as `not_validated` unless release-pinned CRLs cover
 that chain. When the release-pinned chain validates, the timestamp is a
 cryptographically-validated external timestamp.

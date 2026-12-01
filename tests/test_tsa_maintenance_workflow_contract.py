@@ -21,6 +21,9 @@ def test_only_proof_complete_tsa_refresh_workflow_remains() -> None:
     required_proofs = (
         "repository: keelapi/keel-permit",
         "refresh_tsa_trust_bundle.py --dry-run",
+        # Refreshes append: the proof compares against the pre-refresh bundle.
+        "--baseline /tmp/tsa-baseline-bundle.json",
+        "git status --porcelain",
         "generate_release_manifest.py embedded",
         "ruff check .",
         "check_historical_compatibility_corpus.py --run",

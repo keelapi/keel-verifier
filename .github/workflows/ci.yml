@@ -78,7 +78,9 @@ jobs:
           -k "real_cert_negative
           or revocation_real_crl_boundaries
           or release_pinned_public_ca_receipts_validate_offline
-          or release_pinned_public_ca_receipt_tamper_rejects_imprint"
+          or release_pinned_public_ca_receipt_tamper_rejects_imprint
+          or frozen_2026_11_20
+          or history"
           -rs
 
       - name: Run pytest

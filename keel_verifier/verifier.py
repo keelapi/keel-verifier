@@ -19050,7 +19050,7 @@ TSA_TRUST_BUNDLE_V1_PATH = (
     / "tsa_trust_bundle_v1.json"
 )
 TSA_TRUST_BUNDLE_V1_HASH = (
-    "sha256:b8061f7dcf22d44ba1413f32a0a25473056832941c810958636cf152207b4d5f"
+    "sha256:3d9e9d157342b4113e67b9c1c77782ec1a0de1bb5debd7aef64bef936dcaaebf"
 )
 
 
@@ -19323,6 +19323,19 @@ def _load_tsa_trust_bundle() -> dict[str, Any]:
             crl_bytes.append(data)
             crls.append(_load_pem_crl(data))
 
+    # The bundle keeps every CRL snapshot it has ever shipped. Each one must
+    # still be signed by a vendored issuer certificate: the hash pins prove the
+    # bytes are the ones released, this proves the release only ever admitted
+    # CA-signed revocation data.
+    for crl in crls:
+        issuers = [cert for cert in certificates if _cert_name_equal(cert.subject, crl.issuer)]
+        if not any(_crl_signed_by(crl, issuer) for issuer in issuers):
+            return _tsa_trust_bundle_error(
+                "TSA trust bundle CRL snapshot is not signed by a vendored issuer: "
+                f"{crl.issuer.rfc4514_string()} lastUpdate "
+                f"{_datetime_to_z(crl.last_update_utc)}"
+            )
+
     return {
         "ok": True,
         "id": TSA_TRUST_BUNDLE_ID,
@@ -19475,11 +19488,26 @@ def _build_certificate_chain(
     return chain
 
 
-def _issuer_crl_for_cert(cert: Any, crls: list[Any]) -> Any | None:
-    for crl in crls:
-        if _cert_name_equal(crl.issuer, cert.issuer):
-            return crl
-    return None
+def _issuer_crls_for_cert(cert: Any, crls: list[Any]) -> list[Any]:
+    """Return every bundled CRL snapshot published by ``cert``'s issuer."""
+    return [crl for crl in crls if _cert_name_equal(crl.issuer, cert.issuer)]
+
+
+def _crl_signed_by(crl: Any, issuer_cert: Any) -> bool:
+    try:
+        return bool(crl.is_signature_valid(issuer_cert.public_key()))
+    except Exception:
+        return False
+
+
+def _crl_covers(crl: Any, gen_time: datetime) -> bool:
+    last_update = crl.last_update_utc
+    next_update = crl.next_update_utc
+    return (
+        last_update is not None
+        and next_update is not None
+        and last_update <= gen_time < next_update
+    )
 
 
 def _crl_invalidity_date(revoked_cert: Any) -> datetime | None:
@@ -19511,40 +19539,45 @@ def _check_release_pinned_revocation(
             "release-pinned TSA certificate chain could not be resolved",
         )
 
+    # Snapshot selection (keel.tsa_trust_bundle.v1 crl_selection_rule): the
+    # bundle keeps every CRL snapshot ever shipped, so a receipt is judged
+    # against the issuer's snapshot history rather than only the newest one.
+    #   1. Revocation: EVERY snapshot from the issuer is consulted, whatever
+    #      its window. Any entry for the certificate with revocationDate or
+    #      invalidityDate at or before genTime invalidates the chain. Later
+    #      snapshots carry later knowledge (e.g. a backdated keyCompromise
+    #      invalidityDate), so keeping history can only add revocations, never
+    #      hide one.
+    #   2. Coverage: at least one snapshot must satisfy
+    #      thisUpdate <= genTime < nextUpdate. Without one the revocation status
+    #      at genTime is unknown and the check fails closed as stale.
     for cert in chain[:-1]:
-        crl = _issuer_crl_for_cert(cert, crls)
-        if crl is None:
+        issuer_crls = _issuer_crls_for_cert(cert, crls)
+        if not issuer_crls:
             return (
                 False,
                 "not_validated_revocation_snapshot_missing",
                 "release-pinned CRL snapshot is missing for a TSA chain issuer",
             )
-        last_update = crl.last_update_utc
-        next_update = crl.next_update_utc
-        if (
-            last_update is None
-            or next_update is None
-            or last_update > gen_time
-            or next_update <= gen_time
-        ):
+        for crl in issuer_crls:
+            revoked_cert = crl.get_revoked_certificate_by_serial_number(cert.serial_number)
+            if revoked_cert is None:
+                continue
+            effective_dates = [revoked_cert.revocation_date_utc]
+            invalidity_date = _crl_invalidity_date(revoked_cert)
+            if invalidity_date is not None:
+                effective_dates.append(invalidity_date)
+            if any(date <= gen_time for date in effective_dates):
+                return (
+                    False,
+                    "tsa_certificate_revoked_at_gentime",
+                    "TSA certificate was revoked or invalid at TSA genTime",
+                )
+        if not any(_crl_covers(crl, gen_time) for crl in issuer_crls):
             return (
                 False,
                 "not_validated_revocation_snapshot_stale",
-                "release-pinned CRL snapshot does not cover TSA genTime",
-            )
-        revoked_cert = crl.get_revoked_certificate_by_serial_number(cert.serial_number)
-        if revoked_cert is None:
-            continue
-        revocation_date = revoked_cert.revocation_date_utc
-        invalidity_date = _crl_invalidity_date(revoked_cert)
-        effective_dates = [revocation_date]
-        if invalidity_date is not None:
-            effective_dates.append(invalidity_date)
-        if any(date <= gen_time for date in effective_dates):
-            return (
-                False,
-                "tsa_certificate_revoked_at_gentime",
-                "TSA certificate was revoked or invalid at TSA genTime",
+                "no release-pinned CRL snapshot covers TSA genTime",
             )
     return True, None, None
 
