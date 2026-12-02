@@ -22,6 +22,7 @@ COLLECTION = "inspection.collection.v1"
 SERVICE = "inspection.service_history.v1"
 EXPORT = "inspection.export.v1"
 REVOCATION = "inspection.revocation.v1"
+MONITOR = "inspection.monitor.v1"
 OPERATION = "annotation.append"
 AUDIENCE = "inspection-records"
 
@@ -204,6 +205,23 @@ def _monitor_timing_refusal(decision: dict, lease: dict, expires: int, missing: 
     return None
 
 
+def _monitor_observation(envelope: dict, key: str) -> dict:
+    observation = signed_payload(envelope, key, MONITOR)
+    require(set(observation) == {"type", "lease_id", "version", "expires", "reason", "policy"}
+            and all(type(observation[field]) is int and 0 < observation[field] < 2**53
+                    for field in ("version", "expires"))
+            and all(type(observation[field]) is str and observation[field] and observation[field].isascii()
+                    for field in ("lease_id", "reason")),
+            "invalid observation shape")
+    policy = observation["policy"]
+    require(isinstance(policy, dict)
+            and set(policy) == {"blocked", "deferred", "review", "audit", "status"}
+            and all(type(policy[field]) is bool for field in ("review", "audit", "status"))
+            and all(isinstance(policy[field], list) and all(type(source) is str and source.isascii() for source in policy[field])
+                    for field in ("blocked", "deferred")), "invalid monitor policy shape")
+    return observation
+
+
 def _verify_controls(decision: dict, lease: dict, trust: dict,
                      issued_revocations: list, state: dict, clock_evidence_missing: list) -> None:
     kind = decision["decision"]
@@ -214,11 +232,8 @@ def _verify_controls(decision: dict, lease: dict, trust: dict,
         require(decision["old_policy"] == old, "prior policy digest mismatch")
         prior_version = state["monitor_version"]
         try:
-            observation = signed_payload(decision["observation"], trust["monitor"], "inspection.monitor.v1")
-            current = (observation["lease_id"] == lease["id"] and type(observation["version"]) is int
-                       and observation["version"] > prior_version
-                       and type(observation["reason"]) is str and bool(observation["reason"])
-                       and type(observation["expires"]) is int and observation["expires"] > 0)
+            observation = _monitor_observation(decision["observation"], trust["monitor"])
+            current = observation["lease_id"] == lease["id"] and observation["version"] > prior_version
         except INVALID:
             current = False
         refusal = "invalid_observation"
@@ -279,6 +294,22 @@ def verify_inspection_export(envelope: dict, trust: dict) -> dict:
         return _verify_export(envelope, trust)
     except INVALID as exc:
         return {"verdict": "invalid", "reason": str(exc) or type(exc).__name__, "actions": []}
+
+
+def _rejected_service_snapshots(bundle: dict, trust: dict) -> list[dict]:
+    records = bundle.get("rejected_service_snapshots", [])
+    require(isinstance(records, list), "invalid rejected service snapshot list")
+    rejected = {}
+    for record in records:
+        require(set(record) == {"digest", "reason", "snapshot"}, "invalid rejected service snapshot record")
+        snapshot = record["snapshot"]
+        observed = signed_payload(snapshot, trust["service"], SERVICE)
+        fingerprint = record["digest"]
+        require(observed["project"] == trust["project"] and fingerprint == digest(snapshot)
+                and fingerprint not in rejected and type(record["reason"]) is str and bool(record["reason"]),
+                "invalid rejected service snapshot binding")
+        rejected[fingerprint] = {"digest": fingerprint, "reason": record["reason"]}
+    return list(rejected.values())
 
 
 def _verify_export(envelope: dict, trust: dict) -> dict:
@@ -376,19 +407,23 @@ def _verify_export(envelope: dict, trust: dict) -> dict:
                                                                - set(chain)),
                           "tail": "unknown"}
     history = bundle.get("history")
+    observation_closed = None
     unbound_arrivals = []
     if history is not None:
         observation = signed_payload(history, trust["service"], SERVICE)
         require(observation["audience"] == AUDIENCE and observation["operator"] == "Keel"
                 and observation["project"] == trust["project"]
                 and type(observation["closed"]) is bool, "wrong service observer")
+        observation_closed = observation["closed"]
         unbound_arrivals = check_history(observation, leases, statuses, chains, actions, gaps, trust,
                                          revocations, clock_evidence_missing)
-    return {"verdict": "incomplete" if clock_evidence_missing or any(gap["missing"] for gap in gaps.values())
-            or history is None or any(action["change"] == "unknown" for action in actions.values())
-            else "verified", "coverage": gaps, "actions": list(actions.values()),
-            "unbound_service_arrivals": unbound_arrivals,
-            "clock_evidence_missing": clock_evidence_missing}
+    rejected = _rejected_service_snapshots(bundle, trust)
+    incomplete = (clock_evidence_missing or any(gap["missing"] for gap in gaps.values())
+                  or not observation_closed or any(action["change"] == "unknown" for action in actions.values()))
+    return {"verdict": "invalid" if rejected else "incomplete" if incomplete else "verified",
+            "coverage": gaps, "actions": list(actions.values()), "observation_closed": observation_closed,
+            "unbound_service_arrivals": unbound_arrivals, "clock_evidence_missing": clock_evidence_missing,
+            "rejected_service_snapshots": rejected}
 
 
 def check_history(observation: dict, leases: dict, statuses: dict, chains: dict, actions: dict,
