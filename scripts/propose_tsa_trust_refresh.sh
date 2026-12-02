@@ -36,8 +36,9 @@ printf '%s\n' \
   '' \
   'Scheduled maintenance. Each CRL was accepted only after its issuer matched' \
   'the vendored issuer certificate and its signature verified against that' \
-  "certificate's public key. Coupled real-crypto receipt fixtures were" \
-  're-minted so their fixed genTime falls inside the new CRL window.' \
+  "certificate's public key. Snapshots are appended; none already shipped" \
+  'was removed or rewritten. The live receipt fixtures were re-minted inside' \
+  'the new CRL windows; the frozen historical receipts still validate.' \
   '' \
   'Proposed for review; trust material is not merged automatically.' \
   > "${WORK}/commit.txt"
@@ -45,7 +46,8 @@ git commit -F "${WORK}/commit.txt"
 git push --force origin "HEAD:refs/heads/${BRANCH}"
 
 {
-  echo 'Scheduled refresh of the release-pinned TSA CRL snapshots.'
+  echo 'Scheduled append of new release-pinned TSA CRL snapshots. Every snapshot'
+  echo 'already shipped stays in the bundle (append-only history).'
   echo
   if [ -f "${DIFF_SUMMARY}" ]; then
     cat "${DIFF_SUMMARY}"
@@ -56,6 +58,8 @@ git push --force origin "HEAD:refs/heads/${BRANCH}"
   echo '- A CRL entered the bundle only after its issuer matched the **vendored**'
   echo '  issuer certificate and its signature verified against that public key.'
   echo '  A wrong URL, stale mirror, or poisoned response cannot pass.'
+  echo '- The freshness guard ran with the pre-refresh bundle as baseline, so a'
+  echo '  dropped or rewritten historical snapshot fails before this PR opens.'
   echo '- The full verifier suite, Ruff, the historical compatibility corpus, and'
   echo '  the TSA real-crypto tests ran green against the refreshed bundle before'
   echo '  this PR opened.'

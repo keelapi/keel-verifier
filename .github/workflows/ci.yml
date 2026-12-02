@@ -25,6 +25,9 @@ jobs:
         with:
           path: keel-verifier
           persist-credentials: false
+          # Full history so the TSA freshness guard can read the base branch's
+          # trust bundle as its append-only baseline.
+          fetch-depth: 0
 
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -69,8 +72,30 @@ jobs:
       - name: Run canonical drift lock
         run: pytest -q tests/test_jcs_drift_lock.py
 
-      - name: Check TSA trust bundle freshness
-        run: python scripts/check_tsa_trust_bundle_freshness.py --min-valid-days 7
+      # The CRL snapshot history is append-only. Compare against the bundle on
+      # the branch being merged into (pull requests) or the previous tip of
+      # main (pushes), so no change can drop or rewrite a shipped snapshot.
+      - name: Check TSA trust bundle freshness and append-only history
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          BUNDLE=keel_verifier/data/tsa_trust/tsa_trust_bundle_v1.json
+          if [ "${EVENT_NAME}" = "pull_request" ]; then
+            BASE="origin/${BASE_REF}"
+          elif [ -n "${BEFORE_SHA}" ] \
+            && [ "${BEFORE_SHA}" != "0000000000000000000000000000000000000000" ] \
+            && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            BASE="${BEFORE_SHA}"
+          else
+            BASE="HEAD^1"
+          fi
+          echo "TSA trust bundle baseline: ${BASE}"
+          git show "${BASE}:${BUNDLE}" > "${RUNNER_TEMP}/tsa-baseline-bundle.json"
+          python scripts/check_tsa_trust_bundle_freshness.py --min-valid-days 7 \
+            --baseline "${RUNNER_TEMP}/tsa-baseline-bundle.json"
 
       - name: Run TSA trust real-crypto tests
         run: >-
@@ -78,8 +103,13 @@ jobs:
           -k "real_cert_negative
           or revocation_real_crl_boundaries
           or release_pinned_public_ca_receipts_validate_offline
-          or release_pinned_public_ca_receipt_tamper_rejects_imprint"
+          or release_pinned_public_ca_receipt_tamper_rejects_imprint
+          or frozen_2026_11_20
+          or history"
           -rs
+
+      - name: Run TSA chain resolution tests
+        run: pytest -q tests/test_tsa_chain_resolution.py -rs
 
       - name: Run pytest
         run: pytest -q

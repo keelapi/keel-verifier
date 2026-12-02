@@ -1,9 +1,17 @@
-"""Refresh the release-pinned TSA CRL snapshots in the trust bundle.
+"""Append fresh release-pinned TSA CRL snapshots to the trust bundle.
 
 The bundled CRLs expire on the CAs' own schedule (GlobalSign ~13 days, DigiCert
 ~21 days), while CI guards a 7-day freshness window. Without this script the
 bundle rots silently and blocks every keel-verifier release until someone
 notices, so refreshing is a routine chore rather than an incident.
+
+History is append-only. A receipt is revocation-validated against any bundled
+snapshot whose thisUpdate..nextUpdate window covers its genTime, so replacing
+the previous snapshot would strand every receipt minted in its window. Each
+refresh therefore ADDS a snapshot under
+``<provider>/crl_history/<series>/<thisUpdate>.crl.pem`` and never removes or
+rewrites one. ``--import-crl`` admits archived snapshots (for example from git
+history) through the same verification.
 
 Safety: a downloaded CRL is only accepted when its issuer matches the vendored
 issuer certificate's subject AND its signature verifies against that
@@ -14,6 +22,7 @@ fails verification and the refresh aborts.
 Usage:
     python scripts/refresh_tsa_trust_bundle.py            # refresh in place
     python scripts/refresh_tsa_trust_bundle.py --dry-run  # verify only
+    python scripts/refresh_tsa_trust_bundle.py --import-crl a.crl b.crl
 """
 
 from __future__ import annotations
@@ -43,27 +52,28 @@ RECEIPTS_FIXTURE = REPO_ROOT / "tests" / "fixtures" / "tsa" / "public_ca_receipt
 # the CRLDistributionPoints of those issued certificates, so a root's CRL URL is
 # discoverable from the intermediate, but an intermediate's own CRL URL is only
 # found in leaf TSA certificates. Candidates are therefore listed per CRL and
-# every candidate is signature-verified before acceptance.
+# every candidate is signature-verified before acceptance. Keys are CRL series
+# (``<provider>/<issuing CA>``), one per CRL-publishing issuer.
 CANDIDATE_URLS: dict[str, list[str]] = {
-    "digicert/trusted_root_g4.crl.pem": [
+    "digicert/trusted_root_g4": [
         "http://crl3.digicert.com/DigiCertTrustedRootG4.crl",
     ],
-    "digicert/assured_id_root_ca.crl.pem": [
+    "digicert/assured_id_root_ca": [
         "http://crl3.digicert.com/DigiCertAssuredIDRootCA.crl",
     ],
-    "digicert/trusted_g4_timestamping_rsa4096_sha256_2025_ca1.crl.pem": [
+    "digicert/trusted_g4_timestamping_rsa4096_sha256_2025_ca1": [
         "http://crl3.digicert.com/DigiCertTrustedG4TimeStampingRSA4096SHA2562025CA1.crl",
     ],
-    "globalsign/timestamping_root_r45.crl.pem": [
+    "globalsign/timestamping_root_r45": [
         "http://crl.globalsign.com/timestamprootr45.crl",
     ],
-    "globalsign/root_r6.crl.pem": [
+    "globalsign/root_r6": [
         "http://crl.globalsign.com/root-r6.crl",
     ],
     # Read from the CRLDistributionPoints of a live leaf certificate returned by
     # GlobalSign's public TSA (rfc3161timestamp.globalsign.com/advanced); an
     # intermediate's own CRL URL appears nowhere else.
-    "globalsign/offline_r45_timestamping_ca_2025.crl.pem": [
+    "globalsign/offline_r45_timestamping_ca_2025": [
         "http://crl.globalsign.com/gsoffliner45timestampca2025.crl",
     ],
 }
@@ -77,12 +87,15 @@ def _sha256(data: bytes) -> str:
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
-def _issuer_certificate(bundle: dict[str, Any], issuer_dn: str) -> x509.Certificate:
+def _issuer_certificate(
+    bundle: dict[str, Any], issuer_dn: str, *, trust_dir: Path | None = None
+) -> x509.Certificate:
+    trust_dir = TSA_TRUST if trust_dir is None else trust_dir
     for entry in bundle["files"]:
         if entry.get("kind") == "crl":
             continue
         if entry.get("subject") == issuer_dn:
-            return x509.load_pem_x509_certificate((TSA_TRUST / entry["path"]).read_bytes())
+            return x509.load_pem_x509_certificate((trust_dir / entry["path"]).read_bytes())
     raise SystemExit(f"no vendored issuer certificate for {issuer_dn!r}")
 
 
@@ -145,9 +158,9 @@ def _token_and_gen_time(response_der: bytes, content_hash_hex: str) -> tuple[byt
 def refresh_receipts(
     *, windows: dict[str, tuple[dt.datetime, dt.datetime]], dry_run: bool
 ) -> list[str]:
-    """Re-mint the public-CA receipt fixtures so their genTime lands in the new
-    CRL windows. Refreshing the CRLs forward otherwise invalidates them: the
-    verifier requires last_update <= genTime < next_update for every chain CRL."""
+    """Re-mint the live public-CA receipt fixtures inside the newest CRL windows,
+    so CI keeps proving the newest snapshots end to end. Older receipts stay
+    valid through the appended history and are deliberately not re-minted."""
     fixture = json.loads(RECEIPTS_FIXTURE.read_text(encoding="utf-8"))
     now = dt.datetime.now(dt.timezone.utc)
     failures: list[str] = []
@@ -183,21 +196,221 @@ def refresh_receipts(
     return failures
 
 
+class SnapshotError(Exception):
+    """A CRL that must not enter the bundle."""
+
+
+def _crl_number(crl: x509.CertificateRevocationList) -> str | None:
+    try:
+        return str(crl.extensions.get_extension_for_class(x509.CRLNumber).value.crl_number)
+    except x509.ExtensionNotFound:
+        return None
+
+
+def _series_issuer(bundle: dict[str, Any], series: str) -> str:
+    for entry in bundle["files"]:
+        if entry.get("kind") == "crl" and entry.get("series") == series:
+            return entry["issuer"]
+    raise SystemExit(f"bundle has no CRL series {series!r}")
+
+
+def _series_entries(bundle: dict[str, Any], series: str) -> list[dict[str, Any]]:
+    return [
+        entry
+        for entry in bundle["files"]
+        if entry.get("kind") == "crl" and entry.get("series") == series
+    ]
+
+
+def _latest_entry(entries: list[dict[str, Any]]) -> dict[str, Any] | None:
+    return max(entries, key=lambda entry: entry["last_update"], default=None)
+
+
+def snapshot_path(series: str, crl: x509.CertificateRevocationList) -> str:
+    provider, _, name = series.partition("/")
+    stamp = crl.last_update_utc.astimezone(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return f"{provider}/crl_history/{name}/{stamp}.crl.pem"
+
+
+def append_snapshot(
+    bundle: dict[str, Any],
+    *,
+    series: str,
+    crl: x509.CertificateRevocationList,
+    source_url: str,
+    pending: dict[str, bytes],
+    trust_dir: Path | None = None,
+) -> str:
+    """Admit one CRL into the series history. Returns "added" or "present".
+
+    Raises SnapshotError unless the CRL is issued AND signed by the vendored
+    issuer certificate. Never removes or rewrites an existing snapshot.
+
+    Nothing is written here: the PEM bytes of an added snapshot are queued in
+    ``pending`` (keyed by bundle-relative path) and only ``write_bundle``
+    puts them on disk, once every check of the run has passed.
+    """
+    issuer_dn = _series_issuer(bundle, series)
+    issuer_cert = _issuer_certificate(bundle, issuer_dn, trust_dir=trust_dir)
+    if crl.issuer != issuer_cert.subject:
+        raise SnapshotError(f"{series}: issuer mismatch")
+    if not crl.is_signature_valid(issuer_cert.public_key()):
+        raise SnapshotError(f"{series}: SIGNATURE INVALID")
+    if crl.next_update_utc is None or crl.next_update_utc <= crl.last_update_utc:
+        raise SnapshotError(f"{series}: CRL has no usable nextUpdate")
+
+    pem = crl.public_bytes(Encoding.PEM)
+    digest = _sha256(pem)
+    relative = snapshot_path(series, crl)
+    for entry in bundle["files"]:
+        if entry.get("kind") != "crl":
+            continue
+        if entry["sha256"] == digest:
+            return "present"
+        if entry["path"] == relative:
+            raise SnapshotError(
+                f"{series}: a different snapshot with thisUpdate "
+                f"{_z(crl.last_update_utc)} is already bundled"
+            )
+    pending[relative] = pem
+    bundle["files"].append({
+        "crl_number": _crl_number(crl),
+        "issuer": issuer_dn,
+        "kind": "crl",
+        "last_update": _z(crl.last_update_utc),
+        "next_update": _z(crl.next_update_utc),
+        "path": relative,
+        "provider": series.partition("/")[0],
+        "series": series,
+        "sha256": digest,
+        "source_url": source_url,
+    })
+    return "added"
+
+
+def refresh_required_before(bundle: dict[str, Any]) -> dt.datetime:
+    """Earliest nextUpdate among each series' newest snapshot."""
+    series_names = sorted({e["series"] for e in bundle["files"] if e.get("kind") == "crl"})
+    deadlines = []
+    for series in series_names:
+        latest = _latest_entry(_series_entries(bundle, series))
+        assert latest is not None
+        deadlines.append(dt.datetime.fromisoformat(latest["next_update"].replace("Z", "+00:00")))
+    return min(deadlines)
+
+
+def _atomic_write(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}")
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def write_snapshots(pending: dict[str, bytes], *, trust_dir: Path | None = None) -> None:
+    """Write queued snapshot PEMs; on any failure remove the ones written."""
+    trust_dir = TSA_TRUST if trust_dir is None else trust_dir
+    written: list[Path] = []
+    try:
+        for relative, pem in sorted(pending.items()):
+            target = trust_dir / relative
+            _atomic_write(target, pem)
+            written.append(target)
+    except BaseException:
+        for target in written:
+            target.unlink(missing_ok=True)
+        raise
+
+
+def write_bundle(
+    bundle: dict[str, Any],
+    *,
+    now: dt.datetime,
+    pending: dict[str, bytes],
+    trust_dir: Path | None = None,
+) -> str:
+    """Write the queued snapshots, then the manifest, then the pinned hash.
+
+    Called only after every check of the run passed, so a failed refresh never
+    leaves snapshot files on disk that the manifest does not list.
+    """
+    write_snapshots(pending, trust_dir=trust_dir)
+    certs = [entry for entry in bundle["files"] if entry.get("kind") != "crl"]
+    crls = sorted(
+        (entry for entry in bundle["files"] if entry.get("kind") == "crl"),
+        key=lambda entry: (entry["series"], entry["last_update"]),
+    )
+    bundle["files"] = certs + crls
+    bundle["generated_at"] = _z(now)
+    bundle["validation"]["crl_refresh_required_before"] = _z(refresh_required_before(bundle))
+    serialized = json.dumps(bundle, indent=2, sort_keys=True) + "\n"
+    _atomic_write(BUNDLE, serialized.encode("utf-8"))
+
+    digest = _sha256(BUNDLE.read_bytes())
+    source = VERIFIER.read_text(encoding="utf-8")
+    start = source.index("TSA_TRUST_BUNDLE_V1_HASH = (")
+    end = source.index(")", start)
+    updated = f'TSA_TRUST_BUNDLE_V1_HASH = (\n    "{digest}"\n'
+    _atomic_write(VERIFIER, (source[:start] + updated + source[end:]).encode("utf-8"))
+    return digest
+
+
+def import_crls(paths: list[Path], *, dry_run: bool) -> int:
+    bundle = json.loads(BUNDLE.read_text(encoding="utf-8"))
+    series_by_issuer = {
+        entry["issuer"]: entry["series"] for entry in bundle["files"] if entry.get("kind") == "crl"
+    }
+    added = 0
+    pending: dict[str, bytes] = {}
+    for path in paths:
+        crl = _load_crl(path.read_bytes())
+        if crl is None:
+            print(f"   {path}: not a parseable CRL")
+            return 1
+        issuer_dn = next(
+            (dn for dn, series in series_by_issuer.items()
+             if _issuer_certificate(bundle, dn).subject == crl.issuer),
+            None,
+        )
+        if issuer_dn is None:
+            print(f"   {path}: issuer {crl.issuer.rfc4514_string()} is not a bundled CRL series")
+            return 1
+        series = series_by_issuer[issuer_dn]
+        try:
+            outcome = append_snapshot(
+                bundle,
+                series=series,
+                crl=crl,
+                source_url=CANDIDATE_URLS[series][0],
+                pending=pending,
+            )
+        except SnapshotError as exc:
+            print(f"   {path}: REJECTED: {exc}")
+            return 1
+        print(f"   {path}: {outcome} ({series} {_z(crl.last_update_utc)})")
+        added += outcome == "added"
+    if added and not dry_run:
+        digest = write_bundle(bundle, now=dt.datetime.now(dt.timezone.utc), pending=pending)
+        print(f"\n   {added} snapshot(s) appended; TSA_TRUST_BUNDLE_V1_HASH -> {digest}")
+        print("   remember to regenerate the release manifest")
+    return 0
+
+
 def refresh(*, dry_run: bool, min_valid_days: int) -> int:
     bundle = json.loads(BUNDLE.read_text(encoding="utf-8"))
     now = dt.datetime.now(dt.timezone.utc)
     failures: list[str] = []
-    next_updates: list[dt.datetime] = []
     windows: dict[str, tuple[dt.datetime, dt.datetime]] = {}
+    added = 0
+    # Snapshots admitted in memory; written only after every check passes.
+    pending: dict[str, bytes] = {}
 
-    for entry in bundle["files"]:
-        if entry.get("kind") != "crl":
-            continue
-        path = entry["path"]
-        issuer_cert = _issuer_certificate(bundle, entry["issuer"])
-        print(f"   {path}")
+    for series in sorted({e["series"] for e in bundle["files"] if e.get("kind") == "crl"}):
+        print(f"   {series}")
         accepted = None
-        for url in CANDIDATE_URLS.get(path, []):
+        for url in CANDIDATE_URLS.get(series, []):
             raw = _fetch(url)
             if raw is None:
                 continue
@@ -205,66 +418,58 @@ def refresh(*, dry_run: bool, min_valid_days: int) -> int:
             if crl is None:
                 print(f"      {url} -> not a parseable CRL")
                 continue
-            if crl.issuer != issuer_cert.subject:
-                print(f"      {url} -> issuer mismatch (rejected)")
+            latest = _latest_entry(_series_entries(bundle, series))
+            if latest is not None and _z(crl.last_update_utc) < latest["last_update"]:
+                print(f"      {url} -> older than the newest bundled snapshot (ignored)")
                 continue
-            if not crl.is_signature_valid(issuer_cert.public_key()):
-                print(f"      {url} -> SIGNATURE INVALID (rejected)")
+            try:
+                outcome = append_snapshot(
+                    bundle, series=series, crl=crl, source_url=url, pending=pending
+                )
+            except SnapshotError as exc:
+                print(f"      {url} -> {exc} (rejected)")
                 continue
-            accepted = (url, crl)
+            accepted = (url, crl, outcome)
             break
 
         if accepted is None:
-            failures.append(path)
+            failures.append(series)
             print("      NO VERIFIED CRL OBTAINED")
             continue
 
-        url, crl = accepted
+        url, crl, outcome = accepted
+        added += outcome == "added"
         headroom = (crl.next_update_utc - now).days
-        print(f"      verified via {url}")
+        print(f"      verified via {url} ({outcome})")
         print(f"      next_update {_z(crl.next_update_utc)} ({headroom}d headroom)")
         if headroom < min_valid_days:
-            failures.append(f"{path} (only {headroom}d headroom)")
+            failures.append(f"{series} (only {headroom}d headroom)")
             continue
-        next_updates.append(crl.next_update_utc)
-        windows[path] = (crl.last_update_utc, crl.next_update_utc)
-
-        if not dry_run:
-            pem = crl.public_bytes(Encoding.PEM)
-            (TSA_TRUST / path).write_bytes(pem)
-            entry["last_update"] = _z(crl.last_update_utc)
-            entry["next_update"] = _z(crl.next_update_utc)
-            entry["sha256"] = _sha256(pem)
-            entry["source_url"] = url  # record it so the next refresh needs no guessing
+        windows[series] = (crl.last_update_utc, crl.next_update_utc)
 
     if failures:
         print("\n   FAILED to refresh: " + ", ".join(failures))
         return 1
 
-    # Receipts are coupled to the CRL windows: refreshing the CRLs forward
-    # invalidates any receipt whose fixed genTime now falls before last_update.
+    if not added:
+        print("\n   no new CRL snapshots upstream; bundle unchanged")
+        return 0
+
+    # The live receipt fixtures track the newest snapshots so CI keeps proving
+    # the current CRLs end to end. Older receipt fixtures are never re-minted:
+    # they prove the appended history still validates them.
     receipt_failures = refresh_receipts(windows=windows, dry_run=dry_run)
     if receipt_failures:
         print("\n   FAILED to refresh receipts: " + ", ".join(receipt_failures))
         return 1
 
     if dry_run:
-        print("\n   dry run: all CRLs and receipts verified, nothing written")
+        print(f"\n   dry run: {added} new snapshot(s) and receipts verified, nothing written")
         return 0
 
-    bundle["generated_at"] = _z(now)
-    bundle["validation"]["crl_refresh_required_before"] = _z(min(next_updates))
-    serialized = json.dumps(bundle, indent=2, sort_keys=True) + "\n"
-    BUNDLE.write_text(serialized, encoding="utf-8")
-
-    digest = _sha256(BUNDLE.read_bytes())
-    source = VERIFIER.read_text(encoding="utf-8")
-    start = source.index("TSA_TRUST_BUNDLE_V1_HASH = (")
-    end = source.index(")", start)
-    updated = f'TSA_TRUST_BUNDLE_V1_HASH = (\n    "{digest}"\n'
-    VERIFIER.write_text(source[:start] + updated + source[end:], encoding="utf-8")
-
-    print(f"\n   bundle rewritten; earliest next_update {_z(min(next_updates))}")
+    digest = write_bundle(bundle, now=now, pending=pending)
+    print(f"\n   {added} snapshot(s) appended; refresh required before "
+          f"{bundle['validation']['crl_refresh_required_before']}")
     print(f"   TSA_TRUST_BUNDLE_V1_HASH -> {digest}")
     print("   remember to regenerate the release manifest")
     return 0
@@ -274,7 +479,17 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--min-valid-days", type=int, default=7)
+    parser.add_argument(
+        "--import-crl",
+        nargs="+",
+        type=Path,
+        metavar="PATH",
+        help="append archived CRL files (DER or PEM) instead of fetching; each is "
+        "signature-verified against the vendored issuer certificate",
+    )
     args = parser.parse_args()
+    if args.import_crl:
+        return import_crls(args.import_crl, dry_run=args.dry_run)
     return refresh(dry_run=args.dry_run, min_valid_days=args.min_valid_days)
 
 

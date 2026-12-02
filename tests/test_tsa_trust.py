@@ -1232,7 +1232,7 @@ def test_release_pinned_revocation_stale_snapshot_fails_closed(tmp_path: Path) -
 
     assert ok is False
     assert reason_code == "not_validated_revocation_snapshot_stale"
-    assert "does not cover" in str(error)
+    assert "covers TSA genTime" in str(error)
 
 
 def test_release_pinned_revocation_future_snapshot_fails_closed(tmp_path: Path) -> None:
@@ -1253,7 +1253,7 @@ def test_release_pinned_revocation_future_snapshot_fails_closed(tmp_path: Path) 
 
     assert ok is False
     assert reason_code == "not_validated_revocation_snapshot_stale"
-    assert "does not cover" in str(error)
+    assert "covers TSA genTime" in str(error)
 
 
 def test_release_pinned_revocation_invalidity_before_gentime_fails(
@@ -1288,39 +1288,50 @@ def test_release_pinned_revocation_invalidity_before_gentime_fails(
     assert "revoked or invalid" in str(error)
 
 
+def _parse_z(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def _load_receipts(name: str) -> list[dict]:
+    return json.loads(
+        (REPO_ROOT / "tests" / "fixtures" / "tsa" / name).read_text(encoding="utf-8")
+    )["receipts"]
+
+
 @pytest.mark.parametrize("provider", ["digicert", "globalsign"])
 def test_release_pinned_revocation_real_crl_boundaries_bundle_window(
     provider: str,
 ) -> None:
-    """The shipped bundle covers exactly [latest lastUpdate, earliest nextUpdate).
+    """The shipped history covers exactly [first, last) for the provider chain.
 
-    The window comes from the bundle manifest's CRL entries for the provider,
-    not from the verifier's own chain building, so a revocation check that
-    skipped an issuer's CRL fails here. It is derived rather than hardcoded so
-    it keeps holding across scheduled CRL refreshes.
+    Each CRL series keeps every snapshot ever shipped. A chain is covered from
+    the latest series start (max over series of the oldest lastUpdate) to the
+    earliest series end (min over series of the newest nextUpdate). Bounds come
+    from the bundle manifest, not the verifier's own chain building, so a check
+    that skipped an issuer's series fails here; they are derived rather than
+    hardcoded so they keep holding as refreshes append snapshots.
     """
-    fixtures = json.loads(
-        (REPO_ROOT / "tests" / "fixtures" / "tsa" / "public_ca_receipts_v1.json")
-        .read_text(encoding="utf-8")
+    receipt = next(
+        item for item in _load_receipts("public_ca_receipts_v1.json")
+        if item["provider"] == provider
     )
-    receipt = next(item for item in fixtures["receipts"] if item["provider"] == provider)
     bundle = verifier._load_tsa_trust_bundle()
     assert bundle["ok"] is True
 
-    def parse_z(value: str) -> datetime:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
-
-    provider_crls = [
-        entry
-        for entry in bundle["manifest"]["files"]
-        if entry["kind"] == "crl" and entry["provider"] == provider
-    ]
-    assert len(provider_crls) >= 2
-    window_start = max(parse_z(entry["last_update"]) for entry in provider_crls)
-    window_end = min(parse_z(entry["next_update"]) for entry in provider_crls)
+    series: dict[str, list[dict]] = {}
+    for entry in bundle["manifest"]["files"]:
+        if entry["kind"] == "crl" and entry["provider"] == provider:
+            series.setdefault(entry["series"], []).append(entry)
+    assert len(series) >= 2
+    history_start = max(
+        min(_parse_z(entry["last_update"]) for entry in entries) for entries in series.values()
+    )
+    history_end = min(
+        max(_parse_z(entry["next_update"]) for entry in entries) for entries in series.values()
+    )
 
     details = verifier._extract_rfc3161_token_details(receipt["receipt_b64"])
-    assert window_start <= details["gen_time"] < window_end
+    assert history_start <= details["gen_time"] < history_end
 
     def check(gen_time: datetime) -> tuple[bool, str | None, str | None]:
         # Copy the extracted details so the signed receipt is never altered.
@@ -1330,13 +1341,347 @@ def test_release_pinned_revocation_real_crl_boundaries_bundle_window(
         )
 
     one_second = timedelta(seconds=1)
-    assert check(window_start) == (True, None, None)
-    assert check(window_end - one_second) == (True, None, None)
-    for outside in (window_start - one_second, window_end):
+    assert check(history_start) == (True, None, None)
+    assert check(history_end - one_second) == (True, None, None)
+    for outside in (history_start - one_second, history_end):
         ok, reason_code, error = check(outside)
         assert ok is False
         assert reason_code == "not_validated_revocation_snapshot_stale"
-        assert "does not cover" in str(error)
+        assert "covers TSA genTime" in str(error)
+
+
+# --- CRL snapshot history -------------------------------------------------
+#
+# Frozen copy of tests/fixtures/tsa/public_ca_receipts_v1.json as shipped with
+# keel-verifier 3.39.0 (git 2957c8da). 3.40.0 replaced the DigiCert CRL
+# snapshots and these genuine receipts stopped validating. They must never be
+# re-minted: they prove each refresh keeps the snapshots older receipts need.
+FROZEN_2026_11_20_FIXTURE = "public_ca_receipts_2026-11-20_v1.json"
+FROZEN_2026_11_20_SHA256 = "a5ca390596506f5f95928172cb5f26081a89b80fc9912ad2a68ef5a511997cfb"
+
+
+def test_frozen_2026_11_20_fixture_is_never_reminted() -> None:
+    raw = (REPO_ROOT / "tests" / "fixtures" / "tsa" / FROZEN_2026_11_20_FIXTURE).read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == FROZEN_2026_11_20_SHA256
+    receipts = json.loads(raw)["receipts"]
+    assert {item["provider"] for item in receipts} == {"digicert", "globalsign"}
+    assert {item["gen_time"] for item in receipts} == {"2026-11-20T19:33:28Z"}
+
+
+@pytest.mark.parametrize("provider", ["digicert", "globalsign"])
+def test_frozen_2026_11_20_receipts_validate_offline_from_snapshot_history(
+    provider: str,
+) -> None:
+    _require_openssl_3_for_tsa()
+    receipt = next(
+        item for item in _load_receipts(FROZEN_2026_11_20_FIXTURE)
+        if item["provider"] == provider
+    )
+
+    report = verifier._build_tsa_trust_report(
+        [receipt],
+        receipt["content_hash_hex"],
+        ca_bundle_path=None,
+    )
+
+    trust_receipt = report["receipts"][0]
+    assert report["trust_bundle"]["hash"] == verifier.TSA_TRUST_BUNDLE_V1_HASH
+    assert report["tsa_chain_validation"] == "validated"
+    assert trust_receipt["gen_time"] == "2026-11-20T19:33:28Z"
+    assert trust_receipt["tsa_trust_status"] == "valid"
+    assert trust_receipt["cms_signature_valid"] is True
+    assert trust_receipt["certificate_chain_valid"] is True
+    assert trust_receipt["revocation_checked"] is True
+    assert trust_receipt["revocation_valid"] is True
+    assert trust_receipt["reason_code"] == "tsa_chain_validated"
+
+
+def _newest_snapshot_only(bundle: dict) -> dict:
+    """The pre-history bundle shape: one snapshot per issuer (the newest)."""
+    newest: dict = {}
+    for crl in bundle["crls"]:
+        key = crl.issuer.public_bytes()
+        if key not in newest or crl.last_update_utc > newest[key].last_update_utc:
+            newest[key] = crl
+    return {**bundle, "crls": list(newest.values())}
+
+
+def test_frozen_digicert_receipt_needs_the_history_not_only_the_newest_snapshot() -> None:
+    """Regression for 3.40.0: with only the newest snapshots it reads as stale."""
+    receipt = next(
+        item for item in _load_receipts(FROZEN_2026_11_20_FIXTURE)
+        if item["provider"] == "digicert"
+    )
+    details = verifier._extract_rfc3161_token_details(receipt["receipt_b64"])
+    bundle = verifier._load_tsa_trust_bundle()
+    assert bundle["ok"] is True
+
+    assert verifier._check_release_pinned_revocation(
+        details=details, bundle=bundle
+    ) == (True, None, None)
+    ok, reason_code, _error = verifier._check_release_pinned_revocation(
+        details=details, bundle=_newest_snapshot_only(bundle)
+    )
+    assert ok is False
+    assert reason_code == "not_validated_revocation_snapshot_stale"
+
+
+def test_real_history_gap_stays_not_validated() -> None:
+    """No snapshot of DigiCert Assured ID Root CA's CRL was ever captured for
+    2026-09-16T21:36:52Z..2026-09-17T23:47:20Z. A receipt there must fail
+    closed instead of borrowing a neighbouring snapshot."""
+    receipt = next(
+        item for item in _load_receipts(FROZEN_2026_11_20_FIXTURE)
+        if item["provider"] == "digicert"
+    )
+    details = verifier._extract_rfc3161_token_details(receipt["receipt_b64"])
+    bundle = verifier._load_tsa_trust_bundle()
+
+    def check(value: str):
+        return verifier._check_release_pinned_revocation(
+            details={**details, "gen_time": _parse_z(value)}, bundle=bundle
+        )
+
+    assert check("2026-09-16T21:36:51Z") == (True, None, None)
+    for inside_gap in ("2026-09-16T21:36:52Z", "2026-09-17T12:00:00Z", "2026-09-17T23:47:19Z"):
+        ok, reason_code, error = check(inside_gap)
+        assert ok is False
+        assert reason_code == "not_validated_revocation_snapshot_stale"
+        assert "covers TSA genTime" in str(error)
+    assert check("2026-09-17T23:47:20Z") == (True, None, None)
+
+
+# DigiCert genTime windows that a single-snapshot release stranded: each
+# verified under an earlier release and read as stale under every later one
+# (keel-api docs/06-operations/09-r2c-binding-v7-cutover.md lists them).
+STRANDED_DIGICERT_WINDOWS = [
+    ("3.29.1", "2026-10-23T17:42:35Z", "2026-10-30T17:42:35Z"),
+    ("3.30.1", "2026-10-30T17:42:35Z", "2026-11-06T17:42:35Z"),
+    ("3.32.1", "2026-11-06T17:42:35Z", "2026-11-13T17:42:35Z"),
+    ("3.36.0", "2026-11-13T17:42:35Z", "2026-11-18T16:40:26Z"),
+    ("3.37.1", "2026-11-18T16:40:26Z", "2026-11-20T17:42:35Z"),
+    ("3.40.0", "2026-11-20T17:42:35Z", "2026-11-27T17:42:35Z"),
+]
+
+
+@pytest.mark.parametrize(("release", "start", "end"), STRANDED_DIGICERT_WINDOWS)
+def test_previously_stranded_digicert_windows_are_covered_by_history(
+    release: str, start: str, end: str
+) -> None:
+    receipt = next(
+        item for item in _load_receipts(FROZEN_2026_11_20_FIXTURE)
+        if item["provider"] == "digicert"
+    )
+    details = verifier._extract_rfc3161_token_details(receipt["receipt_b64"])
+    bundle = verifier._load_tsa_trust_bundle()
+    lo, hi = _parse_z(start), _parse_z(end)
+    for gen_time in (lo, lo + (hi - lo) / 2, hi - timedelta(seconds=1)):
+        assert verifier._check_release_pinned_revocation(
+            details={**details, "gen_time": gen_time}, bundle=bundle
+        ) == (True, None, None), (release, gen_time)
+
+
+def _history_bundle(materials: dict, crls: list) -> dict:
+    bundle = _manual_release_pinned_bundle(materials, crls[0])
+    bundle["crls"] = list(crls)
+    bundle["crl_bytes"] = [crl.public_bytes(serialization.Encoding.PEM) for crl in crls]
+    return bundle
+
+
+def _signed_crl(materials: dict, *, last_update, next_update, revoked=None):
+    builder = (
+        x509.CertificateRevocationListBuilder()
+        .issuer_name(materials["ca_cert"].subject)
+        .last_update(last_update)
+        .next_update(next_update)
+    )
+    if revoked is not None:
+        builder = builder.add_revoked_certificate(revoked)
+    return builder.sign(private_key=materials["ca_key"], algorithm=hashes.SHA256())
+
+
+def _report_for(monkeypatch, tmp_path: Path, name: str, build_crls):
+    content_hash = hashlib.sha256(f"crl-history-{name}".encode()).digest()
+    receipt, _ca_bundle, _wrong, materials = _manual_rfc3161_receipt(
+        tmp_path, content_hash, provider="digicert"
+    )
+    crls = build_crls(materials)
+    monkeypatch.setattr(
+        verifier, "_load_tsa_trust_bundle", lambda: _history_bundle(materials, crls)
+    )
+    report = verifier._build_tsa_trust_report(
+        [receipt], content_hash.hex(), ca_bundle_path=None
+    )
+    return report, report["receipts"][0]
+
+
+def test_history_selects_the_snapshot_covering_gentime_end_to_end(
+    monkeypatch, tmp_path: Path
+) -> None:
+    def crls(materials):
+        gen = materials["gen_time"]
+        return [
+            # Older and newer snapshots that do not cover genTime are ignored
+            # for coverage; the middle one covers it.
+            _signed_crl(materials, last_update=gen - timedelta(days=30),
+                        next_update=gen - timedelta(days=9)),
+            _signed_crl(materials, last_update=gen - timedelta(days=2),
+                        next_update=gen + timedelta(days=19)),
+            _signed_crl(materials, last_update=gen + timedelta(days=5),
+                        next_update=gen + timedelta(days=26)),
+        ]
+
+    report, trust_receipt = _report_for(monkeypatch, tmp_path, "select", crls)
+    assert report["tsa_chain_validation"] == "validated"
+    assert trust_receipt["revocation_valid"] is True
+    assert trust_receipt["reason_code"] == "tsa_chain_validated"
+
+
+def test_history_without_a_covering_snapshot_stays_not_validated_end_to_end(
+    monkeypatch, tmp_path: Path
+) -> None:
+    def crls(materials):
+        gen = materials["gen_time"]
+        return [
+            _signed_crl(materials, last_update=gen - timedelta(days=30),
+                        next_update=gen),  # nextUpdate == genTime is exclusive
+            _signed_crl(materials, last_update=gen + timedelta(seconds=1),
+                        next_update=gen + timedelta(days=21)),
+        ]
+
+    report, trust_receipt = _report_for(monkeypatch, tmp_path, "gap", crls)
+    assert report["tsa_chain_validation"] != "validated"
+    assert trust_receipt["tsa_chain_validation"] != "validated"
+    assert trust_receipt["tsa_trust_status"] != "valid"
+    assert trust_receipt["revocation_valid"] is False
+    assert trust_receipt["reason_code"] == "not_validated_revocation_snapshot_stale"
+
+
+@pytest.mark.parametrize(
+    ("case", "revocation_delta", "invalidity_delta", "listed_in"),
+    [
+        # A covering snapshot lists the revocation.
+        ("covering_snapshot", -timedelta(seconds=1), None, "covering"),
+        # Only a LATER snapshot knows: the covering one predates the revocation
+        # being published. History must not let the earlier snapshot hide it.
+        ("later_snapshot_revocation_date", -timedelta(seconds=1), None, "later"),
+        ("later_snapshot_invalidity_date", timedelta(days=3), -timedelta(hours=1), "later"),
+        # An older snapshot no longer covering genTime still counts.
+        ("older_snapshot", -timedelta(days=20), None, "older"),
+    ],
+)
+def test_history_revoked_certificate_still_fails_end_to_end(
+    monkeypatch,
+    tmp_path: Path,
+    case: str,
+    revocation_delta: timedelta,
+    invalidity_delta: timedelta | None,
+    listed_in: str,
+) -> None:
+    def crls(materials):
+        gen = materials["gen_time"]
+        builder = (
+            x509.RevokedCertificateBuilder()
+            .serial_number(materials["signer_cert"].serial_number)
+            .revocation_date(gen + revocation_delta)
+        )
+        if invalidity_delta is not None:
+            builder = builder.add_extension(
+                x509.InvalidityDate(gen + invalidity_delta), critical=False
+            )
+        revoked = builder.build()
+        windows = {
+            "older": (gen - timedelta(days=19), gen - timedelta(seconds=1)),
+            "covering": (gen - timedelta(days=1), gen + timedelta(days=20)),
+            "later": (gen + timedelta(days=6), gen + timedelta(days=27)),
+        }
+        return [
+            _signed_crl(
+                materials,
+                last_update=lo,
+                next_update=hi,
+                revoked=revoked if name == listed_in else None,
+            )
+            for name, (lo, hi) in windows.items()
+        ]
+
+    report, trust_receipt = _report_for(monkeypatch, tmp_path, case, crls)
+    assert report["tsa_chain_validation"] == "invalid"
+    assert trust_receipt["tsa_trust_status"] == "invalid"
+    assert trust_receipt["revocation_valid"] is False
+    assert trust_receipt["reason_code"] == "tsa_certificate_revoked_at_gentime"
+
+
+def test_history_revocation_after_gentime_does_not_invalidate(
+    monkeypatch, tmp_path: Path
+) -> None:
+    def crls(materials):
+        gen = materials["gen_time"]
+        revoked = (
+            x509.RevokedCertificateBuilder()
+            .serial_number(materials["signer_cert"].serial_number)
+            .revocation_date(gen + timedelta(days=4))
+            .build()
+        )
+        return [
+            _signed_crl(materials, last_update=gen - timedelta(days=1),
+                        next_update=gen + timedelta(days=20)),
+            _signed_crl(materials, last_update=gen + timedelta(days=6),
+                        next_update=gen + timedelta(days=27), revoked=revoked),
+        ]
+
+    report, trust_receipt = _report_for(monkeypatch, tmp_path, "after", crls)
+    assert report["tsa_chain_validation"] == "validated"
+    assert trust_receipt["reason_code"] == "tsa_chain_validated"
+
+
+def test_bundle_load_rejects_a_snapshot_not_signed_by_the_vendored_issuer(
+    monkeypatch, tmp_path: Path
+) -> None:
+    import shutil
+
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    source = verifier.TSA_TRUST_BUNDLE_V1_PATH.parent
+    trust_dir = tmp_path / "tsa_trust"
+    shutil.copytree(source, trust_dir)
+    manifest = json.loads((trust_dir / "tsa_trust_bundle_v1.json").read_text())
+    template = next(e for e in manifest["files"] if e["kind"] == "crl")
+    issuer = next(
+        x509.load_pem_x509_certificate((trust_dir / e["path"]).read_bytes())
+        for e in manifest["files"]
+        if e["kind"] != "crl" and e["subject"] == template["issuer"]
+    )
+    forger = ec.generate_private_key(ec.SECP256R1())
+    now = datetime.now(timezone.utc)
+    forged = (
+        x509.CertificateRevocationListBuilder()
+        .issuer_name(issuer.subject)  # right name, wrong key
+        .last_update(now - timedelta(days=1))
+        .next_update(now + timedelta(days=20))
+        .sign(private_key=forger, algorithm=hashes.SHA256())
+    )
+    pem = forged.public_bytes(serialization.Encoding.PEM)
+    (trust_dir / "forged.crl.pem").write_bytes(pem)
+    manifest["files"].append({
+        **template,
+        "path": "forged.crl.pem",
+        "sha256": "sha256:" + hashlib.sha256(pem).hexdigest(),
+    })
+    manifest_bytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
+    (trust_dir / "tsa_trust_bundle_v1.json").write_bytes(manifest_bytes)
+    monkeypatch.setattr(
+        verifier, "TSA_TRUST_BUNDLE_V1_PATH", trust_dir / "tsa_trust_bundle_v1.json"
+    )
+    monkeypatch.setattr(
+        verifier,
+        "TSA_TRUST_BUNDLE_V1_HASH",
+        "sha256:" + hashlib.sha256(manifest_bytes).hexdigest(),
+    )
+
+    bundle = verifier._load_tsa_trust_bundle()
+    assert bundle["ok"] is False
+    assert "not signed by a vendored issuer" in bundle["verification_error"]
 
 
 def test_checkpoint_tsa_trust_malformed_receipt_uses_imprint_failure_path(

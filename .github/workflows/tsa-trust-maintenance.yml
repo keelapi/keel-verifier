@@ -5,6 +5,11 @@ name: TSA trust bundle maintenance
 # scheduled refresh the bundle rots silently and red-lights every keel-verifier
 # PR until someone works out why.
 #
+# Snapshot history is append-only: a refresh ADDS the new CRLs next to every
+# snapshot already shipped, because a receipt is revocation-validated against
+# any snapshot whose window covers its genTime. Replacing snapshots stranded
+# each previous week's receipts. The proof step checks nothing was dropped.
+#
 # This job NEVER updates trust material on its own. It refreshes into a branch,
 # proves the result against the vendored issuer certificates and the full
 # verifier suite, then opens a pull request for human review. Cryptographic
@@ -98,7 +103,11 @@ jobs:
         working-directory: keel-verifier
         run: python scripts/refresh_tsa_trust_bundle.py --dry-run --min-valid-days "${MIN_VALID_DAYS}"
 
-      - name: Refresh into the working tree
+      - name: Keep the pre-refresh bundle as the append-only baseline
+        working-directory: keel-verifier
+        run: cp keel_verifier/data/tsa_trust/tsa_trust_bundle_v1.json /tmp/tsa-baseline-bundle.json
+
+      - name: Append new snapshots into the working tree
         working-directory: keel-verifier
         run: python scripts/refresh_tsa_trust_bundle.py --min-valid-days "${MIN_VALID_DAYS}"
 
@@ -119,7 +128,8 @@ jobs:
         working-directory: keel-verifier
         run: |
           set -euo pipefail
-          if git diff --quiet; then
+          # New snapshots are new files, so look at untracked paths too.
+          if [ -z "$(git status --porcelain)" ]; then
             echo "changed=false" >> "${GITHUB_OUTPUT}"
             echo "No trust material changed; bundle is already current."
           else
@@ -128,6 +138,10 @@ jobs:
               echo '### Files'
               echo '```'
               git diff --stat
+              echo '```'
+              echo '### Appended CRL snapshots'
+              echo '```'
+              git status --porcelain -uall -- keel_verifier/data/tsa_trust | grep '^??' || true
               echo '```'
               echo '### Declared refresh deadline'
               echo '```diff'
@@ -138,16 +152,17 @@ jobs:
             cat /tmp/tsa-diff.md
           fi
 
-      # Prove the refreshed bundle before proposing it. The coupled real-crypto
-      # receipt fixtures must still validate: their fixed genTime has to fall
-      # inside the new CRL window, so a bad refresh fails here rather than in
-      # somebody's unrelated PR.
+      # Prove the refreshed bundle before proposing it. The re-minted live
+      # receipt fixtures must validate against the new snapshots, the frozen
+      # historical receipt fixtures must still validate against the history,
+      # and no previously shipped snapshot may be missing or rewritten.
       - name: Prove the refreshed bundle
         if: steps.diff.outputs.changed == 'true'
         working-directory: keel-verifier
         run: |
           set -euo pipefail
-          python scripts/check_tsa_trust_bundle_freshness.py --min-valid-days "${MIN_VALID_DAYS}"
+          python scripts/check_tsa_trust_bundle_freshness.py --min-valid-days "${MIN_VALID_DAYS}" \
+            --baseline /tmp/tsa-baseline-bundle.json
           ruff check .
           python scripts/check_historical_compatibility_corpus.py --run
           pytest -q tests/test_tsa_trust.py -rs

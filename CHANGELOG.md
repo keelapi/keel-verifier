@@ -1,5 +1,61 @@
 # Changelog
 
+## Unreleased
+
+### TSA revocation checks cover every certificate in the chain
+
+- Fixed: the issuer path used for TSA revocation checks could be cut short by
+  a certificate carried inside the timestamp token. The certificates in an
+  RFC 3161 token are not covered by its signature, and issuers were matched
+  by name only, so an intermediate CA's revocation status could go unchecked
+  while the receipt still reported `tsa_chain_validated`. OpenSSL path
+  validation was not affected. The path is now built only from the
+  release-pinned bundle certificates, each issuer is chosen by verifying the
+  child certificate's signature with its key, and the path must end at a
+  bundled root; otherwise the receipt is `not_validated` with
+  `not_validated_release_pinned_chain_unresolved`. A CRL snapshot now counts
+  for a certificate only when it is signed by that certificate's resolved
+  issuer. Genuine DigiCert and GlobalSign receipts validate as before; reason
+  codes and output fields are unchanged.
+- CI now runs `scripts/check_tsa_trust_bundle_freshness.py --baseline`
+  against the base branch's bundle, so a pull request cannot drop or rewrite a
+  shipped CRL snapshot.
+- `scripts/refresh_tsa_trust_bundle.py` writes snapshot files only after
+  every check of the run has passed, so a failed refresh or import leaves no
+  unlisted CRL files behind.
+
+### Older timestamps keep verifying after a CRL refresh
+
+- The TSA trust bundle now keeps every DigiCert and GlobalSign CRL snapshot it
+  has shipped instead of only the newest one. Snapshots live under
+  `keel_verifier/data/tsa_trust/<provider>/crl_history/<series>/<thisUpdate>.crl.pem`;
+  each bundle entry records its `series` and `crl_number`.
+- Selection is per receipt. A chain issuer is revocation-covered when any of
+  its snapshots has `thisUpdate <= genTime < nextUpdate`. Every snapshot of
+  that issuer, older or newer, is checked for a revocation entry with
+  `revocationDate` or `invalidityDate` at or before `genTime`. A newer
+  snapshot cannot hide an entry an older one carried, so a `certificateHold`
+  at or before `genTime` still rejects the receipt even if it was later
+  lifted.
+- No covering snapshot still fails closed with
+  `not_validated_revocation_snapshot_stale`. The one known gap is
+  2026-09-16T21:36:52Z to 2026-09-17T23:47:20Z (DigiCert Assured ID Root CA
+  CRL), which was never captured.
+- 3.40.0 reported the genuine DigiCert receipt minted at
+  2026-11-20T19:33:28Z as `invalid` (`not_validated_revocation_snapshot_stale`);
+  it validates again. The bundle is backfilled with the 63 distinct CRL
+  snapshots shipped since 2026-07-01, so receipts from older verifiers'
+  windows validate without installing those verifiers.
+- At load, every bundled CRL must verify against a vendored issuer
+  certificate, in addition to its hash pin.
+- `scripts/refresh_tsa_trust_bundle.py` appends snapshots and never removes
+  or rewrites one; when nothing new is published it leaves the bundle
+  untouched. `--import-crl` admits archived CRLs through the same
+  signature check.
+- `scripts/check_tsa_trust_bundle_freshness.py` judges each series by its
+  newest snapshot and takes `--baseline` to prove a refresh only appended.
+  The TSA maintenance workflow uses it.
+
 ## 3.40.0 (2026-12-01)
 
 ### Easier-to-read AI Permit report
