@@ -19464,33 +19464,97 @@ def _cert_name_equal(left: Any, right: Any) -> bool:
     return left.public_bytes() == right.public_bytes()
 
 
+TSA_REVOCATION_CHAIN_MAX_DEPTH = 8
+
+
+def _cert_der(cert: Any) -> bytes:
+    from cryptography.hazmat.primitives.serialization import Encoding
+
+    return cert.public_bytes(Encoding.DER)
+
+
+def _cert_directly_issued_by(cert: Any, issuer: Any) -> bool:
+    """True only when ``issuer``'s name matches AND its key verifies ``cert``."""
+    try:
+        cert.verify_directly_issued_by(issuer)
+    except Exception:
+        return False
+    return True
+
+
+def _tsa_bundle_trust_roots(bundle: dict[str, Any], certificates: list[Any]) -> set[bytes]:
+    """DER of the bundle's self-issued trust roots (the OpenSSL CAfile set).
+
+    A root is trusted because the release pins its bytes, not because of its
+    own self-signature (DigiCert Assured ID Root CA still self-signs with
+    SHA-1), so only the self-issued name is required of it here.
+    """
+    root_ders: set[bytes] | None = None
+    root_bytes = bundle.get("root_bytes")
+    if root_bytes:
+        root_ders = set()
+        for pem in root_bytes:
+            try:
+                root_ders.add(_cert_der(_load_pem_certificate(pem)))
+            except Exception:
+                continue
+    roots = set()
+    for cert in certificates:
+        der = _cert_der(cert)
+        if root_ders is not None and der not in root_ders:
+            continue
+        if _cert_name_equal(cert.subject, cert.issuer):
+            roots.add(der)
+    return roots
+
+
 def _build_certificate_chain(
     signer_cert: Any,
     candidates: list[Any],
-) -> list[Any]:
-    chain = [signer_cert]
-    seen = {signer_cert.serial_number}
-    # Serial numbers are sufficient for loop protection here because issuer
-    # matching is only used to choose bundled CRLs; OpenSSL validates the path.
-    while not _cert_name_equal(chain[-1].issuer, chain[-1].subject):
-        issuer = next(
-            (
-                cert
-                for cert in candidates
-                if cert is not chain[-1] and _cert_name_equal(cert.subject, chain[-1].issuer)
-            ),
-            None,
-        )
-        if issuer is None or issuer.serial_number in seen:
-            break
-        chain.append(issuer)
-        seen.add(issuer.serial_number)
-    return chain
+    trust_roots: set[bytes],
+) -> list[Any] | None:
+    """Resolve signer -> ... -> bundled self-signed root for revocation checks.
+
+    Only trusted, release-pinned certificates may be passed as ``candidates``:
+    the certificate set inside an RFC 3161 token is unsigned, so anything taken
+    from it could be substituted. Each issuer is selected by verifying the
+    child's signature with the candidate's key, not by name alone; when several
+    same-name candidates verify, each is tried in order. Returns ``None`` unless
+    the path ends at a certificate in ``trust_roots``.
+    """
+
+    def extend(chain: list[Any], seen: set[bytes]) -> list[Any] | None:
+        current = chain[-1]
+        if len(chain) > 1 and _cert_der(current) in trust_roots:
+            return chain
+        if len(chain) > TSA_REVOCATION_CHAIN_MAX_DEPTH:
+            return None
+        for candidate in candidates:
+            der = _cert_der(candidate)
+            if der in seen:
+                continue
+            if not _cert_directly_issued_by(current, candidate):
+                continue
+            resolved = extend(chain + [candidate], seen | {der})
+            if resolved is not None:
+                return resolved
+        return None
+
+    return extend([signer_cert], {_cert_der(signer_cert)})
 
 
-def _issuer_crls_for_cert(cert: Any, crls: list[Any]) -> list[Any]:
-    """Return every bundled CRL snapshot published by ``cert``'s issuer."""
-    return [crl for crl in crls if _cert_name_equal(crl.issuer, cert.issuer)]
+def _issuer_crls_for_cert(cert: Any, issuer_cert: Any, crls: list[Any]) -> list[Any]:
+    """Return every bundled CRL snapshot published by ``cert``'s resolved issuer.
+
+    A snapshot counts only when its issuer name matches AND its signature
+    verifies with the key of the issuer certificate in the resolved chain, so a
+    same-name CRL from a different key never supplies coverage or revocations.
+    """
+    return [
+        crl
+        for crl in crls
+        if _cert_name_equal(crl.issuer, cert.issuer) and _crl_signed_by(crl, issuer_cert)
+    ]
 
 
 def _crl_signed_by(crl: Any, issuer_cert: Any) -> bool:
@@ -19529,10 +19593,14 @@ def _check_release_pinned_revocation(
 ) -> tuple[bool, str | None, str | None]:
     gen_time = details["gen_time"]
     signer_cert = details["signer_cert"]
-    candidates = list(details.get("certificates") or []) + list(bundle.get("certificates") or [])
+    # The issuer path is built from release-pinned bundle certificates only;
+    # certificates embedded in the token are unsigned and never trusted here.
+    candidates = list(bundle.get("certificates") or [])
     crls = list(bundle.get("crls") or [])
-    chain = _build_certificate_chain(signer_cert, candidates)
-    if len(chain) < 2:
+    chain = _build_certificate_chain(
+        signer_cert, candidates, _tsa_bundle_trust_roots(bundle, candidates)
+    )
+    if chain is None:
         return (
             False,
             "not_validated_release_pinned_chain_unresolved",
@@ -19546,13 +19614,14 @@ def _check_release_pinned_revocation(
     #      its window. Any entry for the certificate with revocationDate or
     #      invalidityDate at or before genTime invalidates the chain. Later
     #      snapshots carry later knowledge (e.g. a backdated keyCompromise
-    #      invalidityDate), so keeping history can only add revocations, never
-    #      hide one.
+    #      invalidityDate), and a later snapshot cannot hide an entry an older
+    #      one carried (a certificateHold lifted later still rejects).
+    #      Only snapshots signed by the resolved issuer certificate count.
     #   2. Coverage: at least one snapshot must satisfy
     #      thisUpdate <= genTime < nextUpdate. Without one the revocation status
     #      at genTime is unknown and the check fails closed as stale.
-    for cert in chain[:-1]:
-        issuer_crls = _issuer_crls_for_cert(cert, crls)
+    for cert, issuer_cert in zip(chain, chain[1:]):
+        issuer_crls = _issuer_crls_for_cert(cert, issuer_cert, crls)
         if not issuer_crls:
             return (
                 False,

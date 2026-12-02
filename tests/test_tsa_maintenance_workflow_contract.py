@@ -184,3 +184,23 @@ def test_repeated_runs_replace_the_standing_branch(
     assert sorted(branches.splitlines()) == sorted(["main", STANDING_BRANCH])
     assert _git(remote, "show", f"{STANDING_BRANCH}:bundle.json") == "fresher"
     assert _git(remote, "rev-list", "--count", f"main..{STANDING_BRANCH}") == "1"
+
+
+def test_pr_ci_checks_crl_history_against_the_base_branch_bundle() -> None:
+    """Freshness alone cannot see a dropped or rewritten old snapshot; CI must
+    hand the guard the base branch's bundle as its append-only baseline."""
+    workflow = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    assert "fetch-depth: 0" in workflow
+    assert 'BASE="origin/${BASE_REF}"' in workflow
+    assert "BASE_REF: ${{ github.base_ref }}" in workflow
+    assert (
+        'git show "${BASE}:${BUNDLE}" > "${RUNNER_TEMP}/tsa-baseline-bundle.json"'
+        in workflow
+    )
+    guard_calls = [
+        line for line in workflow.splitlines() if "check_tsa_trust_bundle_freshness.py" in line
+    ]
+    assert guard_calls, "CI no longer runs the TSA freshness guard"
+    guard_step = workflow[workflow.index("check_tsa_trust_bundle_freshness.py"):]
+    guard_step = guard_step[: guard_step.index("\n\n")]
+    assert '--baseline "${RUNNER_TEMP}/tsa-baseline-bundle.json"' in guard_step

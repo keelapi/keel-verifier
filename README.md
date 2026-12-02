@@ -485,11 +485,18 @@ keel-verify checkpoint checkpoint.json --require-tsa-chain
 This uses OpenSSL 3.x with the release-pinned TSA trust bundle to verify the
 CMS signature, certificate chain, timestamping purpose, and revocation status at
 `genTime`. The bundle keeps every DigiCert and GlobalSign CRL snapshot it has
-shipped (append-only), so a receipt is checked against a snapshot whose
-`thisUpdate..nextUpdate` window covers its `genTime`, and against every later
-snapshot for revocations; a newer verifier never strands an older receipt. A
-`genTime` no bundled snapshot covers fails closed with
-`not_validated_revocation_snapshot_stale`. `--tsa-ca-bundle` remains available for custom CA material, but
+shipped (append-only). A receipt needs a snapshot whose
+`thisUpdate..nextUpdate` window covers its `genTime`, and every snapshot of the
+issuer, older or newer, is checked for revocations. A receipt minted inside a
+shipped snapshot's window keeps validating with newer verifiers. A `genTime` no
+bundled snapshot covers fails closed with
+`not_validated_revocation_snapshot_stale`; the one known uncovered window is
+2026-09-16T21:36:52Z to 2026-09-17T23:47:20Z (DigiCert Assured ID Root CA CRL).
+Because every snapshot counts, a revocation entry dated at or before `genTime`
+rejects the receipt even if a later CRL drops it (for example a
+`certificateHold` that was later lifted). The issuer path used for these
+revocation checks is built only from the bundled certificates, with each link
+signature-verified, and must end at a bundled root. `--tsa-ca-bundle` remains available for custom CA material, but
 custom bundles are reported as `not_validated` unless release-pinned CRLs cover
 that chain. When the release-pinned chain validates, the timestamp is a
 cryptographically-validated external timestamp.

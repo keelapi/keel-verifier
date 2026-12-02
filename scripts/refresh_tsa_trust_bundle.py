@@ -88,8 +88,9 @@ def _sha256(data: bytes) -> str:
 
 
 def _issuer_certificate(
-    bundle: dict[str, Any], issuer_dn: str, *, trust_dir: Path = TSA_TRUST
+    bundle: dict[str, Any], issuer_dn: str, *, trust_dir: Path | None = None
 ) -> x509.Certificate:
+    trust_dir = TSA_TRUST if trust_dir is None else trust_dir
     for entry in bundle["files"]:
         if entry.get("kind") == "crl":
             continue
@@ -237,13 +238,17 @@ def append_snapshot(
     series: str,
     crl: x509.CertificateRevocationList,
     source_url: str,
-    trust_dir: Path = TSA_TRUST,
-    write: bool = True,
+    pending: dict[str, bytes],
+    trust_dir: Path | None = None,
 ) -> str:
     """Admit one CRL into the series history. Returns "added" or "present".
 
     Raises SnapshotError unless the CRL is issued AND signed by the vendored
     issuer certificate. Never removes or rewrites an existing snapshot.
+
+    Nothing is written here: the PEM bytes of an added snapshot are queued in
+    ``pending`` (keyed by bundle-relative path) and only ``write_bundle``
+    puts them on disk, once every check of the run has passed.
     """
     issuer_dn = _series_issuer(bundle, series)
     issuer_cert = _issuer_certificate(bundle, issuer_dn, trust_dir=trust_dir)
@@ -267,10 +272,7 @@ def append_snapshot(
                 f"{series}: a different snapshot with thisUpdate "
                 f"{_z(crl.last_update_utc)} is already bundled"
             )
-    if write:
-        target = trust_dir / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(pem)
+    pending[relative] = pem
     bundle["files"].append({
         "crl_number": _crl_number(crl),
         "issuer": issuer_dn,
@@ -297,7 +299,44 @@ def refresh_required_before(bundle: dict[str, Any]) -> dt.datetime:
     return min(deadlines)
 
 
-def write_bundle(bundle: dict[str, Any], *, now: dt.datetime) -> str:
+def _atomic_write(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}")
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def write_snapshots(pending: dict[str, bytes], *, trust_dir: Path | None = None) -> None:
+    """Write queued snapshot PEMs; on any failure remove the ones written."""
+    trust_dir = TSA_TRUST if trust_dir is None else trust_dir
+    written: list[Path] = []
+    try:
+        for relative, pem in sorted(pending.items()):
+            target = trust_dir / relative
+            _atomic_write(target, pem)
+            written.append(target)
+    except BaseException:
+        for target in written:
+            target.unlink(missing_ok=True)
+        raise
+
+
+def write_bundle(
+    bundle: dict[str, Any],
+    *,
+    now: dt.datetime,
+    pending: dict[str, bytes],
+    trust_dir: Path | None = None,
+) -> str:
+    """Write the queued snapshots, then the manifest, then the pinned hash.
+
+    Called only after every check of the run passed, so a failed refresh never
+    leaves snapshot files on disk that the manifest does not list.
+    """
+    write_snapshots(pending, trust_dir=trust_dir)
     certs = [entry for entry in bundle["files"] if entry.get("kind") != "crl"]
     crls = sorted(
         (entry for entry in bundle["files"] if entry.get("kind") == "crl"),
@@ -307,14 +346,14 @@ def write_bundle(bundle: dict[str, Any], *, now: dt.datetime) -> str:
     bundle["generated_at"] = _z(now)
     bundle["validation"]["crl_refresh_required_before"] = _z(refresh_required_before(bundle))
     serialized = json.dumps(bundle, indent=2, sort_keys=True) + "\n"
-    BUNDLE.write_text(serialized, encoding="utf-8")
+    _atomic_write(BUNDLE, serialized.encode("utf-8"))
 
     digest = _sha256(BUNDLE.read_bytes())
     source = VERIFIER.read_text(encoding="utf-8")
     start = source.index("TSA_TRUST_BUNDLE_V1_HASH = (")
     end = source.index(")", start)
     updated = f'TSA_TRUST_BUNDLE_V1_HASH = (\n    "{digest}"\n'
-    VERIFIER.write_text(source[:start] + updated + source[end:], encoding="utf-8")
+    _atomic_write(VERIFIER, (source[:start] + updated + source[end:]).encode("utf-8"))
     return digest
 
 
@@ -324,6 +363,7 @@ def import_crls(paths: list[Path], *, dry_run: bool) -> int:
         entry["issuer"]: entry["series"] for entry in bundle["files"] if entry.get("kind") == "crl"
     }
     added = 0
+    pending: dict[str, bytes] = {}
     for path in paths:
         crl = _load_crl(path.read_bytes())
         if crl is None:
@@ -344,7 +384,7 @@ def import_crls(paths: list[Path], *, dry_run: bool) -> int:
                 series=series,
                 crl=crl,
                 source_url=CANDIDATE_URLS[series][0],
-                write=not dry_run,
+                pending=pending,
             )
         except SnapshotError as exc:
             print(f"   {path}: REJECTED: {exc}")
@@ -352,7 +392,7 @@ def import_crls(paths: list[Path], *, dry_run: bool) -> int:
         print(f"   {path}: {outcome} ({series} {_z(crl.last_update_utc)})")
         added += outcome == "added"
     if added and not dry_run:
-        digest = write_bundle(bundle, now=dt.datetime.now(dt.timezone.utc))
+        digest = write_bundle(bundle, now=dt.datetime.now(dt.timezone.utc), pending=pending)
         print(f"\n   {added} snapshot(s) appended; TSA_TRUST_BUNDLE_V1_HASH -> {digest}")
         print("   remember to regenerate the release manifest")
     return 0
@@ -364,6 +404,8 @@ def refresh(*, dry_run: bool, min_valid_days: int) -> int:
     failures: list[str] = []
     windows: dict[str, tuple[dt.datetime, dt.datetime]] = {}
     added = 0
+    # Snapshots admitted in memory; written only after every check passes.
+    pending: dict[str, bytes] = {}
 
     for series in sorted({e["series"] for e in bundle["files"] if e.get("kind") == "crl"}):
         print(f"   {series}")
@@ -382,7 +424,7 @@ def refresh(*, dry_run: bool, min_valid_days: int) -> int:
                 continue
             try:
                 outcome = append_snapshot(
-                    bundle, series=series, crl=crl, source_url=url, write=not dry_run
+                    bundle, series=series, crl=crl, source_url=url, pending=pending
                 )
             except SnapshotError as exc:
                 print(f"      {url} -> {exc} (rejected)")
@@ -425,7 +467,7 @@ def refresh(*, dry_run: bool, min_valid_days: int) -> int:
         print(f"\n   dry run: {added} new snapshot(s) and receipts verified, nothing written")
         return 0
 
-    digest = write_bundle(bundle, now=now)
+    digest = write_bundle(bundle, now=now, pending=pending)
     print(f"\n   {added} snapshot(s) appended; refresh required before "
           f"{bundle['validation']['crl_refresh_required_before']}")
     print(f"   TSA_TRUST_BUNDLE_V1_HASH -> {digest}")
