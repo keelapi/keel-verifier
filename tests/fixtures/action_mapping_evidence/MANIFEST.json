@@ -9,12 +9,12 @@
   "vectors": [
     {
       "file": "execution_before_dispatch_claim.json",
-      "sha256": "a3b33097160499d4c4bdd131d1a545e829a26ef902b8477e661bbf492481df4a",
+      "sha256": "7ebabc19fee6de86510b608832d8744b7380caf40f25097abf408abd7c30bd1f",
       "vector_id": "execution_before_dispatch_claim"
     },
     {
       "file": "execution_after_committed_claim.json",
-      "sha256": "2005f45448e002e3636bd4005173f514d33e410bf8bc084839c0718838464b47",
+      "sha256": "b7f840095cdaab34e153b0ab76eb17b7cdd2781d0bd0582401338e2580e4cf8f",
       "vector_id": "execution_after_committed_claim"
     },
     {
@@ -29,12 +29,12 @@
     },
     {
       "file": "forged_certified_contract.json",
-      "sha256": "cee26418e22e58277294c14d82e6d5007d737334c555298f2b675f0659fb7ae2",
+      "sha256": "8ace65e9fd6573ac3cf2132b7f842798cb5a5deaae62ea717c143b4dd778a79b",
       "vector_id": "forged_certified_contract"
     },
     {
       "file": "changed_basis_version.json",
-      "sha256": "2d1f90f80a15f80eaea4cf9f4c66959d27830846807fdc050913009744fecda9",
+      "sha256": "633c136ddf2f68303f653fd2156e741a8400d8df7b24eed53479c54c072d9116",
       "vector_id": "changed_basis_version"
     }
   ]

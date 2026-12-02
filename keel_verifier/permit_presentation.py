@@ -617,6 +617,14 @@ def render_evidence_contract(
                     lines.append(f"  {label}  {_display_value(decision[key])}")
             if decision.get("rule_text") is not None:
                 lines.extend(_rule_lines(decision["rule_text"], details=details))
+        basis = summary.get("classification_basis")
+        if isinstance(basis, Mapping) and basis.get("statements"):
+            # keel.mcp_classification_basis.v1: who classified the managed MCP
+            # tool, and on whose word. Never "verified" for the tool's effect.
+            lines.append("Tool       Attested by Keel")
+            lines.extend(f"  {statement}" for statement in basis["statements"])
+            for item in basis.get("does_not_establish") or []:
+                lines.append(f"  — does not establish: {item}")
         approval = result.get("reviewed_approval") or result
         req = approval.get("requirement")
         standing = summary.get("standing_approval")

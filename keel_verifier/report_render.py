@@ -444,7 +444,7 @@ def _artifact_identity_lines(
         for label, names in _ACTION_LINES
         if (value := _lookup(source, names)) is not None
     ]
-    coverage_lines = _standing_approval_lines(source)
+    coverage_lines = _standing_approval_lines(source) + _classification_basis_lines(source)
     if action_lines or coverage_lines:
         lines.append(ReportLine("", structural=True))
         lines.append(ReportLine("Authorized action", structural=True))
@@ -475,6 +475,30 @@ def _artifact_identity_lines(
                         provenance="SIGNED_FIELD",
                     )
                 )
+    return lines
+
+
+def _classification_basis_lines(source: dict[str, Any]) -> list[ReportLine]:
+    """Managed MCP tool classification lines (keel.mcp_classification_basis.v1).
+
+    Present only when the signed decision verified and its signed basis was
+    adjudicated. Never says Keel verified what the tool does.
+    """
+
+    view = source.get("classification_basis")
+    if not isinstance(view, dict):
+        return []
+    lines = [
+        ReportLine(f"  {statement}", provenance="SIGNED_FIELD")
+        for statement in view.get("statements") or []
+    ]
+    for item in view.get("does_not_establish") or []:
+        lines.append(
+            ReportLine(
+                f"    — does not establish: {item}",
+                provenance="DERIVED_VERIFICATION_RESULT",
+            )
+        )
     return lines
 
 

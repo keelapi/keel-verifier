@@ -93,6 +93,7 @@ from keel_verifier.canonical.permit_binding import (
     nested_request_keys_outside_binding,
 )
 from keel_verifier import standing_approval as _standing_approval
+from keel_verifier import classification_basis as _classification_basis
 from keel_verifier.verdicts import (
     ClaimVerdict,
     VERDICT_SCHEMA_ID,
@@ -8288,6 +8289,28 @@ def _adjudicate_permit_decision_v1(
             message=exc.message,
             evidence=[evidence_path, *exc.evidence],
         )
+    # Managed MCP classification basis (keel.mcp_classification_basis.v1),
+    # signed inside the Permit constraints. Strict per-artifact version
+    # interpretation: an unknown version is refused, never reinterpreted.
+    basis_block = _classification_basis.block_from_constraints(
+        canonical_payload.get("constraints")
+    )
+    if basis_block is not None:
+        try:
+            _classification_basis.adjudicate(basis_block)
+        except _classification_basis.ClassificationBasisError as exc:
+            return _permit_claim(
+                PERMIT_DECISION_CLAIM_NAME,
+                subject_type="permit_decision",
+                subject_id=permit_id,
+                verdict=exc.verdict,
+                reason_code=exc.reason_code,
+                message=exc.message,
+                evidence=[
+                    evidence_path,
+                    f"canonical_payload.constraints.{_classification_basis.CONSTRAINT_KEY}",
+                ],
+            )
     if _standing_approval.is_covered_reason(canonical_payload.get("reason")):
         statement = _standing_approval.coverage_statement(
             receipt=standing_receipt,
@@ -10811,6 +10834,16 @@ def _attach_permit_view(
                 coverage = _standing_approval_permit_view(export_document)
                 if coverage is not None:
                     view["standing_approval"] = coverage
+                basis_block = _classification_basis.block_from_constraints(
+                    canonical.get("constraints")
+                )
+                if basis_block is not None:
+                    try:
+                        view["classification_basis"] = _classification_basis.adjudicate(
+                            basis_block
+                        ).as_dict()
+                    except _classification_basis.ClassificationBasisError:
+                        pass
                 artifact["permit"] = view
                 return
 

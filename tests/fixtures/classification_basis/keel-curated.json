@@ -1,0 +1,41 @@
+{
+  "classification": {
+    "access_level": "read",
+    "assurance": "keel_classification",
+    "declared_by": null,
+    "keel_checked": [
+      "tool_identity",
+      "server_boundary",
+      "tool_definition_matches_last_listing",
+      "call_arguments_bound",
+      "connector_identity"
+    ],
+    "mapping_revision_hash": null,
+    "risk_tags": [],
+    "source": "keel_curated",
+    "taken_on_word": []
+  },
+  "precedence": {
+    "category_rules": "evaluated_on_keel_facts",
+    "order": "keel.mcp_tool_precedence.v1",
+    "rules_applied_by_standing": [],
+    "rules_not_evaluated": [
+      "spend_rules_for_tool_calls"
+    ]
+  },
+  "spend_rules": "not_evaluated_for_tool_calls",
+  "tool": {
+    "definition_last_listed_at": "2026-12-01T12:00:00Z",
+    "mcp_server_id": "00000000-0000-0000-0000-000000000001",
+    "server_boundary_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "tool_contract_hash": null,
+    "tool_name": "get_note",
+    "tool_schema_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "unknown_tool_handling": {
+    "handling": "not_applicable",
+    "setting_hash": null,
+    "setting_revision": null
+  },
+  "version": "keel.mcp_classification_basis.v1"
+}
