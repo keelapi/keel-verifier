@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Managed MCP Permits: adjudicate the signed tool classification basis
+  (`keel.mcp_classification_basis.v1`, Permit constraints key
+  `mcp_classification_basis_v1`). The report states who classified the tool
+  (Keel's catalog, Keel with gateway facts, a customer admin's description, or
+  unclassified), the tool definition "as last listed at" its time, what was taken
+  on someone's word, how the project's unknown-tool setting applied, and that
+  spend rules are not evaluated for tool calls. It never says Keel checked what
+  a tool does. Strict per-artifact versioning: an unknown basis version makes
+  the permit decision `unverifiable_scope`; a malformed v1 block is `disproved`.
+
 ## 3.41.0 (2026-12-01)
 
 ### TSA revocation checks cover every certificate in the chain
