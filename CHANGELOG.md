@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.41.0 (2026-12-01)
 
 ### TSA revocation checks cover every certificate in the chain
 
