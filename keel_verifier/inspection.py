@@ -146,44 +146,85 @@ def verify_review(request: dict, lease: dict, trust: dict, value: str) -> None:
             "review did not authorize this action")
 
 
+def _clock_bounds(evidence: dict, source: str) -> tuple[int | None, int | None]:
+    lower, upper = evidence.get("lower_time"), evidence.get("upper_time")
+    require(all(bound is None or (type(bound) is int and bound > 0) for bound in (lower, upper)),
+            f"malformed {source} clock bound")
+    require(lower is None or upper is None or lower <= upper, f"reversed {source} clock interval")
+    return lower, upper
+
+
+def _record_missing_clock(evidence: dict, missing: list, source: str, lease_id: str, position: int) -> None:
+    missing.append({"source": source, "lease_id": lease_id, "position": position,
+                    "missing": [field for field in ("lower_time", "upper_time") if evidence.get(field) is None]})
+
+
 def _check_window(evidence: dict, start: int, deadline: int, missing: list,
                   source: str, lease_id: str, position: int, *, allowed: bool = True) -> bool:
     """Validate the named signer's clock evidence without inventing a bound."""
-    fields = ("lower_time", "upper_time")
-    bounds = [evidence.get(field) for field in fields]
-    require(all(bound is None or (type(bound) is int and bound > 0) for bound in bounds),
-            f"malformed {source} clock bound")
-    lower, upper = bounds
+    lower, upper = _clock_bounds(evidence, source)
     if allowed:
         require((lower is None or start <= lower) and (upper is None or upper < deadline),
                 f"{source} clock interval contradicts disposition")
-    if None in bounds:
-        missing.append({"source": source, "lease_id": lease_id, "position": position,
-                        "missing": [field for field, bound in zip(fields, bounds) if bound is None]})
+    if lower is None or upper is None:
+        _record_missing_clock(evidence, missing, source, lease_id, position)
         return False
-    require(lower <= upper, f"reversed {source} clock interval")
     require((start <= lower and upper < deadline) == allowed,
             f"{source} clock interval contradicts disposition")
     return True
 
 
+def _monitor_timing_refusal(decision: dict, lease: dict, expires: int, missing: list) -> str | None:
+    before_start = "observation_before_lease_start"
+    invalid = "invalid_observation"
+    start = lease["not_before"]
+    reason = decision["reason"]
+    upper = decision.get("upper_time")
+    # A refusal can report an unavailable clock. The original fixture used
+    # integer zero to represent this state.
+    if decision.get("lower_time") is None and (upper is None or type(upper) is int and upper == 0):
+        if reason == invalid:
+            return invalid
+    lower, upper = _clock_bounds(decision, "monitor")
+    if upper is not None and upper >= expires:
+        return invalid
+    if lower is not None and upper is not None:
+        return before_start if lower < start else None
+
+    # Validate what each present bound can establish, then replay the signed
+    # outcome for chain continuity. Missing evidence keeps the verdict incomplete.
+    _record_missing_clock(decision, missing, "monitor", lease["id"], decision["sequence"])
+    if reason == before_start:
+        require(lower is None or lower < start, "monitor clock contradicts pre-start refusal")
+        return before_start
+    if reason == invalid:
+        return invalid
+    require((lower is None or start <= lower < expires) and (upper is None or start <= upper),
+            "monitor clock contradicts accepted version")
+    return None
+
+
 def _verify_controls(decision: dict, lease: dict, trust: dict,
-                     issued_revocations: list, state: dict) -> None:
+                     issued_revocations: list, state: dict, clock_evidence_missing: list) -> None:
     kind = decision["decision"]
     reason = decision["reason"]
     policy = state["policy"]
     if "observation" in decision:
         old = digest(policy)
         require(decision["old_policy"] == old, "prior policy digest mismatch")
+        prior_version = state["monitor_version"]
         try:
             observation = signed_payload(decision["observation"], trust["monitor"], "inspection.monitor.v1")
             current = (observation["lease_id"] == lease["id"] and type(observation["version"]) is int
-                       and observation["version"] > state["monitor_version"]
-                       and bool(observation["reason"]) and
-                       lease["not_before"] <= decision.get("upper_time", 0) < observation["expires"])
+                       and observation["version"] > prior_version
+                       and type(observation["reason"]) is str and bool(observation["reason"])
+                       and type(observation["expires"]) is int and observation["expires"] > 0)
         except INVALID:
             current = False
+        refusal = "invalid_observation"
         if current:
+            refusal = _monitor_timing_refusal(decision, lease, observation["expires"], clock_evidence_missing)
+        if refusal is None:
             state["monitor_version"] = observation["version"]
             proposed = observation["policy"]
             blocked, deferred = set(proposed["blocked"] or []), set(proposed["deferred"] or [])
@@ -199,8 +240,12 @@ def _verify_controls(decision: dict, lease: dict, trust: dict,
                 require(kind == "deny" and reason == "policy_widening_or_safeguard_removed",
                         "policy weakened minimum service or safeguards")
         else:
-            require(kind == "deny" and reason == "invalid_observation", "stale or unauthenticated observation")
+            require(kind == "deny" and reason == refusal, "monitor refusal contradicts signed observation or clock")
         require(decision["new_policy"] == digest(policy), "resulting policy digest mismatch")
+        versions = {"monitor_version_before": prior_version, "monitor_version_after": state["monitor_version"]}
+        if any(field in decision for field in versions):
+            require(all(type(decision.get(field)) is int and decision[field] == expected
+                        for field, expected in versions.items()), "accepted monitor version mismatch")
     if "revocation" in decision:
         update = decision["revocation"]
         revoke = signed_payload(update, trust["issuer"], REVOCATION)
@@ -319,7 +364,7 @@ def _verify_export(envelope: dict, trust: dict) -> dict:
             require(decision["predecessor"] == prev and type(decision["before"]) is int
                     and type(decision["after"]) is int and decision["before"] == remaining
                     and decision["after"] == remaining - charge >= 0, "broken decision chain or balance")
-            _verify_controls(decision, leases[lease_id], trust, revocations, state)
+            _verify_controls(decision, leases[lease_id], trust, revocations, state, clock_evidence_missing)
             remaining -= charge
             prev = digest(row)
         receipt = bundle["collections"].get(lease_id)
