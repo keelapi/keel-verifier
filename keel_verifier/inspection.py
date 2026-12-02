@@ -146,7 +146,28 @@ def verify_review(request: dict, lease: dict, trust: dict, value: str) -> None:
             "review did not authorize this action")
 
 
-def _verify_controls(decision: dict, lease: dict, status: dict, trust: dict,
+def _check_window(evidence: dict, start: int, deadline: int, missing: list,
+                  source: str, lease_id: str, position: int, *, allowed: bool = True) -> bool:
+    """Validate the named signer's clock evidence without inventing a bound."""
+    fields = ("lower_time", "upper_time")
+    bounds = [evidence.get(field) for field in fields]
+    require(all(bound is None or (type(bound) is int and bound > 0) for bound in bounds),
+            f"malformed {source} clock bound")
+    lower, upper = bounds
+    if allowed:
+        require((lower is None or start <= lower) and (upper is None or upper < deadline),
+                f"{source} clock interval contradicts disposition")
+    if None in bounds:
+        missing.append({"source": source, "lease_id": lease_id, "position": position,
+                        "missing": [field for field, bound in zip(fields, bounds) if bound is None]})
+        return False
+    require(lower <= upper, f"reversed {source} clock interval")
+    require((start <= lower and upper < deadline) == allowed,
+            f"{source} clock interval contradicts disposition")
+    return True
+
+
+def _verify_controls(decision: dict, lease: dict, trust: dict,
                      issued_revocations: list, state: dict) -> None:
     kind = decision["decision"]
     reason = decision["reason"]
@@ -159,7 +180,7 @@ def _verify_controls(decision: dict, lease: dict, status: dict, trust: dict,
             current = (observation["lease_id"] == lease["id"] and type(observation["version"]) is int
                        and observation["version"] > state["monitor_version"]
                        and bool(observation["reason"]) and
-                       lease["not_before"] <= decision["upper_time"] < observation["expires"])
+                       lease["not_before"] <= decision.get("upper_time", 0) < observation["expires"])
         except INVALID:
             current = False
         if current:
@@ -204,9 +225,7 @@ def _verify_controls(decision: dict, lease: dict, status: dict, trust: dict,
                     and request["source"] not in (policy["deferred"] or [])
                     and state["write"] < lease["epoch"], "admission followed a local restriction")
         if kind == "status":
-            require(decision["proof_valid"] is True and state["status"] < lease["epoch"]
-                    and status["not_before"] <= decision["upper_time"] < status["expires"],
-                    "status disclosure lacked authority")
+            require(decision["proof_valid"] is True and state["status"] < lease["epoch"], "status disclosure lacked authority")
 
 
 def verify_inspection_export(envelope: dict, trust: dict) -> dict:
@@ -243,6 +262,7 @@ def _verify_export(envelope: dict, trust: dict) -> dict:
             "issuer allocations do not conserve the parent budget")
     chains: dict[str, dict[int, dict]] = {key: {} for key in leases}
     actions: dict[tuple[str, str], dict] = {}
+    clock_evidence_missing = []
     for report in bundle["reports"]:
         lease_id = report["payload"]["lease_id"]
         lease = leases[lease_id]
@@ -261,15 +281,27 @@ def _verify_export(envelope: dict, trust: dict) -> dict:
         chains[lease_id][sequence] = report
         if decision["decision"] == "allow":
             request = decision["request"]
+            deadline = decision["deadline"]
             require(verify_holder(request, lease) == decision["request_digest"]
-                    and lease["not_before"] <= decision["upper_time"] < decision["deadline"]
-                    <= lease["expires"], "admission scope or deadline")
+                    and type(deadline) is int and lease["not_before"] < deadline <= lease["expires"],
+                    "admission scope or deadline")
+            timed = _check_window(decision, lease["not_before"], deadline, clock_evidence_missing,
+                                  "decision", lease_id, sequence)
             verify_review(request, lease, trust, decision["request_digest"])
             action = (lease_id, request["id"])
             require(action not in actions, "double charge for logical action")
-            actions[action] = {"lease_id": lease_id, "id": request["id"], "authorization": "allow",
+            actions[action] = {"lease_id": lease_id, "id": request["id"], "authorization": "allow" if timed else "unknown",
                                "provenance": "agent_reported", "label": "Reported by the agent",
                                "receipt": "unknown", "change": "unknown"}
+        elif decision["decision"] == "status":
+            grant = statuses[lease_id]
+            request = decision["request"]
+            operation = request["operation"]
+            require(operation in {"lease.status", OPERATION} and decision["proof_valid"] is True
+                    and verify_holder(request, lease, operation=operation) == decision["request_digest"],
+                    "status disclosure lacked holder proof")
+            _check_window(decision, grant["not_before"], grant["expires"], clock_evidence_missing,
+                          "status", lease_id, sequence)
     gaps = {}
     for lease_id, chain in chains.items():
         remaining = leases[lease_id]["uses"]
@@ -287,7 +319,7 @@ def _verify_export(envelope: dict, trust: dict) -> dict:
             require(decision["predecessor"] == prev and type(decision["before"]) is int
                     and type(decision["after"]) is int and decision["before"] == remaining
                     and decision["after"] == remaining - charge >= 0, "broken decision chain or balance")
-            _verify_controls(decision, leases[lease_id], statuses[lease_id], trust, revocations, state)
+            _verify_controls(decision, leases[lease_id], trust, revocations, state)
             remaining -= charge
             prev = digest(row)
         receipt = bundle["collections"].get(lease_id)
@@ -305,15 +337,17 @@ def _verify_export(envelope: dict, trust: dict) -> dict:
         require(observation["audience"] == AUDIENCE and observation["operator"] == "Keel"
                 and observation["project"] == trust["project"]
                 and type(observation["closed"]) is bool, "wrong service observer")
-        unbound_arrivals = check_history(observation, leases, chains, actions, gaps, trust, revocations)
-    return {"verdict": "incomplete" if any(gap["missing"] for gap in gaps.values())
+        unbound_arrivals = check_history(observation, leases, statuses, chains, actions, gaps, trust,
+                                         revocations, clock_evidence_missing)
+    return {"verdict": "incomplete" if clock_evidence_missing or any(gap["missing"] for gap in gaps.values())
             or history is None or any(action["change"] == "unknown" for action in actions.values())
             else "verified", "coverage": gaps, "actions": list(actions.values()),
-            "unbound_service_arrivals": unbound_arrivals}
+            "unbound_service_arrivals": unbound_arrivals,
+            "clock_evidence_missing": clock_evidence_missing}
 
 
-def check_history(observation: dict, leases: dict, chains: dict, actions: dict, gaps: dict,
-                  trust: dict, revocations: list) -> list:
+def check_history(observation: dict, leases: dict, statuses: dict, chains: dict, actions: dict,
+                  gaps: dict, trust: dict, revocations: list, clock_evidence_missing: list) -> list:
     unbound = []
     installed = {}
     orders = [row["order"] for row in observation["installations"] + observation["arrivals"]]
@@ -327,8 +361,9 @@ def check_history(observation: dict, leases: dict, chains: dict, actions: dict, 
         revoked = signed_payload(update, trust["issuer"], REVOCATION)
         require(update in revocations and revoked["project"] == trust["project"]
                 and revoked["lease_id"] in leases, "installation lacks issuer revocation")
-        if revoked["target"] == "write":
-            installed.setdefault(revoked["lease_id"], []).append((revoked["epoch"], installation["order"]))
+        installed.setdefault((revoked["lease_id"], revoked["target"]), []).append(
+            (revoked["epoch"], installation["order"])
+        )
 
     commits: dict[tuple[str, str], dict] = {}
     for revision, row in enumerate(observation["history"], 1):
@@ -356,13 +391,17 @@ def check_history(observation: dict, leases: dict, chains: dict, actions: dict, 
         request = received["request"]
         value = verify_holder(request, lease)
         verify_review(request, lease, trust, value)
+        deadline = admission["deadline"]
         require(admission["lease_id"] == lease_id and admission["holder"] == lease["holder"]
                 and admission["enforcer"] == lease["enforcer"] and admission["epoch"] == lease["epoch"]
                 and admission["request_digest"] == value and admission["id"] == request["id"]
-                and lease["not_before"] <= admission["upper_time"] < admission["deadline"]
-                <= lease["expires"], "invalid witnessed admission")
+                and type(deadline) is int and lease["not_before"] < deadline <= lease["expires"],
+                "invalid witnessed admission")
         seq = admission["sequence"]
+        order = arrival["order"]
         require(type(seq) is int and 0 < seq <= 100000, "invalid witnessed sequence")
+        _check_window(admission, lease["not_before"], deadline, clock_evidence_missing,
+                      "admission", lease_id, order)
         report = chains[lease_id].get(seq)
         if report is None:
             gaps[lease_id]["missing"] = sorted(set(gaps[lease_id]["missing"]) |
@@ -374,6 +413,11 @@ def check_history(observation: dict, leases: dict, chains: dict, actions: dict, 
                     and report["payload"]["request"] == request
                     and report["payload"]["deadline"] == admission["deadline"],
                     "service witness conflicts with report")
+            for field in ("lower_time", "upper_time"):
+                decision_bound = report["payload"].get(field)
+                admission_bound = admission.get(field)
+                require(decision_bound is None or admission_bound is None or decision_bound == admission_bound,
+                        "service admission clock conflicts with report")
         identity = (lease_id, request["id"])
         action = actions.setdefault(identity, {"lease_id": lease_id, "id": request["id"],
                                               "authorization": "unknown", "receipt": "unknown",
@@ -385,16 +429,29 @@ def check_history(observation: dict, leases: dict, chains: dict, actions: dict, 
                     and commit["revision"] == arrival["revision"], "service readback mismatch")
             if arrival["disposition"] == "committed":
                 require(identity not in witnessed_commits
-                        and not any(epoch >= lease["epoch"] and order <= arrival["order"]
-                                    for epoch, order in installed.get(lease_id, ()))
-                        and lease["not_before"] <= arrival["upper_time"] < admission["deadline"],
-                        "duplicate commit or missed deadline")
+                        and not any(epoch >= lease["epoch"] and installed_order <= order
+                                    for epoch, installed_order in installed.get((lease_id, "write"), ())),
+                        "duplicate commit or write after revocation")
+                _check_window(arrival, lease["not_before"], deadline, clock_evidence_missing,
+                              "service_mutation", lease_id, order)
                 witnessed_commits.add(identity)
             else:
-                require(identity in witnessed_commits, "readback precedes commit")
+                require(identity in witnessed_commits
+                        and not any(epoch >= lease["epoch"] and installed_order <= order
+                                    for epoch, installed_order in installed.get((lease_id, "status"), ())),
+                        "readback precedes commit or follows status revocation")
+                grant = statuses[lease_id]
+                _check_window(arrival, grant["not_before"], grant["expires"], clock_evidence_missing,
+                              "service_readback", lease_id, order)
             action["change"] = "committed"
-        elif observation["closed"] and identity not in commits:
-            action["change"] = "none"
+        else:
+            # A receiver with no clock evidence can refuse a write. The signed
+            # closed history still supports the observed absence of a change.
+            if arrival["disposition"] == "deadline" and (arrival.get("lower_time") or arrival.get("upper_time")):
+                _check_window(arrival, lease["not_before"], deadline, clock_evidence_missing,
+                              "service_refusal", lease_id, order, allowed=False)
+            if observation["closed"] and identity not in commits:
+                action["change"] = "none"
     require(witnessed_commits == set(commits), "commits lack independent arrivals")
     for lease_id, lease in leases.items():
         require(sum(identity[0] == lease_id for identity in commits) <= lease["uses"],
