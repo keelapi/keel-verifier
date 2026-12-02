@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.42.0 (2026-12-02)
 
 - Managed MCP Permits: adjudicate the signed tool classification basis
   (`keel.mcp_classification_basis.v1`, Permit constraints key
