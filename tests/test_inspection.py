@@ -62,14 +62,14 @@ def test_replay_accepts_truthful_malformed_policy_refusal(field, operation):
         inspection._verify_controls(dict(decision, decision="policy", reason="tightened"), *args)
 
 
-@pytest.mark.parametrize("case", ["valid", "digest", "wrong-signer", "wrong-project", "duplicate"])
+@pytest.mark.parametrize("case", ["stale", "unresolved", "digest", "wrong-signer", "wrong-project", "duplicate"])
 def test_rejected_snapshots_are_verified_as_separate_evidence(case):
     issuer, sign_issuer = signer(1)
     service, sign_service = signer(2)
     trust = {"issuer": issuer, "service": service, "project": "synthetic", "budget": 6}
     payload = {"type": inspection.SERVICE, "project": "synthetic", "operator": "Keel",
                "audience": inspection.AUDIENCE, "closed": True, "arrivals": [], "history": [], "installations": []}
-    accepted = sign_service(payload)
+    accepted = sign_service(payload) if case != "unresolved" else None
     rejected_payload = dict(payload, project="foreign" if case == "wrong-project" else "synthetic", closed=False)
     snapshot = (sign_issuer if case == "wrong-signer" else sign_service)(rejected_payload)
     record = {"snapshot": snapshot, "digest": "0" * 64 if case == "digest" else inspection.digest(snapshot),
@@ -78,9 +78,33 @@ def test_rejected_snapshots_are_verified_as_separate_evidence(case):
                            "revocations": [], "reports": [], "history": accepted,
                            "rejected_service_snapshots": [record, record] if case == "duplicate" else [record]})
     out = inspection.verify_inspection_export(bundle, trust)
-    assert out["verdict"] == "invalid"
-    if case == "valid":
-        assert out["observation_closed"] is True
-        assert out["rejected_service_snapshots"] == [{"digest": record["digest"], "reason": record["reason"]}]
+    assert out["verdict"] == {"stale": "verified", "unresolved": "incomplete"}.get(case, "invalid")
+    if case in {"stale", "unresolved"}:
+        finding, = out["rejected_service_snapshots"]
+        assert finding["classification"] == case
+        assert finding["reason"] == record["reason"]
+        assert finding["digest"] == record["digest"]
+        assert finding["service_commits"] == finding["overruns"] == []
+        assert "verification_reason" not in finding
     else:
         assert "rejected_service_snapshots" not in out
+
+
+@pytest.mark.parametrize("previous,observed,relation,reason", [
+    ((False, [], []), (False, [], []), "duplicate", None),
+    ((False, [], []), (True, [], []), "advance", None),
+    ((True, [], []), (False, [], []), "stale", None),
+    ((True, [1], [1]), (False, [], []), "stale", None),
+    ((True, [1, 2], [1]), (True, [1], [1]), "stale", None),
+    ((True, [1], [1]), (True, [], []), "conflict", "service history conflicts with prior closure"),
+    ((True, [], []), (True, [1], [1]), "conflict", "service history contains commits after closure"),
+    ((True, [1], [1]), (False, [1, 2], [1]), "conflict", "observation window reopened"),
+    ((True, [1], [1]), (True, [2], [2]), "conflict", "service history fork"),
+    ((True, [1], [1]), (True, [1, 2], [1]), "advance", None),
+])
+def test_service_history_relation(previous, observed, relation, reason):
+    def snapshot(parts):
+        closed, arrivals, history = parts
+        return {"closed": closed, "arrivals": arrivals, "history": history, "installations": []}
+
+    assert inspection.service_history_relation(snapshot(previous), snapshot(observed)) == (relation, reason)

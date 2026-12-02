@@ -6,6 +6,7 @@ import base64
 import binascii
 import hashlib
 import json
+from collections import Counter
 from datetime import datetime
 from typing import Any
 
@@ -296,7 +297,37 @@ def verify_inspection_export(envelope: dict, trust: dict) -> dict:
         return {"verdict": "invalid", "reason": str(exc) or type(exc).__name__, "actions": []}
 
 
-def _rejected_service_snapshots(bundle: dict, trust: dict) -> list[dict]:
+def service_history_relation(previous: dict, observed: dict) -> tuple[str, str | None]:
+    """Compare two validated observations of the same append-only service."""
+    fields = ("arrivals", "history", "installations")
+    extends = all(observed[field][:len(previous[field])] == previous[field] for field in fields)
+    prefix = all(previous[field][:len(observed[field])] == observed[field] for field in fields)
+    if extends and prefix and previous["closed"] == observed["closed"]:
+        return "duplicate", None
+    if prefix and (not extends or previous["closed"]):
+        if observed["closed"] and (not previous["closed"] or observed["history"] != previous["history"]):
+            return "conflict", "service history conflicts with prior closure"
+        return "stale", None
+    if not extends:
+        return "conflict", "service history fork"
+    if previous["closed"]:
+        if not observed["closed"]:
+            return "conflict", "observation window reopened"
+        if observed["history"] != previous["history"]:
+            return "conflict", "service history contains commits after closure"
+    return "advance", None
+
+
+def _check_observer(observation: dict, trust: dict) -> None:
+    require(observation["audience"] == AUDIENCE and observation["operator"] == "Keel"
+            and observation["project"] == trust["project"]
+            and type(observation["closed"]) is bool, "wrong service observer")
+    require(all(isinstance(observation[field], list) for field in ("arrivals", "history", "installations")),
+            "invalid service observation streams")
+
+
+def _rejected_service_snapshots(bundle: dict, trust: dict, leases: dict, statuses: dict,
+                                chains: dict, revocations: list, accepted: dict | None) -> list[dict]:
     records = bundle.get("rejected_service_snapshots", [])
     require(isinstance(records, list), "invalid rejected service snapshot list")
     rejected = {}
@@ -308,7 +339,30 @@ def _rejected_service_snapshots(bundle: dict, trust: dict) -> list[dict]:
         require(observed["project"] == trust["project"] and fingerprint == digest(snapshot)
                 and fingerprint not in rejected and type(record["reason"]) is str and bool(record["reason"]),
                 "invalid rejected service snapshot binding")
-        rejected[fingerprint] = {"digest": fingerprint, "reason": record["reason"]}
+        finding = {"digest": fingerprint, "reason": record["reason"], "service_commits": [], "overruns": []}
+        rejected[fingerprint] = finding
+        try:
+            _check_observer(observed, trust)
+            # Evaluate receiver observations independently of the competing report chain.
+            # A conflict in that chain must not hide witnessed receiver commits.
+            empty_chains = {lease_id: {} for lease_id in leases}
+            gaps = {lease_id: {"missing": []} for lease_id in leases}
+            clock_missing = []
+            _, overruns = check_history(observed, leases, statuses, empty_chains, {}, gaps, trust,
+                                        revocations, clock_missing)
+            finding.update(service_commits=[{"lease_id": row["lease_id"], "id": row["request"]["id"],
+                                             "digest": row["digest"], "revision": row["revision"]}
+                                            for row in observed["history"]],
+                           overruns=overruns, observation_closed=observed["closed"],
+                           clock_evidence_missing=clock_missing)
+            require(not overruns, "service observed effects above the lease allocation")
+            check_history(observed, leases, statuses, chains, {}, gaps, trust, revocations, [])
+            relation, conflict = service_history_relation(accepted, observed) if accepted is not None else ("advance", None)
+            if conflict is not None:
+                raise ValueError(conflict)
+            finding["classification"] = "unresolved" if relation == "advance" else relation
+        except INVALID as exc:
+            finding.update(classification="conflict", verification_reason=str(exc) or type(exc).__name__)
     return list(rejected.values())
 
 
@@ -407,27 +461,29 @@ def _verify_export(envelope: dict, trust: dict) -> dict:
                                                                - set(chain)),
                           "tail": "unknown"}
     history = bundle.get("history")
+    observation = None
     observation_closed = None
     unbound_arrivals = []
     if history is not None:
         observation = signed_payload(history, trust["service"], SERVICE)
-        require(observation["audience"] == AUDIENCE and observation["operator"] == "Keel"
-                and observation["project"] == trust["project"]
-                and type(observation["closed"]) is bool, "wrong service observer")
+        _check_observer(observation, trust)
         observation_closed = observation["closed"]
-        unbound_arrivals = check_history(observation, leases, statuses, chains, actions, gaps, trust,
-                                         revocations, clock_evidence_missing)
-    rejected = _rejected_service_snapshots(bundle, trust)
+        unbound_arrivals, overruns = check_history(observation, leases, statuses, chains, actions, gaps, trust,
+                                                   revocations, clock_evidence_missing)
+        require(not overruns, "service observed effects above the lease allocation")
+    rejected = _rejected_service_snapshots(bundle, trust, leases, statuses, chains, revocations, observation)
+    classifications = {entry["classification"] for entry in rejected}
     incomplete = (clock_evidence_missing or any(gap["missing"] for gap in gaps.values())
-                  or not observation_closed or any(action["change"] == "unknown" for action in actions.values()))
-    return {"verdict": "invalid" if rejected else "incomplete" if incomplete else "verified",
+                  or not observation_closed or any(action["change"] == "unknown" for action in actions.values())
+                  or "unresolved" in classifications)
+    return {"verdict": "invalid" if "conflict" in classifications else "incomplete" if incomplete else "verified",
             "coverage": gaps, "actions": list(actions.values()), "observation_closed": observation_closed,
             "unbound_service_arrivals": unbound_arrivals, "clock_evidence_missing": clock_evidence_missing,
             "rejected_service_snapshots": rejected}
 
 
 def check_history(observation: dict, leases: dict, statuses: dict, chains: dict, actions: dict,
-                  gaps: dict, trust: dict, revocations: list, clock_evidence_missing: list) -> list:
+                  gaps: dict, trust: dict, revocations: list, clock_evidence_missing: list) -> tuple[list, list]:
     unbound = []
     installed = {}
     orders = [row["order"] for row in observation["installations"] + observation["arrivals"]]
@@ -533,7 +589,7 @@ def check_history(observation: dict, leases: dict, statuses: dict, chains: dict,
             if observation["closed"] and identity not in commits:
                 action["change"] = "none"
     require(witnessed_commits == set(commits), "commits lack independent arrivals")
-    for lease_id, lease in leases.items():
-        require(sum(identity[0] == lease_id for identity in commits) <= lease["uses"],
-                "service observed effects above the lease allocation")
-    return unbound
+    counts = Counter(lease_id for lease_id, _ in commits)
+    overruns = [{"lease_id": lease_id, "observed_commits": count, "allocated_uses": leases[lease_id]["uses"]}
+                for lease_id, count in sorted(counts.items()) if count > leases[lease_id]["uses"]]
+    return unbound, overruns
