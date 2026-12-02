@@ -56,6 +56,7 @@ LEGACY_COMMANDS = {
     "work-chain",
     "native-action-pack",
     "step-up-evidence",
+    "inspection",
 }
 
 
@@ -732,6 +733,19 @@ def _cmd_render(args: argparse.Namespace) -> int:
     return 0
 
 
+def _inspection_command(args: argparse.Namespace) -> int:
+    from keel_verifier.inspection import verify_inspection_export
+
+    try:
+        bundle = json.loads(Path(args.bundle).read_bytes())
+        trust = json.loads(Path(args.trust).read_bytes())
+        result = verify_inspection_export(bundle, trust)
+    except (OSError, ValueError) as exc:
+        result = {"verdict": "invalid", "reason": str(exc)}
+    print(json.dumps(result, indent=2, sort_keys=True))
+    return {"verified": 0, "invalid": 1, "incomplete": 2}[result["verdict"]]
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="keel-verify",
@@ -743,6 +757,13 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action="version", version=f"keel_verifier {__version__}")
     sub = parser.add_subparsers(dest="cmd")
+
+    p_inspection = sub.add_parser(
+        "inspection", help="Verify experimental synthetic inspection records offline."
+    )
+    p_inspection.add_argument("bundle", help="Signed inspection export JSON")
+    p_inspection.add_argument("--trust", required=True, help="Independently pinned fixture keys and scope")
+    p_inspection.set_defaults(func=_inspection_command)
 
     p_export = sub.add_parser("export", help="Verify a signed compliance export.")
     p_export.add_argument("export_file_pos", nargs="?", metavar="EXPORT_FILE")
