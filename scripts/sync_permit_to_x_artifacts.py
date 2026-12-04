@@ -118,6 +118,8 @@ COPIES = {
     "semantic_registry/v23.schema.json": ("permit_to_x/semantic_registry/v23.schema.json"),
     "semantic_registry/v24.json": "permit_to_x/semantic_registry/v24.json",
     "semantic_registry/v24.schema.json": ("permit_to_x/semantic_registry/v24.schema.json"),
+    "semantic_registry/v25.json": "permit_to_x/semantic_registry/v25.json",
+    "semantic_registry/v25.schema.json": ("permit_to_x/semantic_registry/v25.schema.json"),
     "presentation_registry/v1.json": "permit_to_x/presentation_registry/v1.json",
     "presentation_registry/v1.schema.json": ("permit_to_x/presentation_registry/v1.schema.json"),
     "presentation_registry/v2.json": "permit_to_x/presentation_registry/v2.json",
@@ -170,6 +172,8 @@ COPIES = {
     "presentation_registry/v25.schema.json": ("permit_to_x/presentation_registry/v25.schema.json"),
     "presentation_registry/v26.json": "permit_to_x/presentation_registry/v26.json",
     "presentation_registry/v26.schema.json": ("permit_to_x/presentation_registry/v26.schema.json"),
+    "presentation_registry/v27.json": "permit_to_x/presentation_registry/v27.json",
+    "presentation_registry/v27.schema.json": ("permit_to_x/presentation_registry/v27.schema.json"),
     "review_document_templates/v1.json": "permit_to_x/review_document_templates/v1.json",
     "review_document_templates/v1.schema.json": (
         "permit_to_x/review_document_templates/v1.schema.json"
@@ -182,8 +186,14 @@ COPIES = {
     "review_document_templates/v3.schema.json": (
         "permit_to_x/review_document_templates/v3.schema.json"
     ),
+    "review_document_templates/v4.json": "permit_to_x/review_document_templates/v4.json",
+    "review_document_templates/v4.schema.json": (
+        "permit_to_x/review_document_templates/v4.schema.json"
+    ),
     "consequence_registry/v13.json": "permit_to_x/consequence_registry/v13.json",
     "consequence_registry/v13.schema.json": ("permit_to_x/consequence_registry/v13.schema.json"),
+    "consequence_registry/v14.json": "permit_to_x/consequence_registry/v14.json",
+    "consequence_registry/v14.schema.json": ("permit_to_x/consequence_registry/v14.schema.json"),
     "consequence_registry/v1.json": "permit_to_x/consequence_registry/v1.json",
     "consequence_registry/v1.schema.json": ("permit_to_x/consequence_registry/v1.schema.json"),
     "consequence_registry/v2.json": "permit_to_x/consequence_registry/v2.json",
@@ -506,6 +516,44 @@ COPIES = {
     ),
     "fact_profiles/test-vectors/stripe-payout-account-change-v1.json": (
         "permit_to_x/test_vectors/fact_profiles/stripe-payout-account-change-v1.json"
+    ),
+    "fact_profiles/v22.json": "permit_to_x/fact_profiles/v22.json",
+    "fact_profiles/v22.schema.json": "permit_to_x/fact_profiles/v22.schema.json",
+    "schemas/goal3a-portfolio-exact-facts-v2.schema.json": (
+        "permit_to_x/schemas/goal3a-portfolio-exact-facts-v2.schema.json"
+    ),
+    "schemas/stripe-payout-account-change-exact-facts-v2.schema.json": (
+        "permit_to_x/schemas/stripe-payout-account-change-exact-facts-v2.schema.json"
+    ),
+    "schemas/commerce-regulated-exact-facts-v2.schema.json": (
+        "permit_to_x/schemas/commerce-regulated-exact-facts-v2.schema.json"
+    ),
+    "schemas/procurement-ap-exact-facts-v2.schema.json": (
+        "permit_to_x/schemas/procurement-ap-exact-facts-v2.schema.json"
+    ),
+    "schemas/collections-exact-facts-v2.schema.json": (
+        "permit_to_x/schemas/collections-exact-facts-v2.schema.json"
+    ),
+    "schemas/insurance-claims-exact-facts-v2.schema.json": (
+        "permit_to_x/schemas/insurance-claims-exact-facts-v2.schema.json"
+    ),
+    "schemas/wave5-breadth-exact-facts-v2.schema.json": (
+        "permit_to_x/schemas/wave5-breadth-exact-facts-v2.schema.json"
+    ),
+    "schemas/coding-workspace-exact-facts-v2.schema.json": (
+        "permit_to_x/schemas/coding-workspace-exact-facts-v2.schema.json"
+    ),
+    "schemas/release-exact-facts-v2.schema.json": (
+        "permit_to_x/schemas/release-exact-facts-v2.schema.json"
+    ),
+    "schemas/identity-security-exact-facts-v2.schema.json": (
+        "permit_to_x/schemas/identity-security-exact-facts-v2.schema.json"
+    ),
+    "schemas/erp-crm-exact-facts-v2.schema.json": (
+        "permit_to_x/schemas/erp-crm-exact-facts-v2.schema.json"
+    ),
+    "fact_profiles/test-vectors/live-environment-v2.json": (
+        "permit_to_x/test_vectors/fact_profiles/live-environment-v2.json"
     ),
 }
 

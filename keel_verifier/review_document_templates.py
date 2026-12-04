@@ -8,7 +8,7 @@ keel-permit) and returns a template by ``template_id`` together with the
 registry's RFC 8785 digest, so a caller can pin the exact registry a document
 was rendered from.
 
-Three registry versions are bundled.  A published version is never edited, so
+Four registry versions are bundled.  A published version is never edited, so
 each stays loadable by its exact version string:
 
 - ``keel.review_document_templates.v1`` (document format
@@ -20,6 +20,12 @@ each stays loadable by its exact version string:
 - ``keel.review_document_templates.v3`` (document format
   ``keel.review_document.v2``): v2's generic rules plus tailored templates,
   pinned to presentation registry v25.
+- ``keel.review_document_templates.v4`` (document format
+  ``keel.review_document.v2``): v3 with the seven tailored templates of the
+  live-capable v2 exact actions replaced in place by v2 retargets, pinned to
+  semantic registry v25, presentation registry v27 and fact profiles v22.
+  Its templates apply only to Permits issued under selector v25; Permits
+  issued under earlier selectors keep using the v3 templates.
 
 Every function takes an optional ``version`` and defaults to v1, so callers
 written for 3.35.0 get the same registry, digest and template as before.  An
@@ -30,7 +36,7 @@ Nothing in this module is imported by adjudication code.  It never feeds
 verdicts, claim adjudication, cryptographic checks or process exit codes, and
 it cannot create, alter or complete a fact: templates only label and order
 facts that are already bound or checked elsewhere.  The verifier does not
-apply the v2/v3 generic rules or render documents.
+apply the v2/v3/v4 generic rules or render documents.
 
 The verifier does not validate bundled registries against their schemas at
 load time; the bundled bytes are pinned by the release manifest and checked
@@ -53,6 +59,7 @@ REGISTRY_ARTIFACT_ID = "keel.permit.review_document_templates"
 REGISTRY_VERSION_V1 = "keel.review_document_templates.v1"
 REGISTRY_VERSION_V2 = "keel.review_document_templates.v2"
 REGISTRY_VERSION_V3 = "keel.review_document_templates.v3"
+REGISTRY_VERSION_V4 = "keel.review_document_templates.v4"
 
 # Registry version -> (registry resource, schema resource), oldest first.
 REGISTRY_RESOURCES: dict[str, tuple[str, str]] = {
@@ -68,9 +75,13 @@ REGISTRY_RESOURCES: dict[str, tuple[str, str]] = {
         "data/permit_to_x/review_document_templates/v3.json",
         "data/permit_to_x/review_document_templates/v3.schema.json",
     ),
+    REGISTRY_VERSION_V4: (
+        "data/permit_to_x/review_document_templates/v4.json",
+        "data/permit_to_x/review_document_templates/v4.schema.json",
+    ),
 }
 REGISTRY_VERSIONS: tuple[str, ...] = tuple(REGISTRY_RESOURCES)
-LATEST_REGISTRY_VERSION = REGISTRY_VERSION_V3
+LATEST_REGISTRY_VERSION = REGISTRY_VERSION_V4
 
 # The 3.35.0 single-registry API.  These names keep pointing at v1, and every
 # function below defaults to it.
