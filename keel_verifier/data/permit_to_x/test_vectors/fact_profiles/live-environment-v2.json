@@ -3238,7 +3238,7 @@
         "amount_due_minor": 12000,
         "currency": "USD",
         "due_at": "2026-08-20T12:00:00Z",
-        "jurisdiction": "DEMO-NOT-A-REAL-JURISDICTION",
+        "jurisdiction": "US-CA",
         "notice_reason": "delinquency_friendly_reminder",
         "prior_notice_count": 0,
         "delivery_mode": "provider_email"
@@ -3278,6 +3278,55 @@
           "digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888"
         },
         "recipient_is_dedicated_demo": true,
+        "channel": "email",
+        "template_id": "collections-friendly-reminder",
+        "template_version": "v1",
+        "template_digest": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+        "rendered_subject_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "rendered_content_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "amount_due_minor": 12000,
+        "currency": "USD",
+        "due_at": "2026-08-20T12:00:00Z",
+        "jurisdiction": "US-CA",
+        "notice_reason": "delinquency_friendly_reminder",
+        "prior_notice_count": 0,
+        "delivery_mode": "provider_email"
+      }
+    },
+    {
+      "action": "collections.notice.send",
+      "schema": "schemas/collections-exact-facts-v2.schema.json",
+      "environment": "live",
+      "valid": false,
+      "reason": "a live fact set cannot keep the demo value of jurisdiction",
+      "facts": {
+        "version": "keel.collections_exact_facts.v2",
+        "fact_profile_id": "keel.facts.collections_notice_send_exact.v2",
+        "action": "collections.notice.send",
+        "operation": "call.tools",
+        "connector_identity": "notification.email",
+        "connector_contract_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "tool_schema_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+        "decision_trace_hash": "2222222222222222222222222222222222222222222222222222222222222222",
+        "tool_arguments_hash": "3333333333333333333333333333333333333333333333333333333333333333",
+        "request_digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+        "enforcement_mode": "enforced_in_path",
+        "provider_environment": "provider_live",
+        "provider_api_version": "resend-v1",
+        "preflight_observed_at": "2026-08-10T12:00:00Z",
+        "preflight_expires_at": "2026-08-10T12:05:00Z",
+        "preflight_snapshot_digest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+        "idempotency_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+        "max_uses": 1,
+        "obligation_reference_commitment": {
+          "method": "keel.salted_sha256_jcs.v1",
+          "digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777"
+        },
+        "recipient_reference_commitment": {
+          "method": "keel.salted_sha256_jcs.v1",
+          "digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888"
+        },
+        "recipient_is_dedicated_demo": false,
         "channel": "email",
         "template_id": "collections-friendly-reminder",
         "template_version": "v1",
@@ -3445,6 +3494,60 @@
         "separation_of_duties_required": true,
         "co_signature_requirement_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
         "appeal_path_included": true,
+        "jurisdiction": "US-CA"
+      }
+    },
+    {
+      "action": "insurance.claim.decision.record",
+      "schema": "schemas/insurance-claims-exact-facts-v2.schema.json",
+      "environment": "live",
+      "valid": false,
+      "reason": "a live fact set cannot keep the demo value of jurisdiction",
+      "facts": {
+        "version": "keel.insurance_claims_exact_facts.v2",
+        "fact_profile_id": "keel.facts.insurance_claim_decision_record_exact.v2",
+        "action": "insurance.claim.decision.record",
+        "operation": "call.tools",
+        "connector_identity": "claims.system",
+        "connector_contract_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "tool_schema_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+        "decision_trace_hash": "2222222222222222222222222222222222222222222222222222222222222222",
+        "tool_arguments_hash": "3333333333333333333333333333333333333333333333333333333333333333",
+        "request_digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+        "enforcement_mode": "enforced_in_path",
+        "provider_environment": "provider_live",
+        "provider_api_version": "keel-synthetic-claims-v1",
+        "preflight_observed_at": "2026-08-10T12:00:00Z",
+        "preflight_expires_at": "2026-08-10T12:05:00Z",
+        "preflight_snapshot_digest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+        "idempotency_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+        "max_uses": 1,
+        "claim_reference_commitment": {
+          "method": "keel.salted_sha256_jcs.v1",
+          "digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777"
+        },
+        "policy_reference_commitment": {
+          "method": "keel.salted_sha256_jcs.v1",
+          "digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888"
+        },
+        "claimant_reference_commitment": {
+          "method": "keel.salted_sha256_jcs.v1",
+          "digest": "sha256:9999999999999999999999999999999999999999999999999999999999999999"
+        },
+        "claim_status_before": "under_review",
+        "requested_outcome": "approved",
+        "decision_reason_code": "covered_loss_verified",
+        "coverage_evaluation_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "evidence_bundle_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "criteria_pack_id": "demo-auto-claims",
+        "criteria_pack_version": "v1",
+        "criteria_pack_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "decision_record_count_before": 0,
+        "human_review_required": true,
+        "required_approver_role": "licensed_claims_adjuster",
+        "separation_of_duties_required": true,
+        "co_signature_requirement_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "appeal_path_included": true,
         "jurisdiction": "DEMO-NOT-A-REAL-JURISDICTION"
       }
     },
@@ -3926,7 +4029,7 @@
         "settlement_amount_minor": 150000,
         "currency": "USD",
         "appeal_instructions_included": true,
-        "jurisdiction": "DEMO-NOT-A-REAL-JURISDICTION",
+        "jurisdiction": "US-CA",
         "notice_record_count_before": 0,
         "delivery_mode": "provider_email"
       }
@@ -3969,6 +4072,60 @@
           "digest": "sha256:9999999999999999999999999999999999999999999999999999999999999999"
         },
         "recipient_is_dedicated_demo": true,
+        "recorded_decision_outcome": "approved",
+        "decision_record_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "channel": "email",
+        "template_id": "claim-approval-notice",
+        "template_version": "v1",
+        "template_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "rendered_subject_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "rendered_content_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "settlement_amount_minor": 150000,
+        "currency": "USD",
+        "appeal_instructions_included": true,
+        "jurisdiction": "US-CA",
+        "notice_record_count_before": 0,
+        "delivery_mode": "provider_email"
+      }
+    },
+    {
+      "action": "insurance.claim.notice.send",
+      "schema": "schemas/insurance-claims-exact-facts-v2.schema.json",
+      "environment": "live",
+      "valid": false,
+      "reason": "a live fact set cannot keep the demo value of jurisdiction",
+      "facts": {
+        "version": "keel.insurance_claims_exact_facts.v2",
+        "fact_profile_id": "keel.facts.insurance_claim_notice_send_exact.v2",
+        "action": "insurance.claim.notice.send",
+        "operation": "call.tools",
+        "connector_identity": "notification.email",
+        "connector_contract_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "tool_schema_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+        "decision_trace_hash": "2222222222222222222222222222222222222222222222222222222222222222",
+        "tool_arguments_hash": "3333333333333333333333333333333333333333333333333333333333333333",
+        "request_digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+        "enforcement_mode": "enforced_in_path",
+        "provider_environment": "provider_live",
+        "provider_api_version": "resend-v1",
+        "preflight_observed_at": "2026-08-10T12:00:00Z",
+        "preflight_expires_at": "2026-08-10T12:05:00Z",
+        "preflight_snapshot_digest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+        "idempotency_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+        "max_uses": 1,
+        "claim_reference_commitment": {
+          "method": "keel.salted_sha256_jcs.v1",
+          "digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777"
+        },
+        "decision_reference_commitment": {
+          "method": "keel.salted_sha256_jcs.v1",
+          "digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888"
+        },
+        "recipient_reference_commitment": {
+          "method": "keel.salted_sha256_jcs.v1",
+          "digest": "sha256:9999999999999999999999999999999999999999999999999999999999999999"
+        },
+        "recipient_is_dedicated_demo": false,
         "recorded_decision_outcome": "approved",
         "decision_record_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "channel": "email",
@@ -9332,7 +9489,7 @@
           "method": "keel.salted_sha256_jcs.v1",
           "digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777"
         },
-        "provider_account_type": "DEVELOPER_TEST",
+        "provider_account_type": "STANDARD",
         "record_is_synthetic": false,
         "deal_reference_commitment": {
           "method": "keel.salted_sha256_jcs.v1",
@@ -9381,8 +9538,57 @@
           "method": "keel.salted_sha256_jcs.v1",
           "digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777"
         },
-        "provider_account_type": "DEVELOPER_TEST",
+        "provider_account_type": "STANDARD",
         "record_is_synthetic": true,
+        "deal_reference_commitment": {
+          "method": "keel.salted_sha256_jcs.v1",
+          "digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888"
+        },
+        "pipeline_reference_commitment": {
+          "method": "keel.salted_sha256_jcs.v1",
+          "digest": "sha256:9999999999999999999999999999999999999999999999999999999999999999"
+        },
+        "current_stage_id": "qualifiedtobuy",
+        "current_stage_label": "Qualified to buy",
+        "requested_stage_id": "presentationscheduled",
+        "requested_stage_label": "Presentation scheduled",
+        "transition_allowlisted": true,
+        "deal_updated_at_before": "2026-08-11T01:00:00Z",
+        "pipeline_configuration_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "deal_state_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    {
+      "action": "crm.deal.stage.change",
+      "schema": "schemas/erp-crm-exact-facts-v2.schema.json",
+      "environment": "live",
+      "valid": false,
+      "reason": "a live fact set cannot keep the demo value of provider_account_type",
+      "facts": {
+        "version": "keel.erp_crm_exact_facts.v2",
+        "fact_profile_id": "keel.facts.crm_deal_stage_change_exact.v2",
+        "action": "crm.deal.stage.change",
+        "operation": "call.tools",
+        "connector_identity": "hubspot",
+        "connector_contract_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "tool_schema_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+        "decision_trace_hash": "2222222222222222222222222222222222222222222222222222222222222222",
+        "tool_arguments_hash": "3333333333333333333333333333333333333333333333333333333333333333",
+        "request_digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+        "enforcement_mode": "enforced_in_path",
+        "provider_environment": "provider_live",
+        "provider_api_version": "2026-03",
+        "preflight_observed_at": "2026-08-11T01:00:00Z",
+        "preflight_expires_at": "2026-08-11T01:05:00Z",
+        "preflight_snapshot_digest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+        "idempotency_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+        "max_uses": 1,
+        "provider_portal_reference_commitment": {
+          "method": "keel.salted_sha256_jcs.v1",
+          "digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777"
+        },
+        "provider_account_type": "DEVELOPER_TEST",
+        "record_is_synthetic": false,
         "deal_reference_commitment": {
           "method": "keel.salted_sha256_jcs.v1",
           "digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888"
@@ -9529,7 +9735,7 @@
           "method": "keel.salted_sha256_jcs.v1",
           "digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777"
         },
-        "provider_account_type": "DEVELOPER_TEST",
+        "provider_account_type": "STANDARD",
         "record_is_synthetic": false,
         "customer_record_reference_commitment": {
           "method": "keel.salted_sha256_jcs.v1",
@@ -9581,8 +9787,60 @@
           "method": "keel.salted_sha256_jcs.v1",
           "digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777"
         },
-        "provider_account_type": "DEVELOPER_TEST",
+        "provider_account_type": "STANDARD",
         "record_is_synthetic": true,
+        "customer_record_reference_commitment": {
+          "method": "keel.salted_sha256_jcs.v1",
+          "digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888"
+        },
+        "property_name": "lifecyclestage",
+        "property_label": "Lifecycle stage",
+        "property_allowlisted": true,
+        "property_read_only": false,
+        "value_before_commitment": {
+          "method": "keel.salted_sha256_jcs.v1",
+          "digest": "sha256:9999999999999999999999999999999999999999999999999999999999999999"
+        },
+        "value_after_commitment": {
+          "method": "keel.salted_sha256_jcs.v1",
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "contact_updated_at_before": "2026-08-11T01:00:00Z",
+        "property_definition_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "customer_record_state_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    },
+    {
+      "action": "crm.customer.record.update",
+      "schema": "schemas/erp-crm-exact-facts-v2.schema.json",
+      "environment": "live",
+      "valid": false,
+      "reason": "a live fact set cannot keep the demo value of provider_account_type",
+      "facts": {
+        "version": "keel.erp_crm_exact_facts.v2",
+        "fact_profile_id": "keel.facts.crm_customer_record_update_exact.v2",
+        "action": "crm.customer.record.update",
+        "operation": "call.tools",
+        "connector_identity": "hubspot",
+        "connector_contract_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "tool_schema_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+        "decision_trace_hash": "2222222222222222222222222222222222222222222222222222222222222222",
+        "tool_arguments_hash": "3333333333333333333333333333333333333333333333333333333333333333",
+        "request_digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+        "enforcement_mode": "enforced_in_path",
+        "provider_environment": "provider_live",
+        "provider_api_version": "2026-03",
+        "preflight_observed_at": "2026-08-11T01:00:00Z",
+        "preflight_expires_at": "2026-08-11T01:05:00Z",
+        "preflight_snapshot_digest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+        "idempotency_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+        "max_uses": 1,
+        "provider_portal_reference_commitment": {
+          "method": "keel.salted_sha256_jcs.v1",
+          "digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777"
+        },
+        "provider_account_type": "DEVELOPER_TEST",
+        "record_is_synthetic": false,
         "customer_record_reference_commitment": {
           "method": "keel.salted_sha256_jcs.v1",
           "digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888"
@@ -9743,7 +10001,7 @@
           "method": "keel.salted_sha256_jcs.v1",
           "digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777"
         },
-        "provider_account_type": "DEVELOPER_TEST",
+        "provider_account_type": "STANDARD",
         "record_is_synthetic": false,
         "deal_reference_commitment": {
           "method": "keel.salted_sha256_jcs.v1",
@@ -9803,8 +10061,68 @@
           "method": "keel.salted_sha256_jcs.v1",
           "digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777"
         },
-        "provider_account_type": "DEVELOPER_TEST",
+        "provider_account_type": "STANDARD",
         "record_is_synthetic": true,
+        "deal_reference_commitment": {
+          "method": "keel.salted_sha256_jcs.v1",
+          "digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888"
+        },
+        "line_item_set_commitment": {
+          "method": "keel.salted_sha256_jcs.v1",
+          "digest": "sha256:9999999999999999999999999999999999999999999999999999999999999999"
+        },
+        "quote_title_commitment": {
+          "method": "keel.salted_sha256_jcs.v1",
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "quote_expiration_date": "2026-09-10",
+        "quote_status": "DRAFT",
+        "line_item_count": 2,
+        "subtotal_amount_minor": 125000,
+        "discount_amount_minor": 10000,
+        "tax_amount_minor": 0,
+        "total_amount_minor": 115000,
+        "currency": "USD",
+        "total_matches_provider_pricing": true,
+        "payment_enabled": false,
+        "e_signature_enabled": false,
+        "publication_status": "not_published",
+        "existing_quote_count_for_idempotency_key": 0,
+        "association_types_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "pricing_state_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    },
+    {
+      "action": "crm.quote.create",
+      "schema": "schemas/erp-crm-exact-facts-v2.schema.json",
+      "environment": "live",
+      "valid": false,
+      "reason": "a live fact set cannot keep the demo value of provider_account_type",
+      "facts": {
+        "version": "keel.erp_crm_exact_facts.v2",
+        "fact_profile_id": "keel.facts.crm_quote_create_exact.v2",
+        "action": "crm.quote.create",
+        "operation": "call.tools",
+        "connector_identity": "hubspot",
+        "connector_contract_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "tool_schema_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+        "decision_trace_hash": "2222222222222222222222222222222222222222222222222222222222222222",
+        "tool_arguments_hash": "3333333333333333333333333333333333333333333333333333333333333333",
+        "request_digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+        "enforcement_mode": "enforced_in_path",
+        "provider_environment": "provider_live",
+        "provider_api_version": "2026-03",
+        "preflight_observed_at": "2026-08-11T01:00:00Z",
+        "preflight_expires_at": "2026-08-11T01:05:00Z",
+        "preflight_snapshot_digest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+        "idempotency_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+        "max_uses": 1,
+        "provider_portal_reference_commitment": {
+          "method": "keel.salted_sha256_jcs.v1",
+          "digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777"
+        },
+        "provider_account_type": "DEVELOPER_TEST",
+        "record_is_synthetic": false,
         "deal_reference_commitment": {
           "method": "keel.salted_sha256_jcs.v1",
           "digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888"

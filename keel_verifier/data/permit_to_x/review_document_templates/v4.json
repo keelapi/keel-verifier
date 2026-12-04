@@ -18,7 +18,7 @@
     "fact_profiles": {
       "version": "keel.fact_profile_registry.v22",
       "path": "fact_profiles/v22.json",
-      "digest": "sha256:25bc5c22910ec093a5a1a283d4a7f50435be6aeef8b26d0938743ef74f41f000"
+      "digest": "sha256:fd6532d295fc5cba66599e1928e5f1f674ec4d5ae26aa3f690e52bc98b205466"
     }
   },
   "provenance_kinds": [

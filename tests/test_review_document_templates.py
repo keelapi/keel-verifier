@@ -245,13 +245,13 @@ VERSIONED = {
         "document_format": "keel.review_document.v2",
         "presentation_registry": "presentation_registry/v25.json",
     },
-    # keel-permit e0ae1c4 (live-capable v2 exact contracts, candidate).
+    # keel-permit 8e4a845 (live-capable v2 exact contracts, candidate).
     REGISTRY_VERSION_V4: {
         "file": "review_document_templates/v4.json",
         "schema": "review_document_templates/v4.schema.json",
-        "file_sha256": "619630f5a1e2973d0ec487201025297ae055ca6b6b1b4abbba6c3abcf3cf1bc2",
+        "file_sha256": "b4283227c1c6937cee18033abe179c0496118a4dfc4bc15cb83e9badfb021051",
         "schema_sha256": "36613c1fa6a77ed10c5256c6e2d14ff4edc6da4182dc041da017a63e44fbe304",
-        "jcs_digest": "sha256:8a7cc94fce4cacc8e07ba41a73d4562ded4a98d73d92c58457c9fee2570cf590",
+        "jcs_digest": "sha256:f44b45b3e8115046424419bec8a07e432aa81b609b8b9c0564d404eb62653feb",
         "document_format": "keel.review_document.v2",
         "presentation_registry": "presentation_registry/v27.json",
         "semantic_registry": "semantic_registry/v25.json",

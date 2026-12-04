@@ -143,7 +143,7 @@
           "$ref": "#/$defs/saltedCommitment"
         },
         "provider_account_type": {
-          "const": "DEVELOPER_TEST"
+          "type": "string"
         },
         "record_is_synthetic": {
           "type": "boolean"
@@ -199,6 +199,11 @@
         "properties": {
           "record_is_synthetic": {
             "const": false
+          },
+          "provider_account_type": {
+            "enum": [
+              "STANDARD"
+            ]
           }
         }
       },
@@ -211,6 +216,9 @@
           },
           "record_is_synthetic": {
             "const": true
+          },
+          "provider_account_type": {
+            "const": "DEVELOPER_TEST"
           }
         }
       }
@@ -315,7 +323,7 @@
           "$ref": "#/$defs/saltedCommitment"
         },
         "provider_account_type": {
-          "const": "DEVELOPER_TEST"
+          "type": "string"
         },
         "record_is_synthetic": {
           "type": "boolean"
@@ -371,6 +379,11 @@
         "properties": {
           "record_is_synthetic": {
             "const": false
+          },
+          "provider_account_type": {
+            "enum": [
+              "STANDARD"
+            ]
           }
         }
       },
@@ -383,6 +396,9 @@
           },
           "record_is_synthetic": {
             "const": true
+          },
+          "provider_account_type": {
+            "const": "DEVELOPER_TEST"
           }
         }
       }
@@ -495,7 +511,7 @@
           "$ref": "#/$defs/saltedCommitment"
         },
         "provider_account_type": {
-          "const": "DEVELOPER_TEST"
+          "type": "string"
         },
         "record_is_synthetic": {
           "type": "boolean"
@@ -577,6 +593,11 @@
         "properties": {
           "record_is_synthetic": {
             "const": false
+          },
+          "provider_account_type": {
+            "enum": [
+              "STANDARD"
+            ]
           }
         }
       },
@@ -589,6 +610,9 @@
           },
           "record_is_synthetic": {
             "const": true
+          },
+          "provider_account_type": {
+            "const": "DEVELOPER_TEST"
           }
         }
       }

@@ -693,7 +693,7 @@
           "$ref": "#/$defs/timestamp"
         },
         "jurisdiction": {
-          "const": "DEMO-NOT-A-REAL-JURISDICTION"
+          "type": "string"
         },
         "notice_reason": {
           "const": "delinquency_friendly_reminder"
@@ -721,6 +721,10 @@
         "properties": {
           "recipient_is_dedicated_demo": {
             "const": false
+          },
+          "jurisdiction": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}(-[A-Z0-9]{1,3})?$"
           }
         }
       },
@@ -733,6 +737,9 @@
           },
           "recipient_is_dedicated_demo": {
             "const": true
+          },
+          "jurisdiction": {
+            "const": "DEMO-NOT-A-REAL-JURISDICTION"
           }
         }
       }

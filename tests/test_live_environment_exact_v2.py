@@ -33,7 +33,7 @@ from keel_verifier.permit_presentation import resolve_permit_presentation
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PTX = REPO_ROOT / "keel_verifier" / "data" / "permit_to_x"
 
-# Vendored path -> sha256, equal to keel-permit e0ae1c4's
+# Vendored path -> sha256, equal to keel-permit 8e4a845's
 # artifact-manifests/permit-to-x-v1.json entries.
 LIVE_ENVIRONMENT_ARTIFACTS = {
     "semantic_registry/v25.json": (
@@ -43,7 +43,7 @@ LIVE_ENVIRONMENT_ARTIFACTS = {
         "90c80f4caa0ccbce69cbc4de5c5114bda2347ae6c0c21652bc1c3535d6adc76a"
     ),
     "fact_profiles/v22.json": (
-        "25bc5c22910ec093a5a1a283d4a7f50435be6aeef8b26d0938743ef74f41f000"
+        "fd6532d295fc5cba66599e1928e5f1f674ec4d5ae26aa3f690e52bc98b205466"
     ),
     "fact_profiles/v22.schema.json": (
         "dc8d4a0206326ad9f78f9fc63882fd90586dc12db2be5a043ed0362a9fc1ef77"
@@ -61,7 +61,7 @@ LIVE_ENVIRONMENT_ARTIFACTS = {
         "c0d97adf54c5e8950cc21d6c7b2a3e9290a8d36afeb177c7f8ef4f25f033946b"
     ),
     "review_document_templates/v4.json": (
-        "619630f5a1e2973d0ec487201025297ae055ca6b6b1b4abbba6c3abcf3cf1bc2"
+        "b4283227c1c6937cee18033abe179c0496118a4dfc4bc15cb83e9badfb021051"
     ),
     "review_document_templates/v4.schema.json": (
         "36613c1fa6a77ed10c5256c6e2d14ff4edc6da4182dc041da017a63e44fbe304"
@@ -70,13 +70,13 @@ LIVE_ENVIRONMENT_ARTIFACTS = {
         "c5f01d83b59bb7f6319b2af4dc1fbe5ef094350f7c81d2d95b10f7e587aa26e2"
     ),
     "schemas/collections-exact-facts-v2.schema.json": (
-        "414ef054e62479f16f8b596d0ff306b96d039ab6eac719b3ec60368eef5c554c"
+        "3683d48a660e25b33fa35e108418039036daa1d8b637cf91e637e46be5bdaa0a"
     ),
     "schemas/commerce-regulated-exact-facts-v2.schema.json": (
         "5fd8ef6138e5838c6b5db2b3418de7f1f81044e65eaa8130f7954029f1d56f9a"
     ),
     "schemas/erp-crm-exact-facts-v2.schema.json": (
-        "3a20f9a53762728dba6710eeea5c39c8d7890e1292dd8265a5de9af6931ef0b0"
+        "6c4b3d8a7a97312d79d58d41c1a00d2f71e5a65f43cad8a069e92802cc0e4349"
     ),
     "schemas/goal3a-portfolio-exact-facts-v2.schema.json": (
         "84142704d99b5ea3274d0b0275fd8f705263b5bfcbff740000f49499c090759c"
@@ -85,7 +85,7 @@ LIVE_ENVIRONMENT_ARTIFACTS = {
         "3e42d5b31de71584e2e550df954dc8cfc3e252ccc4de1d304d46a59d8d73d1ff"
     ),
     "schemas/insurance-claims-exact-facts-v2.schema.json": (
-        "8bd492973026e796b6d71348a01d23053232abdbcb79a73b33cccdb2b018e668"
+        "a81172c3183ea70345d133c1a3c04a98de01a9fc7b600fb5fb2a190819450a4e"
     ),
     "schemas/procurement-ap-exact-facts-v2.schema.json": (
         "aae62c3d805e58fb6c4cae1132bede1a814bcf53d31020916eaf3b0a832ff75c"
@@ -100,7 +100,7 @@ LIVE_ENVIRONMENT_ARTIFACTS = {
         "1c858c962f66eb348de7b1a404549167271f342fab4d15349f9082d45897cc14"
     ),
     "test_vectors/fact_profiles/live-environment-v2.json": (
-        "1b8178583579d72232e928ee0b820b59258a805e7615ab5642e2bc035d45a489"
+        "523e3f67e24668bacbcb117673a519521ad6946f2c5451131613d9d82113e334"
     ),
 }
 
@@ -122,6 +122,13 @@ INVARIANT_CHECKED_FLAGS = {
         "keel.insurance_claims_exact_facts.v2",
         "keel.wave5_breadth_exact_facts.v2",
     },
+    # keel-permit 8e4a845: live notices and claim decisions name an ISO 3166
+    # code and live HubSpot portals are STANDARD; sandbox keeps the demo pins.
+    "jurisdiction": {
+        "keel.collections_exact_facts.v2",
+        "keel.insurance_claims_exact_facts.v2",
+    },
+    "provider_account_type": {"keel.erp_crm_exact_facts.v2"},
 }
 
 
@@ -140,7 +147,8 @@ def _case(action: str, environment: str, *, valid: bool = True) -> dict:
         if case["action"] == action
         and case["environment"] == environment
         and case["valid"] is valid
-        and (valid or "v1 facts version" not in case["reason"])
+        and (valid or case["reason"].endswith("recipient_is_dedicated_demo")
+             or case["reason"].endswith("target_is_dedicated_demo"))
     ]
     return copy.deepcopy(case["facts"])
 
@@ -624,3 +632,93 @@ def test_selector_v25_alias_profile_keeps_the_canonical_identity_registry() -> N
     }
     registry, _raw = permit_presentation._presentation_registry_for(binding)
     assert registry["version"] == "keel.presentation_registry.v24"
+
+
+# --- live jurisdiction and HubSpot portal type (keel-permit 8e4a845) ---------------
+
+JURISDICTION_ACTIONS = (
+    "collections.notice.send",
+    "insurance.claim.decision.record",
+    "insurance.claim.notice.send",
+)
+HUBSPOT_ACTIONS = (
+    "crm.deal.stage.change",
+    "crm.customer.record.update",
+    "crm.quote.create",
+)
+
+
+def _schema_for(action: str) -> str:
+    return next(case["schema"] for case in _cases() if case["action"] == action)
+
+
+@pytest.mark.parametrize("action", JURISDICTION_ACTIONS)
+@pytest.mark.parametrize("jurisdiction", ["US", "US-CA", "GB-ENG", "DE-BY"])
+def test_live_v2_accepts_an_iso_3166_jurisdiction(action: str, jurisdiction: str) -> None:
+    facts = _case(action, "live")
+    facts["jurisdiction"] = jurisdiction
+    assert _validator(_schema_for(action)).is_valid(facts)
+    _run_invariants(facts)
+
+
+@pytest.mark.parametrize("action", JURISDICTION_ACTIONS)
+@pytest.mark.parametrize(
+    "jurisdiction",
+    ["DEMO-NOT-A-REAL-JURISDICTION", "us-ca", "USA", "US-CALIF", "US-CA\n", "", None],
+)
+def test_live_v2_refuses_a_demo_or_malformed_jurisdiction(
+    action: str, jurisdiction: object
+) -> None:
+    facts = _case(action, "live")
+    facts["jurisdiction"] = jurisdiction
+    if not (isinstance(jurisdiction, str) and jurisdiction.endswith("\n")):
+        assert not _validator(_schema_for(action)).is_valid(facts)
+    # The invariant matches the pattern exactly; Python's ``$`` in the schema
+    # validator also admits a trailing newline, which the invariant does not.
+    with pytest.raises(_AdjudicationError):
+        _run_invariants(facts)
+
+
+@pytest.mark.parametrize("action", JURISDICTION_ACTIONS)
+def test_sandbox_v2_and_v1_keep_the_demo_jurisdiction(action: str) -> None:
+    sandbox = _case(action, "sandbox")
+    assert sandbox["jurisdiction"] == "DEMO-NOT-A-REAL-JURISDICTION"
+    _run_invariants(sandbox)
+    _run_invariants(_to_v1(sandbox))
+    for facts in (sandbox, _to_v1(sandbox)):
+        moved = copy.deepcopy(facts)
+        moved["jurisdiction"] = "US-CA"
+        with pytest.raises(_AdjudicationError):
+            _run_invariants(moved)
+    moved = copy.deepcopy(sandbox)
+    moved["jurisdiction"] = "US-CA"
+    assert not _validator(_schema_for(action)).is_valid(moved)
+
+
+@pytest.mark.parametrize("action", HUBSPOT_ACTIONS)
+def test_live_v2_hubspot_portal_must_be_standard(action: str) -> None:
+    facts = _case(action, "live")
+    assert facts["provider_account_type"] == "STANDARD"
+    _run_invariants(facts)
+    for demo_or_other in ("DEVELOPER_TEST", "SANDBOX", "standard", None):
+        changed = copy.deepcopy(facts)
+        changed["provider_account_type"] = demo_or_other
+        assert not _validator(_schema_for(action)).is_valid(changed)
+        with pytest.raises(_AdjudicationError):
+            _run_invariants(changed)
+
+
+@pytest.mark.parametrize("action", HUBSPOT_ACTIONS)
+def test_sandbox_v2_and_v1_hubspot_portal_stays_developer_test(action: str) -> None:
+    sandbox = _case(action, "sandbox")
+    assert sandbox["provider_account_type"] == "DEVELOPER_TEST"
+    _run_invariants(sandbox)
+    _run_invariants(_to_v1(sandbox))
+    for facts in (sandbox, _to_v1(sandbox)):
+        moved = copy.deepcopy(facts)
+        moved["provider_account_type"] = "STANDARD"
+        with pytest.raises(_AdjudicationError):
+            _run_invariants(moved)
+    moved = copy.deepcopy(sandbox)
+    moved["provider_account_type"] = "STANDARD"
+    assert not _validator(_schema_for(action)).is_valid(moved)

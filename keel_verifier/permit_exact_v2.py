@@ -14,6 +14,7 @@ from functools import lru_cache
 import hashlib
 from importlib import resources
 import json
+import re
 from typing import Any, Callable, Mapping
 
 import jsonschema
@@ -356,6 +357,19 @@ def _is_live_v2(facts: Mapping[str, Any], v2_version: str) -> bool:
         facts.get("version") == v2_version
         and facts.get("provider_environment") == _PROVIDER_LIVE
     )
+
+
+_DEMO_JURISDICTION = "DEMO-NOT-A-REAL-JURISDICTION"
+# keel-permit 8e4a845: a live v2 notice or claim decision names an ISO 3166
+# country or subdivision code; a sandbox one keeps the v1 demo value.
+_LIVE_JURISDICTION = re.compile(r"[A-Z]{2}(?:-[A-Z0-9]{1,3})?")
+
+
+def _jurisdiction_holds(facts: Mapping[str, Any], *, live: bool) -> bool:
+    value = facts.get("jurisdiction")
+    if not live:
+        return value == _DEMO_JURISDICTION
+    return isinstance(value, str) and _LIVE_JURISDICTION.fullmatch(value) is not None
 
 
 def _verify_trusted_preflight_window(
@@ -714,7 +728,7 @@ def _verify_collections_invariants(facts: Mapping[str, Any]) -> None:
             and facts.get("channel") == "email"
             and facts.get("template_id") == "collections-friendly-reminder"
             and facts.get("template_version") == "v1"
-            and facts.get("jurisdiction") == "DEMO-NOT-A-REAL-JURISDICTION"
+            and _jurisdiction_holds(facts, live=live)
             and facts.get("delivery_mode") == "provider_email"
         )
     else:
@@ -755,7 +769,7 @@ def _verify_insurance_claims_invariants(facts: Mapping[str, Any]) -> None:
             and facts.get("required_approver_role") == "licensed_claims_adjuster"
             and facts.get("separation_of_duties_required") is True
             and facts.get("appeal_path_included") is True
-            and facts.get("jurisdiction") == "DEMO-NOT-A-REAL-JURISDICTION"
+            and _jurisdiction_holds(facts, live=live)
         )
     elif action == "insurance.claim.settlement.set":
         settlement = integer("settlement_amount_minor")
@@ -819,7 +833,7 @@ def _verify_insurance_claims_invariants(facts: Mapping[str, Any]) -> None:
             )
             and facts.get("appeal_instructions_included") is True
             and integer("notice_record_count_before") == 0
-            and facts.get("jurisdiction") == "DEMO-NOT-A-REAL-JURISDICTION"
+            and _jurisdiction_holds(facts, live=live)
             and facts.get("delivery_mode") == "provider_email"
         )
     else:
@@ -847,7 +861,8 @@ def _verify_erp_crm_invariants(facts: Mapping[str, Any]) -> None:
         facts.get("connector_identity") == "hubspot"
         and facts.get("provider_environment")
         == (_PROVIDER_LIVE if live else "developer_test")
-        and facts.get("provider_account_type") == "DEVELOPER_TEST"
+        and facts.get("provider_account_type")
+        == ("STANDARD" if live else "DEVELOPER_TEST")
         and facts.get("record_is_synthetic") is (not live)
         and integer("max_uses") == 1
     )

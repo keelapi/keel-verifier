@@ -4,7 +4,7 @@
 
 ### Live-capable v2 exact contracts (candidate, not published)
 
-- Vendors keel-permit e0ae1c4 (candidate, unreleased) byte-for-byte through
+- Vendors keel-permit 8e4a845 (candidate, unreleased) byte-for-byte through
   `scripts/sync_permit_to_x_artifacts.py`: selector registry v25 (v24 with 54
   v1 selectors replaced in place by v2), fact profiles v22 (every v21 profile
   unchanged plus 54 v2 profiles), consequence registry v14, presentation
@@ -22,7 +22,11 @@
   `target_is_dedicated_demo: false`, `record_is_synthetic: false`,
   `stripe_livemode: true`) or sandbox (every v1 value). A live fact set that
   claims a demo target, or a v2 version on an action without a v2 contract,
-  is `disproved`. Amounts, value conservation, allowlists and every other
+  is `disproved`. A live collections notice, insurance claim decision or
+  insurance claim notice must name an ISO 3166 jurisdiction (`US`, `US-CA`)
+  and a live HubSpot portal must be `STANDARD`; a sandbox fact set keeps
+  `DEMO-NOT-A-REAL-JURISDICTION` and `DEVELOPER_TEST`. Amounts, value
+  conservation, allowlists and every other
   check are unchanged, and v2 facts keep the five-minute signed preflight
   window.
 - v1 facts are adjudicated exactly as before: a v1 fact set naming
@@ -43,7 +47,7 @@
   verifier does not observe the provider account, and no v2 action has been
   exercised against a live provider by Keel's certification harness.
 - The release workflow's qualification corpus is pinned to keel-permit
-  e0ae1c4, which must be published before this candidate can be released.
+  8e4a845, which must be published before this candidate can be released.
 
 ## 3.42.0 (2026-12-02)
 

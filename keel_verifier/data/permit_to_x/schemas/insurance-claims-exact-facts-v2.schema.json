@@ -210,7 +210,7 @@
           "const": true
         },
         "jurisdiction": {
-          "const": "DEMO-NOT-A-REAL-JURISDICTION"
+          "type": "string"
         }
       },
       "if": {
@@ -224,7 +224,12 @@
         ]
       },
       "then": {
-        "properties": {}
+        "properties": {
+          "jurisdiction": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}(-[A-Z0-9]{1,3})?$"
+          }
+        }
       },
       "else": {
         "properties": {
@@ -232,6 +237,9 @@
             "enum": [
               "sandbox"
             ]
+          },
+          "jurisdiction": {
+            "const": "DEMO-NOT-A-REAL-JURISDICTION"
           },
           "criteria_pack_id": {
             "const": "demo-auto-claims"
@@ -761,7 +769,7 @@
           "const": true
         },
         "jurisdiction": {
-          "const": "DEMO-NOT-A-REAL-JURISDICTION"
+          "type": "string"
         },
         "notice_record_count_before": {
           "const": 0
@@ -784,6 +792,10 @@
         "properties": {
           "recipient_is_dedicated_demo": {
             "const": false
+          },
+          "jurisdiction": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}(-[A-Z0-9]{1,3})?$"
           }
         }
       },
@@ -796,6 +808,9 @@
           },
           "recipient_is_dedicated_demo": {
             "const": true
+          },
+          "jurisdiction": {
+            "const": "DEMO-NOT-A-REAL-JURISDICTION"
           }
         }
       }
