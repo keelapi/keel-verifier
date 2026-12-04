@@ -61,12 +61,14 @@ _SEMANTIC_REGISTRY_BY_VERSION = {
     "keel.semantic_selector_registry.v22": "semantic_registry/v22.json",
     "keel.semantic_selector_registry.v23": "semantic_registry/v23.json",
     "keel.semantic_selector_registry.v24": "semantic_registry/v24.json",
+    "keel.semantic_selector_registry.v25": "semantic_registry/v25.json",
 }
 
 # Registry used for permits carrying no version at all (pre-versioning records).
 _DEFAULT_SEMANTIC_REGISTRY = "semantic_registry/v1.json"
 
 _PRESENTATION_REGISTRIES = (
+    "presentation_registry/v27.json",
     "presentation_registry/v25.json",
     "presentation_registry/v24.json",
     "presentation_registry/v23.json",
@@ -121,6 +123,23 @@ _IDENTITY_ALIAS_REGISTRY = "presentation_registry/v22.json"
 _ADDITIVE_PRESENTATION_REGISTRIES = {
     "presentation_registry/v25.json": "presentation_registry/v24.json",
 }
+
+# Selector-exclusive registries, mapped to the only selector registry whose
+# Permits they may reach.  v27 keeps every v26 profile byte-for-byte and adds
+# one profile per live-capable v2 exact action (keel-permit
+# spec/live-environment-exact-contracts-v2.md).  keel-permit scopes it to
+# selector registry v25, which selects the v2 semantics in place of their v1
+# predecessors, so a Permit issued under any other selector registry never
+# reaches it and resolves exactly as before (same registry version, digest and
+# title).  A selector-v25 Permit resolves through v27 for every pair v27
+# names, unless the pair is a v22 cross-history alias (those keep resolving
+# through the canonical identity registry, as for every other selector).
+# v26 is not in the scan: it names selector v23 like v25 and is used only by
+# the evidence-contract renderer below.
+_SELECTOR_EXCLUSIVE_PRESENTATION_REGISTRIES = {
+    "presentation_registry/v27.json": "keel.semantic_selector_registry.v25",
+}
+_LIVE_CAPABLE_SELECTOR_REGISTRY = "keel.semantic_selector_registry.v25"
 
 
 def _load_semantic_registry_for(
@@ -186,7 +205,9 @@ def _presentation_registry_for(
     historical Permits keep resolving through the registry they were issued
     under.  v25 is additive (see ``_ADDITIVE_PRESENTATION_REGISTRIES``): it is
     reached only by a selector-v23 Permit naming one of the Aidbox profiles
-    v24 does not have.
+    v24 does not have.  v27 is selector-exclusive (see
+    ``_SELECTOR_EXCLUSIVE_PRESENTATION_REGISTRIES``): only a selector-v25
+    Permit reaches it.
     """
 
     semantic_id = (
@@ -224,6 +245,12 @@ def _presentation_registry_for(
             or _names_profile(_load(base_name)[0], semantic_id, profile_id)
         ):
             continue
+        exclusive_selector = _SELECTOR_EXCLUSIVE_PRESENTATION_REGISTRIES.get(name)
+        if exclusive_selector is not None and (
+            selector_version != exclusive_selector
+            or registry.get("semantic_registry_version") != exclusive_selector
+        ):
+            continue
         if selector_version in {
             "keel.semantic_selector_registry.v4",
             "keel.semantic_selector_registry.v5",
@@ -246,6 +273,7 @@ def _presentation_registry_for(
             "keel.semantic_selector_registry.v22",
             "keel.semantic_selector_registry.v23",
             "keel.semantic_selector_registry.v24",
+            "keel.semantic_selector_registry.v25",
         }:
             if registry.get("semantic_registry_version") != selector_version:
                 continue
@@ -257,9 +285,14 @@ def _presentation_registry_for(
     # falls back to the generic title; one whose issuer pinned a v25 profile id
     # was returned from v25 by the scan above.  Selector v24 preserves every
     # v23 entry and adds only the Stripe payout-account change, which has no
-    # presentation profile and falls back to the generic title.
+    # presentation profile and falls back to the generic title.  Selector v25
+    # (live-capable v2 exact actions) resolves only through v27; a pair v27
+    # does not name (the v2 payout-account change, or an unpinned profile id)
+    # takes v27's generic fallback.
     legacy_name = (
-        "presentation_registry/v24.json"
+        "presentation_registry/v27.json"
+        if selector_version == _LIVE_CAPABLE_SELECTOR_REGISTRY
+        else "presentation_registry/v24.json"
         if selector_version
         in {
             "keel.semantic_selector_registry.v22",
@@ -515,10 +548,16 @@ def render_evidence_contract(
     artifact = report["artifact"]
     result = artifact.get("permit_evidence") or {}
     summary = artifact.get("permit") or {}
-    registry, _ = _load("presentation_registry/v26.json")
-    presentation = resolve_permit_presentation(
-        summary.get("semantic_binding"), presentation_registry=registry
+    binding = summary.get("semantic_binding")
+    # v27 = v26 + the live-capable v2 profiles, scoped to selector v25; every
+    # other Permit keeps rendering from v26 exactly as before.
+    registry, _ = _load(
+        "presentation_registry/v27.json"
+        if isinstance(binding, Mapping)
+        and binding.get("selector_registry_version") == _LIVE_CAPABLE_SELECTOR_REGISTRY
+        else "presentation_registry/v26.json"
     )
+    presentation = resolve_permit_presentation(binding, presentation_registry=registry)
     sections = set(presentation.get("evidence_sections", []))
     change_fields = presentation.get("change_fields", [])
     verdict = artifact["evidence_verdict"]

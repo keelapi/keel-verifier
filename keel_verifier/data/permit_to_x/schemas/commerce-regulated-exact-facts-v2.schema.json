@@ -1,0 +1,395 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/keelapi/keel-permit/schemas/commerce-regulated-exact-facts-v2.schema.json",
+  "title": "Keel exact commerce and regulated-workflow facts v2",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/commerce_merchant_pay"
+    },
+    {
+      "$ref": "#/$defs/commerce_inventory_reserve"
+    }
+  ],
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "rawDigest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?Z$"
+    },
+    "saltedCommitment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method",
+        "digest"
+      ],
+      "properties": {
+        "method": {
+          "const": "keel.salted_sha256_jcs.v1"
+        },
+        "digest": {
+          "$ref": "#/$defs/digest"
+        }
+      }
+    },
+    "commerce_merchant_pay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "fact_profile_id",
+        "action",
+        "operation",
+        "connector_identity",
+        "connector_contract_hash",
+        "tool_schema_hash",
+        "decision_trace_hash",
+        "tool_arguments_hash",
+        "request_digest",
+        "enforcement_mode",
+        "provider_environment",
+        "provider_api_version",
+        "preflight_observed_at",
+        "preflight_expires_at",
+        "preflight_snapshot_digest",
+        "idempotency_digest",
+        "max_uses",
+        "provider_instance_reference_commitment",
+        "record_is_synthetic",
+        "order_reference_commitment",
+        "merchant_destination_reference_commitment",
+        "payment_method_reference_commitment",
+        "total_amount_minor",
+        "currency",
+        "order_status",
+        "inventory_reservation_status",
+        "payment_status_before",
+        "stripe_livemode",
+        "existing_payment_count",
+        "value_conservation_valid",
+        "payment_state_digest"
+      ],
+      "properties": {
+        "version": {
+          "const": "keel.commerce_regulated_exact_facts.v2"
+        },
+        "fact_profile_id": {
+          "const": "keel.facts.commerce_merchant_pay_exact.v2"
+        },
+        "action": {
+          "const": "commerce.merchant.pay"
+        },
+        "operation": {
+          "const": "call.tools"
+        },
+        "connector_identity": {
+          "const": "stripe"
+        },
+        "connector_contract_hash": {
+          "$ref": "#/$defs/rawDigest"
+        },
+        "tool_schema_hash": {
+          "$ref": "#/$defs/rawDigest"
+        },
+        "decision_trace_hash": {
+          "$ref": "#/$defs/rawDigest"
+        },
+        "tool_arguments_hash": {
+          "$ref": "#/$defs/rawDigest"
+        },
+        "request_digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "enforcement_mode": {
+          "const": "enforced_in_path"
+        },
+        "provider_environment": {
+          "enum": [
+            "provider_sandbox",
+            "provider_live"
+          ]
+        },
+        "provider_api_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "preflight_observed_at": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "preflight_expires_at": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "preflight_snapshot_digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "idempotency_digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "max_uses": {
+          "const": 1
+        },
+        "provider_instance_reference_commitment": {
+          "$ref": "#/$defs/saltedCommitment"
+        },
+        "record_is_synthetic": {
+          "type": "boolean"
+        },
+        "order_reference_commitment": {
+          "$ref": "#/$defs/saltedCommitment"
+        },
+        "merchant_destination_reference_commitment": {
+          "$ref": "#/$defs/saltedCommitment"
+        },
+        "payment_method_reference_commitment": {
+          "$ref": "#/$defs/saltedCommitment"
+        },
+        "total_amount_minor": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "order_status": {
+          "const": "placed"
+        },
+        "inventory_reservation_status": {
+          "const": "active"
+        },
+        "payment_status_before": {
+          "const": "unpaid"
+        },
+        "stripe_livemode": {
+          "type": "boolean"
+        },
+        "existing_payment_count": {
+          "const": 0
+        },
+        "value_conservation_valid": {
+          "const": true
+        },
+        "payment_state_digest": {
+          "$ref": "#/$defs/digest"
+        }
+      },
+      "if": {
+        "properties": {
+          "provider_environment": {
+            "const": "provider_live"
+          }
+        },
+        "required": [
+          "provider_environment"
+        ]
+      },
+      "then": {
+        "properties": {
+          "record_is_synthetic": {
+            "const": false
+          },
+          "stripe_livemode": {
+            "const": true
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "provider_environment": {
+            "enum": [
+              "provider_sandbox"
+            ]
+          },
+          "record_is_synthetic": {
+            "const": true
+          },
+          "stripe_livemode": {
+            "const": false
+          }
+        }
+      }
+    },
+    "commerce_inventory_reserve": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "fact_profile_id",
+        "action",
+        "operation",
+        "connector_identity",
+        "connector_contract_hash",
+        "tool_schema_hash",
+        "decision_trace_hash",
+        "tool_arguments_hash",
+        "request_digest",
+        "enforcement_mode",
+        "provider_environment",
+        "provider_api_version",
+        "preflight_observed_at",
+        "preflight_expires_at",
+        "preflight_snapshot_digest",
+        "idempotency_digest",
+        "max_uses",
+        "provider_instance_reference_commitment",
+        "record_is_synthetic",
+        "order_reference_commitment",
+        "warehouse_reference_commitment",
+        "inventory_item_set_commitment",
+        "line_item_count",
+        "requested_unit_count",
+        "available_unit_count",
+        "inventory_sufficient",
+        "reservation_status_before",
+        "requested_reservation_status",
+        "reservation_ttl_seconds",
+        "inventory_state_digest"
+      ],
+      "properties": {
+        "version": {
+          "const": "keel.commerce_regulated_exact_facts.v2"
+        },
+        "fact_profile_id": {
+          "const": "keel.facts.commerce_inventory_reserve_exact.v2"
+        },
+        "action": {
+          "const": "commerce.inventory.reserve"
+        },
+        "operation": {
+          "const": "call.tools"
+        },
+        "connector_identity": {
+          "const": "inventory-postgres"
+        },
+        "connector_contract_hash": {
+          "$ref": "#/$defs/rawDigest"
+        },
+        "tool_schema_hash": {
+          "$ref": "#/$defs/rawDigest"
+        },
+        "decision_trace_hash": {
+          "$ref": "#/$defs/rawDigest"
+        },
+        "tool_arguments_hash": {
+          "$ref": "#/$defs/rawDigest"
+        },
+        "request_digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "enforcement_mode": {
+          "const": "enforced_in_path"
+        },
+        "provider_environment": {
+          "enum": [
+            "self_hosted_synthetic",
+            "provider_live"
+          ]
+        },
+        "provider_api_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "preflight_observed_at": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "preflight_expires_at": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "preflight_snapshot_digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "idempotency_digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "max_uses": {
+          "const": 1
+        },
+        "provider_instance_reference_commitment": {
+          "$ref": "#/$defs/saltedCommitment"
+        },
+        "record_is_synthetic": {
+          "type": "boolean"
+        },
+        "order_reference_commitment": {
+          "$ref": "#/$defs/saltedCommitment"
+        },
+        "warehouse_reference_commitment": {
+          "$ref": "#/$defs/saltedCommitment"
+        },
+        "inventory_item_set_commitment": {
+          "$ref": "#/$defs/saltedCommitment"
+        },
+        "line_item_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "requested_unit_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 250
+        },
+        "available_unit_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "inventory_sufficient": {
+          "const": true
+        },
+        "reservation_status_before": {
+          "const": "absent"
+        },
+        "requested_reservation_status": {
+          "const": "active"
+        },
+        "reservation_ttl_seconds": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 86400
+        },
+        "inventory_state_digest": {
+          "$ref": "#/$defs/digest"
+        }
+      },
+      "if": {
+        "properties": {
+          "provider_environment": {
+            "const": "provider_live"
+          }
+        },
+        "required": [
+          "provider_environment"
+        ]
+      },
+      "then": {
+        "properties": {
+          "record_is_synthetic": {
+            "const": false
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "provider_environment": {
+            "enum": [
+              "self_hosted_synthetic"
+            ]
+          },
+          "record_is_synthetic": {
+            "const": true
+          }
+        }
+      }
+    }
+  }
+}

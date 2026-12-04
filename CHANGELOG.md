@@ -1,5 +1,54 @@
 # Changelog
 
+## 3.43.0 (unreleased candidate)
+
+### Live-capable v2 exact contracts (candidate, not published)
+
+- Vendors keel-permit 8e4a845 (candidate, unreleased) byte-for-byte through
+  `scripts/sync_permit_to_x_artifacts.py`: selector registry v25 (v24 with 54
+  v1 selectors replaced in place by v2), fact profiles v22 (every v21 profile
+  unchanged plus 54 v2 profiles), consequence registry v14, presentation
+  registry v27 (v26 plus 53 v2 profiles), review document templates v4, the
+  11 `<family>-exact-facts-v2` schemas and the synthetic
+  `live-environment-v2` fact vectors. Every previously vendored artifact is
+  byte-identical.
+- Exact Permits issued under selector v25 / fact profiles v22 now verify,
+  with embedded or compact contract pins. A v2 fact set records the provider
+  environment and admits `provider_live` beside the v1 sandbox value. The
+  Goal 3A, Stripe payout-account change, commerce, procurement/AP,
+  collections, insurance claims, Wave 5, coding workspace, release,
+  identity/security and ERP/CRM checks accept a v2 fact set only in one of two
+  shapes: live (`provider_live` with the non-demo flag values, for example
+  `target_is_dedicated_demo: false`, `record_is_synthetic: false`,
+  `stripe_livemode: true`) or sandbox (every v1 value). A live fact set that
+  claims a demo target, or a v2 version on an action without a v2 contract,
+  is `disproved`. A live collections notice, insurance claim decision or
+  insurance claim notice must name an ISO 3166 jurisdiction (`US`, `US-CA`)
+  and a live HubSpot portal must be `STANDARD`; a sandbox fact set keeps
+  `DEMO-NOT-A-REAL-JURISDICTION` and `DEVELOPER_TEST`. Amounts, value
+  conservation, allowlists and every other
+  check are unchanged, and v2 facts keep the five-minute signed preflight
+  window.
+- v1 facts are adjudicated exactly as before: a v1 fact set naming
+  `provider_live` still does not verify.
+- Presentation: a Permit issued under selector v25 resolves its title through
+  presentation registry v27 (for example "AI Permit-to-Transfer", AI-PTT, for
+  `keel.action.stripe_connect_transfer_send.v2`). v27 is selector-exclusive:
+  Permits issued under selector v1-v24 resolve to the same registry, digest
+  and title as in 3.42.0. The v22 cross-history aliases keep resolving through
+  presentation registry v24 under every selector. The v2 payout-account
+  change has no presentation profile and takes v27's generic title.
+- Review document templates v4 load like v3 (`REGISTRY_VERSION_V4`;
+  `LATEST_REGISTRY_VERSION` now names v4). v4 replaces the seven tailored
+  templates of live-capable semantics in place by their v2 retargets (r2); it
+  applies to Permits issued under selector v25. The v1-v3 registries are
+  unchanged and stay loadable.
+- Keel records the environment the gateway's signed preflight reported. The
+  verifier does not observe the provider account, and no v2 action has been
+  exercised against a live provider by Keel's certification harness.
+- The release workflow's qualification corpus is pinned to keel-permit
+  8e4a845, which must be published before this candidate can be released.
+
 ## 3.42.0 (2026-12-02)
 
 - Managed MCP Permits: adjudicate the signed tool classification basis

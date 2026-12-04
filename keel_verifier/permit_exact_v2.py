@@ -14,6 +14,7 @@ from functools import lru_cache
 import hashlib
 from importlib import resources
 import json
+import re
 from typing import Any, Callable, Mapping
 
 import jsonschema
@@ -231,6 +232,146 @@ def _parse_time(value: Any) -> datetime | None:
     return parsed.astimezone(timezone.utc)
 
 
+_PROVIDER_LIVE = "provider_live"
+
+# Live-capable v2 exact contracts (keel-permit
+# spec/live-environment-exact-contracts-v2.md; selector v25, fact profiles
+# v22).  Each v2 facts version keeps its v1 field set and admits
+# ``provider_environment == "provider_live"`` beside the v1 sandbox value.  The
+# v2 schema ties the demo-target flags and ``stripe_livemode`` to the
+# environment: a live fact set carries the non-demo values, a sandbox fact set
+# keeps every v1 value.  The family invariants below repeat that tie so a
+# schema-valid fact set cannot pass on its own, and they admit only the actions
+# that have a v2 contract.  v1 facts are adjudicated exactly as before: a v1
+# fact set naming ``provider_live`` still fails.
+_LIVE_CAPABLE_V2_ACTIONS = {
+    "keel.goal3a_portfolio_exact_facts.v2": frozenset(
+        {
+            "cloud.machine.restart",
+            "cloud.machine.stop",
+            "cloud.service.scale",
+            "stripe.transfer.create",
+        }
+    ),
+    "keel.stripe_payout_account_change_exact_facts.v2": frozenset(
+        {"stripe.external_account.create"}
+    ),
+    "keel.commerce_regulated_exact_facts.v2": frozenset(
+        {"commerce.merchant.pay", "commerce.inventory.reserve"}
+    ),
+    "keel.procurement_ap_exact_facts.v2": frozenset(
+        {
+            "procurement.vendor.create",
+            "procurement.purchase_order.issue",
+            "procurement.spend.commit",
+            "ap.invoice.approve",
+            "ap.invoice.duplicate.reject",
+            "ap.invoice.payment.release",
+        }
+    ),
+    "keel.collections_exact_facts.v2": frozenset(
+        {
+            "collections.payment.collect",
+            "collections.payment_plan.create",
+            "collections.autopay.change",
+            "collections.notice.send",
+        }
+    ),
+    "keel.insurance_claims_exact_facts.v2": frozenset(
+        {
+            "insurance.claim.decision.record",
+            "insurance.claim.settlement.set",
+            "insurance.claim.payment.send",
+            "insurance.claim.notice.send",
+        }
+    ),
+    "keel.wave5_breadth_exact_facts.v2": frozenset(
+        {
+            "trust_safety.content.remove",
+            "trust_safety.member.suspend",
+            "trust_safety.member.restore",
+            "recruiting.candidate.advance",
+            "recruiting.candidate.reject",
+            "recruiting.offer.send",
+            "legal.agreement.send",
+            "legal.agreement.void",
+            "supply.replenishment_order.issue",
+            "supply.shipment.create",
+            "supply.shipping_label.purchase",
+            "supply.shipment.route.change",
+            "legacy.customer.address.change",
+            "sales.email.send",
+            "sales.discount.offer",
+            "calendar.event.create",
+            "email.message.send",
+            "commerce.item.purchase",
+        }
+    ),
+    "keel.coding_workspace_exact_facts.v2": frozenset(
+        {
+            "code.package.install",
+            "repository.branch.push",
+            "repository.pull_request.create",
+        }
+    ),
+    "keel.release_exact_facts.v2": frozenset(
+        {
+            "repository.pull_request.merge",
+            "deployment.commit.deploy",
+            "deployment.rollback",
+        }
+    ),
+    "keel.identity_security_exact_facts.v2": frozenset(
+        {
+            "identity.mfa.reset",
+            "identity.sessions.revoke",
+            "identity.disable",
+            "identity.group_access.grant",
+            "identity.group_access.remove",
+            "security.indicator.block",
+        }
+    ),
+    "keel.erp_crm_exact_facts.v2": frozenset(
+        {
+            "crm.deal.stage.change",
+            "crm.customer.record.update",
+            "crm.quote.create",
+        }
+    ),
+}
+_LIVE_CAPABLE_V2_FACTS_VERSIONS = frozenset(_LIVE_CAPABLE_V2_ACTIONS)
+
+
+def _v2_action_admitted(facts: Mapping[str, Any], v2_version: str) -> bool:
+    """True unless ``facts`` claim ``v2_version`` for an action with no v2 contract."""
+
+    if facts.get("version") != v2_version:
+        return True
+    return facts.get("action") in _LIVE_CAPABLE_V2_ACTIONS[v2_version]
+
+
+def _is_live_v2(facts: Mapping[str, Any], v2_version: str) -> bool:
+    """True only for a v2 fact set that records the provider's live environment."""
+
+    return (
+        facts.get("version") == v2_version
+        and facts.get("provider_environment") == _PROVIDER_LIVE
+    )
+
+
+_DEMO_JURISDICTION = "DEMO-NOT-A-REAL-JURISDICTION"
+# keel-permit 8e4a845: a live v2 notice or claim decision names an ISO 3166
+# country or subdivision code; a sandbox one keeps the v1 demo value.
+_LIVE_JURISDICTION = re.compile(r"[A-Z]{2}(?:-[A-Z0-9]{1,3})?")
+
+
+def _jurisdiction_holds(facts: Mapping[str, Any], *, live: bool) -> bool:
+    value = facts.get("jurisdiction")
+    if not live:
+        return value == _DEMO_JURISDICTION
+    return isinstance(value, str) and _LIVE_JURISDICTION.fullmatch(value) is not None
+
+
 def _verify_trusted_preflight_window(
     *,
     facts: Mapping[str, Any],
@@ -254,6 +395,9 @@ def _verify_trusted_preflight_window(
         # Stripe payout-account change (selector v24 / fact profiles v21) rides
         # the same five-minute signed-snapshot protocol as the Goal 3A tools.
         "keel.stripe_payout_account_change_exact_facts.v1",
+        # Live-capable v2 exact contracts (selector v25 / fact profiles v22)
+        # keep the v1 field set, including the signed preflight window.
+        *_LIVE_CAPABLE_V2_FACTS_VERSIONS,
     }:
         return
     issued_at = _parse_time(canonical_payload.get("issued_at"))
@@ -340,7 +484,7 @@ def _verify_transactional_cx_invariants(facts: Mapping[str, Any]) -> None:
 def _verify_release_invariants(facts: Mapping[str, Any]) -> None:
     """Adjudicate release relations that JSON Schema cannot express."""
 
-    if facts.get("version") != "keel.release_exact_facts.v1":
+    if facts.get("version") not in {"keel.release_exact_facts.v1", "keel.release_exact_facts.v2"}:
         return
     action = facts.get("action")
     valid = True
@@ -379,7 +523,7 @@ def _verify_release_invariants(facts: Mapping[str, Any]) -> None:
         )
     else:
         valid = False
-    if not valid:
+    if not valid or not _v2_action_admitted(facts, "keel.release_exact_facts.v2"):
         raise _AdjudicationError(
             "disproved",
             "PERMIT_RELEASE_INVARIANT_INVALID",
@@ -390,7 +534,7 @@ def _verify_release_invariants(facts: Mapping[str, Any]) -> None:
 def _verify_identity_security_invariants(facts: Mapping[str, Any]) -> None:
     """Adjudicate identity/security relations JSON Schema cannot express."""
 
-    if facts.get("version") != "keel.identity_security_exact_facts.v1":
+    if facts.get("version") not in {"keel.identity_security_exact_facts.v1", "keel.identity_security_exact_facts.v2"}:
         return
     action = facts.get("action")
     valid = True
@@ -455,7 +599,7 @@ def _verify_identity_security_invariants(facts: Mapping[str, Any]) -> None:
         )
     else:
         valid = False
-    if not valid:
+    if not valid or not _v2_action_admitted(facts, "keel.identity_security_exact_facts.v2"):
         raise _AdjudicationError(
             "disproved",
             "PERMIT_IDENTITY_SECURITY_INVARIANT_INVALID",
@@ -466,7 +610,7 @@ def _verify_identity_security_invariants(facts: Mapping[str, Any]) -> None:
 def _verify_coding_workspace_invariants(facts: Mapping[str, Any]) -> None:
     """Adjudicate Coding Workspace relations JSON Schema cannot express."""
 
-    if facts.get("version") != "keel.coding_workspace_exact_facts.v1":
+    if facts.get("version") not in {"keel.coding_workspace_exact_facts.v1", "keel.coding_workspace_exact_facts.v2"}:
         return
     action = facts.get("action")
     valid = True
@@ -510,7 +654,7 @@ def _verify_coding_workspace_invariants(facts: Mapping[str, Any]) -> None:
         )
     else:
         valid = False
-    if not valid:
+    if not valid or not _v2_action_admitted(facts, "keel.coding_workspace_exact_facts.v2"):
         raise _AdjudicationError(
             "disproved",
             "PERMIT_CODING_WORKSPACE_INVARIANT_INVALID",
@@ -521,8 +665,9 @@ def _verify_coding_workspace_invariants(facts: Mapping[str, Any]) -> None:
 def _verify_collections_invariants(facts: Mapping[str, Any]) -> None:
     """Adjudicate Collections Arrangement relations JSON Schema cannot express."""
 
-    if facts.get("version") != "keel.collections_exact_facts.v1":
+    if facts.get("version") not in {"keel.collections_exact_facts.v1", "keel.collections_exact_facts.v2"}:
         return
+    live = _is_live_v2(facts, "keel.collections_exact_facts.v2")
 
     def integer(name: str) -> int | None:
         value = facts.get(name)
@@ -579,16 +724,16 @@ def _verify_collections_invariants(facts: Mapping[str, Any]) -> None:
     elif action == "collections.notice.send":
         valid = (
             facts.get("connector_identity") == "notification.email"
-            and facts.get("recipient_is_dedicated_demo") is True
+            and facts.get("recipient_is_dedicated_demo") is (not live)
             and facts.get("channel") == "email"
             and facts.get("template_id") == "collections-friendly-reminder"
             and facts.get("template_version") == "v1"
-            and facts.get("jurisdiction") == "DEMO-NOT-A-REAL-JURISDICTION"
+            and _jurisdiction_holds(facts, live=live)
             and facts.get("delivery_mode") == "provider_email"
         )
     else:
         valid = False
-    if not valid:
+    if not valid or not _v2_action_admitted(facts, "keel.collections_exact_facts.v2"):
         raise _AdjudicationError(
             "disproved",
             "PERMIT_COLLECTIONS_INVARIANT_INVALID",
@@ -599,8 +744,9 @@ def _verify_collections_invariants(facts: Mapping[str, Any]) -> None:
 def _verify_insurance_claims_invariants(facts: Mapping[str, Any]) -> None:
     """Adjudicate Insurance Claims relations JSON Schema cannot express."""
 
-    if facts.get("version") != "keel.insurance_claims_exact_facts.v1":
+    if facts.get("version") not in {"keel.insurance_claims_exact_facts.v1", "keel.insurance_claims_exact_facts.v2"}:
         return
+    live = _is_live_v2(facts, "keel.insurance_claims_exact_facts.v2")
 
     def integer(name: str) -> int | None:
         value = facts.get(name)
@@ -623,7 +769,7 @@ def _verify_insurance_claims_invariants(facts: Mapping[str, Any]) -> None:
             and facts.get("required_approver_role") == "licensed_claims_adjuster"
             and facts.get("separation_of_duties_required") is True
             and facts.get("appeal_path_included") is True
-            and facts.get("jurisdiction") == "DEMO-NOT-A-REAL-JURISDICTION"
+            and _jurisdiction_holds(facts, live=live)
         )
     elif action == "insurance.claim.settlement.set":
         settlement = integer("settlement_amount_minor")
@@ -641,7 +787,11 @@ def _verify_insurance_claims_invariants(facts: Mapping[str, Any]) -> None:
             and settlement <= policy_limit
             and facts.get("amount_within_covered_amount") is True
             and facts.get("amount_within_policy_limit") is True
-            and facts.get("terms_template_id") == "demo-claim-settlement"
+            and (
+                isinstance(facts.get("terms_template_id"), str)
+                if live
+                else facts.get("terms_template_id") == "demo-claim-settlement"
+            )
             and facts.get("terms_template_version") == "v1"
         )
     elif action == "insurance.claim.payment.send":
@@ -670,7 +820,7 @@ def _verify_insurance_claims_invariants(facts: Mapping[str, Any]) -> None:
         amount = integer("settlement_amount_minor")
         valid = (
             facts.get("connector_identity") == "notification.email"
-            and facts.get("recipient_is_dedicated_demo") is True
+            and facts.get("recipient_is_dedicated_demo") is (not live)
             and facts.get("template_id")
             == {
                 "approved": "claim-approval-notice",
@@ -683,12 +833,12 @@ def _verify_insurance_claims_invariants(facts: Mapping[str, Any]) -> None:
             )
             and facts.get("appeal_instructions_included") is True
             and integer("notice_record_count_before") == 0
-            and facts.get("jurisdiction") == "DEMO-NOT-A-REAL-JURISDICTION"
+            and _jurisdiction_holds(facts, live=live)
             and facts.get("delivery_mode") == "provider_email"
         )
     else:
         valid = False
-    if not valid:
+    if not valid or not _v2_action_admitted(facts, "keel.insurance_claims_exact_facts.v2"):
         raise _AdjudicationError(
             "disproved",
             "PERMIT_INSURANCE_CLAIMS_INVARIANT_INVALID",
@@ -699,8 +849,9 @@ def _verify_insurance_claims_invariants(facts: Mapping[str, Any]) -> None:
 def _verify_erp_crm_invariants(facts: Mapping[str, Any]) -> None:
     """Adjudicate ERP/CRM relations JSON Schema cannot express."""
 
-    if facts.get("version") != "keel.erp_crm_exact_facts.v1":
+    if facts.get("version") not in {"keel.erp_crm_exact_facts.v1", "keel.erp_crm_exact_facts.v2"}:
         return
+    live = _is_live_v2(facts, "keel.erp_crm_exact_facts.v2")
 
     def integer(name: str) -> int | None:
         value = facts.get(name)
@@ -708,9 +859,11 @@ def _verify_erp_crm_invariants(facts: Mapping[str, Any]) -> None:
 
     valid = (
         facts.get("connector_identity") == "hubspot"
-        and facts.get("provider_environment") == "developer_test"
-        and facts.get("provider_account_type") == "DEVELOPER_TEST"
-        and facts.get("record_is_synthetic") is True
+        and facts.get("provider_environment")
+        == (_PROVIDER_LIVE if live else "developer_test")
+        and facts.get("provider_account_type")
+        == ("STANDARD" if live else "DEVELOPER_TEST")
+        and facts.get("record_is_synthetic") is (not live)
         and integer("max_uses") == 1
     )
     action = facts.get("action")
@@ -750,7 +903,7 @@ def _verify_erp_crm_invariants(facts: Mapping[str, Any]) -> None:
         )
     else:
         valid = False
-    if not valid:
+    if not valid or not _v2_action_admitted(facts, "keel.erp_crm_exact_facts.v2"):
         raise _AdjudicationError(
             "disproved",
             "PERMIT_ERP_CRM_INVARIANT_INVALID",
@@ -761,8 +914,9 @@ def _verify_erp_crm_invariants(facts: Mapping[str, Any]) -> None:
 def _verify_procurement_ap_invariants(facts: Mapping[str, Any]) -> None:
     """Adjudicate Procurement/AP relations JSON Schema cannot express."""
 
-    if facts.get("version") != "keel.procurement_ap_exact_facts.v1":
+    if facts.get("version") not in {"keel.procurement_ap_exact_facts.v1", "keel.procurement_ap_exact_facts.v2"}:
         return
+    live = _is_live_v2(facts, "keel.procurement_ap_exact_facts.v2")
 
     def integer(name: str) -> int | None:
         value = facts.get(name)
@@ -776,8 +930,9 @@ def _verify_procurement_ap_invariants(facts: Mapping[str, Any]) -> None:
     )
     valid = (
         facts.get("connector_identity") == "odoo"
-        and facts.get("provider_environment") == expected_environment
-        and facts.get("record_is_synthetic") is True
+        and facts.get("provider_environment")
+        == (_PROVIDER_LIVE if live else expected_environment)
+        and facts.get("record_is_synthetic") is (not live)
         and integer("max_uses") == 1
     )
     if valid and action == "procurement.vendor.create":
@@ -840,7 +995,7 @@ def _verify_procurement_ap_invariants(facts: Mapping[str, Any]) -> None:
             facts.get("invoice_status") == "posted"
             and facts.get("payment_status") == "not_paid"
             and facts.get("three_way_match_complete") is True
-            and facts.get("stripe_livemode") is False
+            and facts.get("stripe_livemode") is live
             and facts.get("stripe_transfer_status_before") == "absent"
             and integer("existing_transfer_count") == 0
             and integer("workflow_step_count") == 2
@@ -849,7 +1004,7 @@ def _verify_procurement_ap_invariants(facts: Mapping[str, Any]) -> None:
         )
     else:
         valid = False
-    if not valid:
+    if not valid or not _v2_action_admitted(facts, "keel.procurement_ap_exact_facts.v2"):
         raise _AdjudicationError(
             "disproved",
             "PERMIT_PROCUREMENT_AP_INVARIANT_INVALID",
@@ -940,8 +1095,9 @@ def _aidbox_invariants_hold(action: str, facts: Mapping[str, Any]) -> bool:
 def _verify_commerce_regulated_invariants(facts: Mapping[str, Any]) -> None:
     """Adjudicate commerce/regulated relations JSON Schema cannot express."""
 
-    if facts.get("version") != "keel.commerce_regulated_exact_facts.v1":
+    if facts.get("version") not in {"keel.commerce_regulated_exact_facts.v1", "keel.commerce_regulated_exact_facts.v2"}:
         return
+    live = _is_live_v2(facts, "keel.commerce_regulated_exact_facts.v2")
 
     def integer(name: str) -> int | None:
         value = facts.get(name)
@@ -973,8 +1129,9 @@ def _verify_commerce_regulated_invariants(facts: Mapping[str, Any]) -> None:
     valid = bool(
         expected
         and facts.get("connector_identity") == expected[0]
-        and facts.get("provider_environment") == expected[1]
-        and facts.get("record_is_synthetic") is True
+        and facts.get("provider_environment")
+        == (_PROVIDER_LIVE if live else expected[1])
+        and facts.get("record_is_synthetic") is (not live)
         and integer("max_uses") == 1
     )
     if valid and action == "commerce.order.place":
@@ -991,7 +1148,7 @@ def _verify_commerce_regulated_invariants(facts: Mapping[str, Any]) -> None:
             facts.get("order_status") == "placed"
             and facts.get("inventory_reservation_status") == "active"
             and facts.get("payment_status_before") == "unpaid"
-            and facts.get("stripe_livemode") is False
+            and facts.get("stripe_livemode") is live
             and integer("existing_payment_count") == 0
             and facts.get("value_conservation_valid") is True
         )
@@ -1092,7 +1249,7 @@ def _verify_commerce_regulated_invariants(facts: Mapping[str, Any]) -> None:
     else:
         valid = False
 
-    if not valid:
+    if not valid or not _v2_action_admitted(facts, "keel.commerce_regulated_exact_facts.v2"):
         raise _AdjudicationError(
             "disproved",
             "PERMIT_COMMERCE_REGULATED_INVARIANT_INVALID",
@@ -1103,8 +1260,9 @@ def _verify_commerce_regulated_invariants(facts: Mapping[str, Any]) -> None:
 def _verify_wave5_breadth_invariants(facts: Mapping[str, Any]) -> None:
     """Adjudicate Wave 5 relations that JSON Schema cannot express."""
 
-    if facts.get("version") != "keel.wave5_breadth_exact_facts.v1":
+    if facts.get("version") not in {"keel.wave5_breadth_exact_facts.v1", "keel.wave5_breadth_exact_facts.v2"}:
         return
+    live = _is_live_v2(facts, "keel.wave5_breadth_exact_facts.v2")
 
     def integer(name: str) -> int | None:
         value = facts.get(name)
@@ -1159,8 +1317,9 @@ def _verify_wave5_breadth_invariants(facts: Mapping[str, Any]) -> None:
     valid = bool(
         expected
         and facts.get("connector_identity") == expected[0]
-        and facts.get("provider_environment") == expected[1]
-        and facts.get("target_is_dedicated_demo") is True
+        and facts.get("provider_environment")
+        == (_PROVIDER_LIVE if live else expected[1])
+        and facts.get("target_is_dedicated_demo") is (not live)
         and integer("max_uses") == 1
     )
     if valid and action == "sales.discount.offer":
@@ -1192,7 +1351,7 @@ def _verify_wave5_breadth_invariants(facts: Mapping[str, Any]) -> None:
             )
         )
 
-    if not valid:
+    if not valid or not _v2_action_admitted(facts, "keel.wave5_breadth_exact_facts.v2"):
         raise _AdjudicationError(
             "disproved",
             "PERMIT_WAVE5_BREADTH_INVARIANT_INVALID",
@@ -1203,34 +1362,48 @@ def _verify_wave5_breadth_invariants(facts: Mapping[str, Any]) -> None:
 def _verify_goal3a_portfolio_invariants(facts: Mapping[str, Any]) -> None:
     """Adjudicate Goal 3A relations that JSON Schema cannot express."""
 
-    if facts.get("version") != "keel.goal3a_portfolio_exact_facts.v1":
+    if facts.get("version") not in {"keel.goal3a_portfolio_exact_facts.v1", "keel.goal3a_portfolio_exact_facts.v2"}:
         return
+    live = _is_live_v2(facts, "keel.goal3a_portfolio_exact_facts.v2")
 
     action = str(facts.get("action") or "")
-    valid = facts.get("target_is_dedicated_demo") is True and facts.get("max_uses") == 1
+    valid = (
+        facts.get("target_is_dedicated_demo") is (not live)
+        and facts.get("max_uses") == 1
+    )
     if action in {"cloud.machine.restart", "cloud.machine.stop"}:
         valid = valid and facts.get("connector_identity") == "fly"
-        valid = valid and facts.get("provider_environment") == "dedicated_demo"
-        valid = valid and facts.get("environment") == "dedicated_demo"
+        valid = valid and facts.get("provider_environment") == (
+            _PROVIDER_LIVE if live else "dedicated_demo"
+        )
+        valid = valid and facts.get("environment") == (
+            _PROVIDER_LIVE if live else "dedicated_demo"
+        )
         valid = valid and facts.get("machine_state") == "started"
     elif action == "cloud.service.scale":
         desired = facts.get("desired_machine_count")
         current = facts.get("current_machine_count")
         valid = valid and facts.get("connector_identity") == "fly"
-        valid = valid and facts.get("provider_environment") == "dedicated_demo"
-        valid = valid and facts.get("environment") == "dedicated_demo"
+        valid = valid and facts.get("provider_environment") == (
+            _PROVIDER_LIVE if live else "dedicated_demo"
+        )
+        valid = valid and facts.get("environment") == (
+            _PROVIDER_LIVE if live else "dedicated_demo"
+        )
         valid = valid and isinstance(desired, int) and not isinstance(desired, bool)
         valid = valid and isinstance(current, int) and not isinstance(current, bool)
         valid = valid and desired != current
     elif action == "stripe.transfer.create":
         valid = valid and facts.get("connector_identity") == "stripe"
-        valid = valid and facts.get("provider_environment") == "provider_sandbox"
+        valid = valid and facts.get("provider_environment") == (
+            _PROVIDER_LIVE if live else "provider_sandbox"
+        )
         valid = valid and facts.get("destination_charges_enabled") is True
         valid = valid and facts.get("destination_payouts_enabled") is True
     else:
         valid = False
 
-    if not valid:
+    if not valid or not _v2_action_admitted(facts, "keel.goal3a_portfolio_exact_facts.v2"):
         raise _AdjudicationError(
             "disproved",
             "PERMIT_GOAL3A_PORTFOLIO_INVARIANT_INVALID",
@@ -1720,6 +1893,7 @@ def _resolve_contracts(
             "semantic_registry/v22.json",
             "semantic_registry/v23.json",
             "semantic_registry/v24.json",
+            "semantic_registry/v25.json",
         ),
         artifact_id="keel.permit.semantic_selector_registry",
         allow_compact=allow_compact,
@@ -1747,6 +1921,7 @@ def _resolve_contracts(
             "fact_profiles/v18.json",
             "fact_profiles/v20.json",
             "fact_profiles/v21.json",
+            "fact_profiles/v22.json",
         ),
         artifact_id="keel.permit.fact_profile_registry",
         allow_compact=allow_compact,

@@ -21,6 +21,7 @@ from keel_verifier.review_document_templates import (
     REGISTRY_VERSION_V1,
     REGISTRY_VERSION_V2,
     REGISTRY_VERSION_V3,
+    REGISTRY_VERSION_V4,
     REGISTRY_VERSIONS,
     SCHEMA_RESOURCE,
     ReviewDocumentTemplate,
@@ -244,6 +245,18 @@ VERSIONED = {
         "document_format": "keel.review_document.v2",
         "presentation_registry": "presentation_registry/v25.json",
     },
+    # keel-permit 8e4a845 (live-capable v2 exact contracts, candidate).
+    REGISTRY_VERSION_V4: {
+        "file": "review_document_templates/v4.json",
+        "schema": "review_document_templates/v4.schema.json",
+        "file_sha256": "b4283227c1c6937cee18033abe179c0496118a4dfc4bc15cb83e9badfb021051",
+        "schema_sha256": "36613c1fa6a77ed10c5256c6e2d14ff4edc6da4182dc041da017a63e44fbe304",
+        "jcs_digest": "sha256:f44b45b3e8115046424419bec8a07e432aa81b609b8b9c0564d404eb62653feb",
+        "document_format": "keel.review_document.v2",
+        "presentation_registry": "presentation_registry/v27.json",
+        "semantic_registry": "semantic_registry/v25.json",
+        "fact_profiles": "fact_profiles/v22.json",
+    },
 }
 V3_TEMPLATE_IDS = [
     "identity_group_access_grant.review.r1",
@@ -270,8 +283,9 @@ def test_versions_are_listed_oldest_first_and_v1_stays_the_default() -> None:
         "keel.review_document_templates.v1",
         "keel.review_document_templates.v2",
         "keel.review_document_templates.v3",
+        "keel.review_document_templates.v4",
     )
-    assert LATEST_REGISTRY_VERSION == REGISTRY_VERSION_V3
+    assert LATEST_REGISTRY_VERSION == REGISTRY_VERSION_V4
     # The 3.35.0 constants still name v1.
     assert REGISTRY_VERSION == REGISTRY_VERSION_V1
     assert REGISTRY_RESOURCE == "data/permit_to_x/review_document_templates/v1.json"
@@ -339,9 +353,13 @@ def test_versioned_registry_validates_against_its_bundled_schema(version: str) -
 def test_source_registry_pins_match_the_bundled_registries(version: str) -> None:
     pins = load_review_document_templates(version)["source_registries"]
     expected_paths = {
-        "semantic_registry": "semantic_registry/v23.json",
+        "semantic_registry": VERSIONED[version].get(
+            "semantic_registry", "semantic_registry/v23.json"
+        ),
         "presentation_registry": VERSIONED[version]["presentation_registry"],
-        "fact_profiles": "fact_profiles/v20.json",
+        "fact_profiles": VERSIONED[version].get(
+            "fact_profiles", "fact_profiles/v20.json"
+        ),
     }
     assert {name: pin["path"] for name, pin in pins.items()} == expected_paths
     for pin in pins.values():
@@ -362,7 +380,8 @@ def test_v2_and_v3_carry_v1_template_and_v2_generic_rules_unchanged() -> None:
 
 
 def test_get_template_by_version_reports_that_version() -> None:
-    for version in REGISTRY_VERSIONS:
+    # v4 replaces the r1 group-grant template in place by its v2 retarget (r2).
+    for version in (REGISTRY_VERSION_V1, REGISTRY_VERSION_V2, REGISTRY_VERSION_V3):
         resolved = get_review_document_template(GROUP_GRANT_TEMPLATE, version=version)
         assert resolved.registry_version == version
         assert resolved.registry_digest == review_document_templates_digest(version)
@@ -385,7 +404,7 @@ def test_v3_only_template_is_refused_from_older_versions() -> None:
 
 @pytest.mark.parametrize(
     "version",
-    ["keel.review_document_templates.v4", "v2", "", "keel.review_document_templates"],
+    ["keel.review_document_templates.v5", "v2", "", "keel.review_document_templates"],
 )
 def test_unknown_registry_version_is_refused_not_guessed(version: str) -> None:
     with pytest.raises(KeyError):
@@ -444,3 +463,69 @@ def test_versioned_callers_receive_copies() -> None:
     assert review_document_templates_digest(REGISTRY_VERSION_V3) == (
         VERSIONED[REGISTRY_VERSION_V3]["jcs_digest"]
     )
+
+
+# The seven tailored templates of live-capable v2 semantics that v4 replaces
+# in place (r1 -> r2); every other v3 template is carried unchanged.
+V4_RETARGETED = {
+    "identity_group_access_grant.review.r1": "identity_group_access_grant.review.r2",
+    "stripe_connect_transfer_send.review.r1": "stripe_connect_transfer_send.review.r2",
+    "identity_group_access_remove.review.r1": "identity_group_access_remove.review.r2",
+    "identity_mfa_reset.review.r1": "identity_mfa_reset.review.r2",
+    "identity_sessions_revoke.review.r1": "identity_sessions_revoke.review.r2",
+    "identity_disable.review.r1": "identity_disable.review.r2",
+    "security_indicator_block.review.r1": "security_indicator_block.review.r2",
+}
+
+
+def test_v4_retargets_seven_templates_in_place_and_keeps_the_rest() -> None:
+    v3 = load_review_document_templates(REGISTRY_VERSION_V3)
+    v4 = load_review_document_templates(REGISTRY_VERSION_V4)
+
+    assert v4["generic"] == v3["generic"]
+    assert [t["template_id"] for t in v4["templates"]] == [
+        V4_RETARGETED.get(template_id, template_id) for template_id in V3_TEMPLATE_IDS
+    ]
+    v3_by_id = {t["template_id"]: t for t in v3["templates"]}
+    for template in v4["templates"]:
+        if template["template_id"] in v3_by_id:
+            assert template == v3_by_id[template["template_id"]]
+        else:
+            assert template["semantic_id"].endswith(".v2")
+            assert template["fact_profile_id"].endswith(".v2")
+
+
+def test_v4_templates_resolve_against_the_pinned_v25_v27_and_v22_registries() -> None:
+    presentation = {
+        profile["presentation_profile_id"]: profile
+        for profile in _data_json("presentation_registry/v27.json")["profiles"]
+    }
+    semantics = {
+        entry["semantic_id"]: entry
+        for entry in _data_json("semantic_registry/v25.json")["entries"]
+    }
+    fact_profiles = {
+        profile["fact_profile_id"]: profile
+        for profile in _data_json("fact_profiles/v22.json")["profiles"]
+    }
+    for template in load_review_document_templates(REGISTRY_VERSION_V4)["templates"]:
+        semantic_id = template["semantic_id"]
+        assert semantic_id in semantics, template["template_id"]
+        assert template["fact_profile_id"] in fact_profiles, template["template_id"]
+        assert semantic_id in fact_profiles[template["fact_profile_id"]]["semantic_ids"]
+        profile_id = template["presentation_profile_id"]
+        if profile_id is not None:
+            assert presentation[profile_id]["semantic_id"] == semantic_id
+
+    grant = get_review_document_template(
+        "identity_group_access_grant.review.r2", version=REGISTRY_VERSION_V4
+    )
+    assert grant.registry_version == REGISTRY_VERSION_V4
+    assert grant.template["semantic_id"] == "keel.action.identity_group_access_grant.v2"
+    with pytest.raises(KeyError):
+        get_review_document_template(GROUP_GRANT_TEMPLATE, version=REGISTRY_VERSION_V4)
+    for version in (REGISTRY_VERSION_V1, REGISTRY_VERSION_V2, REGISTRY_VERSION_V3):
+        with pytest.raises(KeyError):
+            get_review_document_template(
+                "identity_group_access_grant.review.r2", version=version
+            )
