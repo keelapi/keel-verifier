@@ -284,6 +284,18 @@
       "source_url": "http://crl3.digicert.com/DigiCertAssuredIDRootCA.crl"
     },
     {
+      "crl_number": "869",
+      "issuer": "CN=DigiCert Assured ID Root CA,OU=www.digicert.com,O=DigiCert Inc,C=US",
+      "kind": "crl",
+      "last_update": "2026-12-03T23:47:20Z",
+      "next_update": "2026-12-24T23:47:20Z",
+      "path": "digicert/crl_history/assured_id_root_ca/20261203T234720Z.crl.pem",
+      "provider": "digicert",
+      "series": "digicert/assured_id_root_ca",
+      "sha256": "sha256:015d509fa26366ef708f56f66e1a509ec01de7c61b75957b428a2b0cf4dcc7b9",
+      "source_url": "http://crl3.digicert.com/DigiCertAssuredIDRootCA.crl"
+    },
+    {
       "crl_number": "61",
       "issuer": "CN=DigiCert Trusted G4 TimeStamping RSA4096 SHA256 2025 CA1,O=DigiCert\\, Inc.,C=US",
       "kind": "crl",
@@ -497,6 +509,18 @@
       "provider": "digicert",
       "series": "digicert/trusted_g4_timestamping_rsa4096_sha256_2025_ca1",
       "sha256": "sha256:d69cad43614e8ade19635afa50980a7a99cc4708707c49846c8e8eb37d54297b",
+      "source_url": "http://crl3.digicert.com/DigiCertTrustedG4TimeStampingRSA4096SHA2562025CA1.crl"
+    },
+    {
+      "crl_number": "84",
+      "issuer": "CN=DigiCert Trusted G4 TimeStamping RSA4096 SHA256 2025 CA1,O=DigiCert\\, Inc.,C=US",
+      "kind": "crl",
+      "last_update": "2026-12-02T16:40:26Z",
+      "next_update": "2026-12-23T16:40:26Z",
+      "path": "digicert/crl_history/trusted_g4_timestamping_rsa4096_sha256_2025_ca1/20261202T164026Z.crl.pem",
+      "provider": "digicert",
+      "series": "digicert/trusted_g4_timestamping_rsa4096_sha256_2025_ca1",
+      "sha256": "sha256:4148076b978a095b051b06c481a148b6f396082951d257544cb71928a8f75d8c",
       "source_url": "http://crl3.digicert.com/DigiCertTrustedG4TimeStampingRSA4096SHA2562025CA1.crl"
     },
     {
@@ -728,6 +752,18 @@
       "source_url": "http://crl3.digicert.com/DigiCertTrustedRootG4.crl"
     },
     {
+      "crl_number": "782",
+      "issuer": "CN=DigiCert Trusted Root G4,OU=www.digicert.com,O=DigiCert Inc,C=US",
+      "kind": "crl",
+      "last_update": "2026-12-04T17:42:35Z",
+      "next_update": "2026-12-25T17:42:35Z",
+      "path": "digicert/crl_history/trusted_root_g4/20261204T174235Z.crl.pem",
+      "provider": "digicert",
+      "series": "digicert/trusted_root_g4",
+      "sha256": "sha256:edc928886c992aa0b4ae2f4e547a822dcf1481b94b548ab1281f451b8cea7d19",
+      "source_url": "http://crl3.digicert.com/DigiCertTrustedRootG4.crl"
+    },
+    {
       "crl_number": "2",
       "issuer": "CN=GlobalSign Offline R45 Timestamping CA 2025,O=GlobalSign nv-sa,C=BE",
       "kind": "crl",
@@ -824,12 +860,12 @@
       "source_url": "http://crl.globalsign.com/timestamprootr45.crl"
     }
   ],
-  "generated_at": "2026-12-01T17:44:48Z",
+  "generated_at": "2026-12-05T17:26:13Z",
   "id": "keel.tsa_trust_bundle.v1",
   "validation": {
     "crl_history": "Append-only. Each CRL series keeps every snapshot ever shipped under <provider>/crl_history/<series>/<thisUpdate>.crl.pem; a refresh adds snapshots and never removes or rewrites one. Every snapshot is signature-verified against the vendored issuer certificate on admission and again at load.",
     "crl_refresh_guard": "CI must append a fresh snapshot to every CRL series before the earliest newest-snapshot next_update enters the configured guard window.",
-    "crl_refresh_required_before": "2026-12-16T16:40:26Z",
+    "crl_refresh_required_before": "2026-12-23T16:40:26Z",
     "crl_selection_rule": "Snapshots are selected per receipt, not per release: any snapshot of the issuer's series whose thisUpdate..nextUpdate window covers genTime establishes coverage, and all of the series' snapshots are checked for revocation. No covering snapshot fails closed with stale_crl_reason_code.",
     "revocation_rule": "For each non-root certificate in the resolved chain, every bundled CRL snapshot issued by that certificate's issuer is consulted: a revokedCertificates entry with revocationDate or invalidityDate at or before genTime invalidates the TSA chain, and at least one of those snapshots must cover genTime (thisUpdate <= genTime < nextUpdate).",
     "stale_crl_reason_code": "not_validated_revocation_snapshot_stale",
