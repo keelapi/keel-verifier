@@ -1,6 +1,16 @@
 # Changelog
 
-## 3.43.0 (unreleased candidate)
+## 3.43.1 (unreleased)
+
+### TSA trust
+
+- Refreshed the release-pinned DigiCert CRL snapshots (Assured ID Root CA,
+  Trusted Root G4 and the Trusted G4 TimeStamping RSA4096 SHA256 2025 CA1).
+  Earlier snapshots stay in the bundle, so older timestamps keep verifying.
+  The bundle's CRL refresh deadline moves from 2026-12-16T16:40:26Z to
+  2026-12-23T16:40:26Z.
+
+## 3.43.0 (2026-12-04)
 
 ### Live-capable v2 exact contracts (candidate, not published)
 
