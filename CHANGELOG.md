@@ -1,6 +1,34 @@
 # Changelog
 
-## 3.43.1 (unreleased)
+## 3.44.0 (2026-12-09)
+
+### Voice-session attestations: schema v4
+
+- Voice-session attestations at schema v4 (`artifact_version` `1.3.0`) now
+  verify. Keel has issued this version since 2026-07-18; 3.43.1 and earlier
+  report `artifact_schema` and `chain_integrity` as "unsupported voice-session
+  attestation schema/version" for every such artifact.
+- Schema v4 is the v3 hash-only format with erasable identity. The verifier
+  applies every v3 rule and also requires, failing closed:
+  - `session_metadata.evidence_subject_ref` present, either `null` or a
+    non-empty string;
+  - every permit in `permits` to carry `custom_metadata_hash` (`null` or
+    `sha256:<64 lowercase hex>`) and no `custom_metadata`;
+  - a chain entry with `voice_wire_event_hash` to also carry
+    `voice_verified_key_id`, and the reverse; the hash must be
+    `sha256:<64 lowercase hex>` and the key id a non-empty string. Both fields
+    are optional and are covered by the entry's `content_hash`.
+- Signature, chain hashing, policy snapshot hash and RFC 3161 checks are the
+  same as for v3. Schema v1 and v3 artifacts verify exactly as before. Any
+  other `schema_version`, or a v4 artifact whose `artifact_version` is not
+  `1.3.0`, still fails `artifact_schema`.
+- New sample `sample/voice_session_export_v4.json`, built by Keel's own
+  attestation assembly code with a synthetic signing key and a real DigiCert
+  RFC 3161 receipt. It verifies with `--self-attested --no-tsa`, or with
+  `--public-key ed25519:AcCEzXimxmLlid18yOj1yxHBsFwvCDuavPwrIybTufo=` including
+  the timestamp check. Default trust rejects it.
+
+## 3.43.1 (2026-12-08)
 
 ### TSA trust
 

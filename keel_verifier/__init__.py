@@ -37,7 +37,7 @@ __all__ = [
     "__version__",
 ]
 
-_SOURCE_TREE_VERSION = "3.43.1"
+_SOURCE_TREE_VERSION = "3.44.0"
 
 try:
     __version__ = _metadata_version("keel-verifier")

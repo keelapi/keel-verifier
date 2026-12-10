@@ -163,6 +163,7 @@ VOICE_ATTESTATION_ARTIFACT_SCHEMA = "keel.voice.attestation.phase_a"
 VOICE_ATTESTATION_ARTIFACT_VERSION_BY_SCHEMA = {
     1: "1.0.0",
     3: "1.2.0",
+    4: "1.3.0",
 }
 SUPPORTED_VOICE_ATTESTATION_SCHEMA_VERSIONS = frozenset(
     VOICE_ATTESTATION_ARTIFACT_VERSION_BY_SCHEMA
@@ -171,6 +172,7 @@ VOICE_ATTESTATION_CANONICALIZATION_PROFILE = "keel.canonical_json.attestation_ar
 VOICE_ATTESTATION_CHAIN_GENESIS_HASH = (
     "sha256:" + hashlib.sha256(b"keel-voice-session-artifact-chain-genesis-v1").hexdigest()
 )
+_VOICE_ATTESTATION_SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 KEELAPI_COMPLIANCE_KEYS_URL = "https://api.keelapi.com/v1/compliance/keys"
 KEELAPI_CHECKPOINT_PUBLIC_KEY_URL = "https://api.keelapi.com/v1/integrity/checkpoint-public-key"
 GITHUB_TRUST_ROOT_URL = (
@@ -20343,19 +20345,63 @@ def _is_voice_attestation_artifact(value: Any) -> bool:
     )
 
 
+def _voice_attestation_v4_identity_error(artifact: Mapping[str, Any]) -> str | None:
+    """Schema v4 (artifact 1.3.0) keeps erasable identity out of the artifact.
+
+    The session names its subject only through ``evidence_subject_ref`` and each
+    permit carries ``custom_metadata_hash`` in place of the v3 ``custom_metadata``.
+    """
+    metadata = artifact.get("session_metadata")
+    if not isinstance(metadata, Mapping) or "evidence_subject_ref" not in metadata:
+        return "schema v4 session_metadata must carry evidence_subject_ref"
+    subject_ref = metadata.get("evidence_subject_ref")
+    if subject_ref is not None and (not isinstance(subject_ref, str) or not subject_ref):
+        return "schema v4 session_metadata.evidence_subject_ref is invalid"
+    permits = artifact.get("permits")
+    if not isinstance(permits, Mapping):
+        return "schema v4 permits must be an object"
+    parent = permits.get("parent_session_permit")
+    children = permits.get("child_tool_call_permits")
+    if not isinstance(children, list):
+        return "schema v4 permits.child_tool_call_permits must be an array"
+    entries = ([] if parent is None else [parent]) + children
+    for permit in entries:
+        if not isinstance(permit, Mapping):
+            return "schema v4 permit entry is invalid"
+        if "custom_metadata" in permit:
+            return "schema v4 permit embeds custom_metadata"
+        if "custom_metadata_hash" not in permit:
+            return "schema v4 permit must carry custom_metadata_hash"
+        metadata_hash = permit.get("custom_metadata_hash")
+        if metadata_hash is not None and (
+            not isinstance(metadata_hash, str)
+            or not _VOICE_ATTESTATION_SHA256_RE.fullmatch(metadata_hash)
+        ):
+            return "schema v4 permit custom_metadata_hash is invalid"
+    return None
+
+
 def _verify_voice_attestation_schema(artifact: Mapping[str, Any]) -> dict[str, Any]:
     schema_version = artifact.get("schema_version")
     expected_artifact_version = VOICE_ATTESTATION_ARTIFACT_VERSION_BY_SCHEMA.get(schema_version)
-    return _voice_attestation_check(
-        "artifact_schema",
+    supported = (
         # v1 is the original voice-session artifact with embedded canonical payloads;
-        # v3 is main's hash-only materialization. Both use the same signature
-        # and chain hash primitives, but their top-level artifact versions differ.
+        # v3 is the hash-only materialization; v4 is v3 with erasable identity
+        # (evidence_subject_ref, permit custom_metadata_hash). All use the same
+        # signature and chain hash primitives, but their artifact versions differ.
         expected_artifact_version is not None
         and artifact.get("artifact_version") == expected_artifact_version
         and artifact.get("schema") == VOICE_ATTESTATION_ARTIFACT_SCHEMA
         and schema_version in SUPPORTED_VOICE_ATTESTATION_SCHEMA_VERSIONS
-        and artifact.get("canonicalization_profile") == VOICE_ATTESTATION_CANONICALIZATION_PROFILE,
+        and artifact.get("canonicalization_profile") == VOICE_ATTESTATION_CANONICALIZATION_PROFILE
+    )
+    if supported and schema_version == 4:
+        identity_error = _voice_attestation_v4_identity_error(artifact)
+        if identity_error is not None:
+            return _voice_attestation_check("artifact_schema", False, identity_error)
+    return _voice_attestation_check(
+        "artifact_schema",
+        supported,
         "unsupported voice-session attestation schema/version",
     )
 
@@ -20499,7 +20545,36 @@ def _verify_voice_attestation_chain_v1(artifact: Mapping[str, Any]) -> dict[str,
     }
 
 
+def _voice_attestation_v4_wire_binding_error(item: Mapping[str, Any]) -> str | None:
+    """Optional v4 binding of a verified voice atom to its accepted wire form."""
+    has_hash = "voice_wire_event_hash" in item
+    has_key = "voice_verified_key_id" in item
+    if not has_hash and not has_key:
+        return None
+    if not (has_hash and has_key):
+        return "voice_wire_event_hash and voice_verified_key_id must appear together"
+    wire_hash = item.get("voice_wire_event_hash")
+    if not isinstance(wire_hash, str) or not _VOICE_ATTESTATION_SHA256_RE.fullmatch(wire_hash):
+        return "voice_wire_event_hash is invalid"
+    key_id = item.get("voice_verified_key_id")
+    if not isinstance(key_id, str) or not key_id:
+        return "voice_verified_key_id is invalid"
+    return None
+
+
 def _verify_voice_attestation_chain_v3(artifact: Mapping[str, Any]) -> dict[str, Any]:
+    return _verify_voice_attestation_chain_hash_only(artifact, schema_version=3)
+
+
+def _verify_voice_attestation_chain_v4(artifact: Mapping[str, Any]) -> dict[str, Any]:
+    return _verify_voice_attestation_chain_hash_only(artifact, schema_version=4)
+
+
+def _verify_voice_attestation_chain_hash_only(
+    artifact: Mapping[str, Any],
+    *,
+    schema_version: int,
+) -> dict[str, Any]:
     chain = artifact.get("chain")
     if not isinstance(chain, list):
         return _voice_attestation_check("chain_integrity", False, "chain must be an array")
@@ -20518,8 +20593,16 @@ def _verify_voice_attestation_chain_v3(artifact: Mapping[str, Any]) -> dict[str,
             return _voice_attestation_check(
                 "chain_integrity",
                 False,
-                f"chain entry {index} embeds payload material in schema v3",
+                f"chain entry {index} embeds payload material in schema v{schema_version}",
             )
+        if schema_version >= 4:
+            wire_error = _voice_attestation_v4_wire_binding_error(item)
+            if wire_error is not None:
+                return _voice_attestation_check(
+                    "chain_integrity",
+                    False,
+                    f"chain entry {index} {wire_error}",
+                )
         if item.get("payload_materialization") != "hash_only":
             return _voice_attestation_check(
                 "chain_integrity",
@@ -20585,6 +20668,8 @@ def _verify_voice_attestation_chain(artifact: Mapping[str, Any]) -> dict[str, An
         return _verify_voice_attestation_chain_v1(artifact)
     if schema_version == 3:
         return _verify_voice_attestation_chain_v3(artifact)
+    if schema_version == 4:
+        return _verify_voice_attestation_chain_v4(artifact)
     return _voice_attestation_check(
         "chain_integrity",
         False,
