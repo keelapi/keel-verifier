@@ -14,6 +14,11 @@ from keel_verifier import verifier
 REPO_ROOT = Path(__file__).resolve().parents[1]
 VOICE_SAMPLE = REPO_ROOT / "sample" / "voice_session_export.json"
 VOICE_SAMPLE_V3 = REPO_ROOT / "sample" / "voice_session_export_v3.json"
+# Built by keel-api's own assembly code (app/services/voice_attestation.py at
+# keel-api 823a2c3d) with a synthetic signing key; its RFC 3161 receipt is the
+# real DigiCert receipt from tests/fixtures/tsa/public_ca_receipts_v1.json.
+VOICE_SAMPLE_V4 = REPO_ROOT / "sample" / "voice_session_export_v4.json"
+VOICE_SAMPLE_V4_PUBLIC_KEY = "ed25519:AcCEzXimxmLlid18yOj1yxHBsFwvCDuavPwrIybTufo="
 
 
 def test_phase_a_voice_attestation_v1_happy_path(run_cli):
@@ -108,7 +113,7 @@ def _resign(artifact, private_key, public_key, key_id):
     return artifact
 
 
-@pytest.mark.parametrize("sample", [VOICE_SAMPLE, VOICE_SAMPLE_V3])
+@pytest.mark.parametrize("sample", [VOICE_SAMPLE, VOICE_SAMPLE_V3, VOICE_SAMPLE_V4])
 def test_fresh_embedded_key_rejected_by_default(tmp_path, run_cli, sample):
     private, public, key_id = keypair()
     artifact = _resign(json.loads(sample.read_text()), private, public, key_id)
@@ -237,3 +242,226 @@ def test_equivalent_voice_key_encodings(tmp_path, embedded_prefix, trusted_prefi
     trusted = public if trusted_prefix else public.removeprefix("ed25519:")
     path = write_json(tmp_path / "voice.json", artifact)
     assert verifier.verify(path, public_key=trusted, check_tsa=False).ok
+
+
+# ─── Schema v4 (artifact 1.3.0): erasable voice identity ─────────────
+
+
+def _v4():
+    return json.loads(VOICE_SAMPLE_V4.read_text(encoding="utf-8"))
+
+
+def _rehash_chain(artifact):
+    previous = verifier.VOICE_ATTESTATION_CHAIN_GENESIS_HASH
+    for entry in artifact["chain"]:
+        entry["previous_content_hash"] = previous
+        entry["content_hash"] = verifier._voice_attestation_chain_entry_hash(entry)
+        previous = entry["content_hash"]
+    artifact["chain_head"]["content_hash"] = previous
+    return artifact
+
+
+def _resigned_v4(mutate):
+    artifact = _v4()
+    mutate(artifact)
+    private, public, key_id = keypair()
+    return _resign(artifact, private, public, key_id), public
+
+
+def _failed(result, name):
+    return next(c for c in result["failed_checks"] if c["name"] == name)
+
+
+def test_phase_a_voice_attestation_v4_happy_path(run_cli):
+    result = run_cli(str(VOICE_SAMPLE_V4), "--self-attested", "--no-tsa")
+
+    assert result.returncode == 0, result.stderr
+    assert "SELF-ATTESTED (UNTRUSTED):" in result.stdout
+    assert "VERIFIED:" not in result.stdout
+    assert "sess_voice_sample_v4" in result.stdout
+    assert "[PASS] artifact_schema" in result.stdout
+    assert "[PASS] issuer_signature" in result.stdout
+    assert "[PASS] chain_integrity (2 events)" in result.stdout
+    assert "[PASS] policy_snapshot_hash" in result.stdout
+
+
+def test_phase_a_voice_attestation_v4_shape_matches_keel_api_output():
+    artifact = _v4()
+    assert artifact["schema_version"] == 4
+    assert artifact["artifact_version"] == "1.3.0"
+    assert artifact["session_metadata"]["evidence_subject_ref"]
+    permits = artifact["permits"]
+    for permit in [permits["parent_session_permit"], *permits["child_tool_call_permits"]]:
+        assert "custom_metadata" not in permit
+        assert "custom_metadata_hash" in permit
+    assert permits["parent_session_permit"]["custom_metadata_hash"].startswith("sha256:")
+    assert permits["child_tool_call_permits"][0]["custom_metadata_hash"] is None
+    # One verified voice atom carries the wire binding; the tool-call entry does not.
+    assert [("voice_wire_event_hash" in e) for e in artifact["chain"]] == [True, False]
+    assert artifact["artifact_ref"]["type"] == "voice_session_attestation"
+
+
+def test_phase_a_voice_attestation_v4_trusted_key_and_real_tsa(tmp_path, run_cli):
+    result = verifier.verify(VOICE_SAMPLE_V4, public_key=VOICE_SAMPLE_V4_PUBLIC_KEY)
+    assert result.ok, result.error
+    assert result.trust_source == "user-supplied"
+    assert not result.self_attested
+    assert result.tsa_verified is True
+    assert result.tsa_chain_validation == "validated"
+    assert result.artifact["kind"] == "voice_session_attestation"
+    assert result.artifact["session_id"] == "sess_voice_sample_v4"
+    cli = run_cli(str(VOICE_SAMPLE_V4), "--public-key", VOICE_SAMPLE_V4_PUBLIC_KEY)
+    assert cli.returncode == 0, cli.stderr
+    assert "VERIFIED:" in cli.stdout
+    assert "[PASS] rfc3161_timestamp_receipt (1 receipt(s))" in cli.stdout
+
+
+def test_phase_a_voice_attestation_v4_default_trust_rejects_sample(run_cli):
+    # Signed by a synthetic key, not a Keel production key.
+    result = run_cli(str(VOICE_SAMPLE_V4), "--no-tsa")
+    assert result.returncode == 1
+    assert "issuer_signature" in result.stderr
+
+
+@pytest.mark.parametrize("path,value", [
+    (("session_metadata", "evidence_subject_ref"), "c4d1e8f2-6a3b-4f90-8e1d-000000000000"),
+    (("permits", "parent_session_permit", "custom_metadata_hash"), "sha256:" + "0" * 64),
+])
+def test_phase_a_voice_attestation_v4_identity_tamper_detection(path, value):
+    artifact = _v4()
+    target = artifact
+    for key in path[:-1]:
+        target = target[key]
+    target[path[-1]] = value
+    result = verifier.verify_attestation_artifact(
+        artifact, public_key=VOICE_SAMPLE_V4_PUBLIC_KEY, check_tsa=False,
+    )
+    assert result["verdict"] == "fail"
+    assert [c["name"] for c in result["failed_checks"]] == ["issuer_signature"]
+
+
+def test_phase_a_voice_attestation_v4_wire_hash_tamper_detection():
+    artifact = _v4()
+    artifact["chain"][0]["voice_wire_event_hash"] = "sha256:" + "0" * 64
+    result = verifier.verify_attestation_artifact(
+        artifact, public_key=VOICE_SAMPLE_V4_PUBLIC_KEY, check_tsa=False,
+    )
+    assert {c["name"] for c in result["failed_checks"]} == {"issuer_signature", "chain_integrity"}
+
+
+def _drop_custom_metadata_hash(artifact):
+    del artifact["permits"]["parent_session_permit"]["custom_metadata_hash"]
+
+
+def _embed_custom_metadata(artifact):
+    artifact["permits"]["parent_session_permit"]["custom_metadata"] = {"case_ref": "x"}
+
+
+def _bad_custom_metadata_hash(artifact):
+    artifact["permits"]["child_tool_call_permits"][0]["custom_metadata_hash"] = "abc"
+
+
+def _drop_subject_ref(artifact):
+    del artifact["session_metadata"]["evidence_subject_ref"]
+
+
+def _blank_subject_ref(artifact):
+    artifact["session_metadata"]["evidence_subject_ref"] = ""
+
+
+def _permits_not_object(artifact):
+    artifact["permits"] = []
+
+
+@pytest.mark.parametrize("mutate,reason", [
+    (_embed_custom_metadata, "schema v4 permit embeds custom_metadata"),
+    (_drop_custom_metadata_hash, "schema v4 permit must carry custom_metadata_hash"),
+    (_bad_custom_metadata_hash, "schema v4 permit custom_metadata_hash is invalid"),
+    (_drop_subject_ref, "schema v4 session_metadata must carry evidence_subject_ref"),
+    (_blank_subject_ref, "schema v4 session_metadata.evidence_subject_ref is invalid"),
+    (_permits_not_object, "schema v4 permits must be an object"),
+])
+def test_phase_a_voice_attestation_v4_identity_shape_fails_closed(mutate, reason):
+    # Re-signed so only the schema rule can fail.
+    artifact, public = _resigned_v4(mutate)
+    result = verifier.verify_attestation_artifact(artifact, public_key=public, check_tsa=False)
+    assert result["verdict"] == "fail"
+    assert [c["name"] for c in result["failed_checks"]] == ["artifact_schema"]
+    assert _failed(result, "artifact_schema")["reason"] == reason
+
+
+def _wire_without_key(artifact):
+    del artifact["chain"][0]["voice_verified_key_id"]
+    _rehash_chain(artifact)
+
+
+def _key_without_wire(artifact):
+    del artifact["chain"][0]["voice_wire_event_hash"]
+    _rehash_chain(artifact)
+
+
+def _bad_wire_hash(artifact):
+    artifact["chain"][0]["voice_wire_event_hash"] = "sha256:XYZ"
+    _rehash_chain(artifact)
+
+
+def _blank_wire_key(artifact):
+    artifact["chain"][0]["voice_verified_key_id"] = ""
+    _rehash_chain(artifact)
+
+
+def _embedded_payload(artifact):
+    artifact["chain"][1]["canonicalized_payload"] = {"tool": "lookup_order_status"}
+    _rehash_chain(artifact)
+
+
+def _not_hash_only(artifact):
+    artifact["chain"][1]["payload_materialization"] = "embedded"
+    _rehash_chain(artifact)
+
+
+@pytest.mark.parametrize("mutate,reason", [
+    (_wire_without_key, "chain entry 1 voice_wire_event_hash and voice_verified_key_id must appear together"),
+    (_key_without_wire, "chain entry 1 voice_wire_event_hash and voice_verified_key_id must appear together"),
+    (_bad_wire_hash, "chain entry 1 voice_wire_event_hash is invalid"),
+    (_blank_wire_key, "chain entry 1 voice_verified_key_id is invalid"),
+    (_embedded_payload, "chain entry 2 embeds payload material in schema v4"),
+    (_not_hash_only, "chain entry 2 payload_materialization must be hash_only"),
+])
+def test_phase_a_voice_attestation_v4_chain_shape_fails_closed(mutate, reason):
+    artifact, public = _resigned_v4(mutate)
+    result = verifier.verify_attestation_artifact(artifact, public_key=public, check_tsa=False)
+    assert result["verdict"] == "fail"
+    assert [c["name"] for c in result["failed_checks"]] == ["chain_integrity"]
+    assert _failed(result, "chain_integrity")["reason"] == reason
+
+
+@pytest.mark.parametrize("schema_version,artifact_version", [
+    (4, "1.2.0"),
+    (3, "1.3.0"),
+    (4, "1.4.0"),
+    (5, "1.3.0"),
+    (5, "1.4.0"),
+    (2, "1.1.0"),
+])
+def test_phase_a_voice_attestation_version_pairs_fail_closed(schema_version, artifact_version):
+    def mutate(artifact):
+        artifact["schema_version"] = schema_version
+        artifact["artifact_version"] = artifact_version
+
+    artifact, public = _resigned_v4(mutate)
+    result = verifier.verify_attestation_artifact(artifact, public_key=public, check_tsa=False)
+    assert result["verdict"] == "fail"
+    assert _failed(result, "artifact_schema")["reason"] == (
+        "unsupported voice-session attestation schema/version"
+    )
+
+
+def test_phase_a_voice_attestation_v3_rules_unchanged_by_v4():
+    # v4-only identity rules do not apply to v3 artifacts, which embed
+    # permit custom_metadata and have no evidence_subject_ref.
+    artifact = json.loads(VOICE_SAMPLE_V3.read_text(encoding="utf-8"))
+    assert "custom_metadata" in artifact["permits"]["child_tool_call_permits"][0]
+    assert "evidence_subject_ref" not in artifact["session_metadata"]
+    result = verifier.verify_attestation_artifact(artifact, self_attested=True, check_tsa=False)
+    assert result["verdict"] == "pass"
