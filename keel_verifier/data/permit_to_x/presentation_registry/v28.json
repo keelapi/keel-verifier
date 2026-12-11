@@ -7326,7 +7326,7 @@
       "semantic_id": "keel.action.generate_text.v2",
       "presentation_profile_id": "permit_to_generate_text.r3",
       "customer_title": "AI Permit-to-Generate Text",
-      "type_definition": "Exact text-generation authorization for one provider, model and request, sealed before dispatch",
+      "type_definition": "Exact text-generation authorization for one provider and model; the exact request is sealed onto the Permit before dispatch",
       "leading_fields": [
         {
           "field": "provider",

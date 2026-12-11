@@ -12,7 +12,6 @@
     "enforcement_mode",
     "provider",
     "model",
-    "request_digest",
     "adapter_id",
     "adapter_version"
   ],
@@ -41,10 +40,6 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 256
-    },
-    "request_digest": {
-      "type": "string",
-      "pattern": "^sha256:[0-9a-f]{64}$"
     },
     "adapter_id": {
       "enum": [

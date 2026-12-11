@@ -80090,14 +80090,13 @@
       ],
       "authorized_action": "ai.generate",
       "facts_schema": "schemas/generate-text-exact-facts-v2.schema.json",
-      "facts_schema_digest": "sha256:fdfd67b22b6a84cb29733047f76c513a9b2f7ff7a6d3af0dc110cbc0cdde3e02",
+      "facts_schema_digest": "sha256:e3b323b15561a7bc35431705a6651ccbca9c9f4bc7fa8fba02f735265be478e7",
       "target_fact_paths": [
         "/provider",
         "/model"
       ],
-      "material_request_fact_paths": [
-        "/request_digest"
-      ],
+      "material_request_fact_paths": [],
+      "material_request_source": "sealed_final_request_hash",
       "fields": [
         {
           "path": "/provider",
@@ -80124,25 +80123,6 @@
           "required_for_authorization": true,
           "classification": "operational",
           "low_entropy_possible": true,
-          "disclosure": {
-            "verifier_safe": "cleartext",
-            "authorized": "cleartext",
-            "private": "cleartext"
-          },
-          "retention": {
-            "class": "permit_evidence",
-            "max_days": null,
-            "erasable": false,
-            "erasure_action": "retain_signed_value"
-          },
-          "commitment_method": "signed_cleartext"
-        },
-        {
-          "path": "/request_digest",
-          "value_type": "digest",
-          "required_for_authorization": true,
-          "classification": "sensitive_data",
-          "low_entropy_possible": false,
           "disclosure": {
             "verifier_safe": "cleartext",
             "authorized": "cleartext",

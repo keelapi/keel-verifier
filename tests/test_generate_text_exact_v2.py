@@ -7,6 +7,11 @@ Selector v26 is v25 with the Generate Text v1 selector replaced by v2.  These
 tests pin the vendored bytes, adjudicate a v2 Permit through the exact pack
 path with the standard type, target and request claims, and prove v1, the
 certified-boundary claim and every older selector behave exactly as before.
+
+A model call's body is final only at the gateway's pre-dispatch seal, so the
+v2 fact profile binds its exact request to the decision's signed
+``final_request_hash`` (``material_request_source:
+sealed_final_request_hash``) instead of a request fact.
 """
 
 from __future__ import annotations
@@ -39,22 +44,22 @@ GENERATE_TEXT_V2_ARTIFACTS = {
         "8a2f535cd11b3c29a3ef2d1ff3ab8d979ebf66b31aca3037601de1be971e8d27"
     ),
     "fact_profiles/v23.json": (
-        "20338b0caaecc3ed383a75e148302965f8934c63334675969b54f5174ac54751"
+        "7530ae8dbffbced2588a6a2e9ae19d88182be18d00effedb699ceaf0583c3a7e"
     ),
     "fact_profiles/v23.schema.json": (
-        "521a61929a4b12abccbc6eb724661321358364820f6ff6074a4028ba6b16ff2f"
+        "42ae51eeb0bbd4545fac8185b08944e2841286a85317e9355b8954908e3bb650"
     ),
     "presentation_registry/v28.json": (
-        "baa12365dc2bc8edf43bf81bb78d7bb3f89c8f2fa02cd0f9214d5bc8b9378f05"
+        "f64415555f74d39cd7be0d12d47e0f35f7f632169c166dd1781759d4f8dc08fb"
     ),
     "presentation_registry/v28.schema.json": (
         "864e2c0cdccd5114770cd800ee2729d7cd8a6baa0b88413c6eef43e6b5171833"
     ),
     "schemas/generate-text-exact-facts-v2.schema.json": (
-        "fdfd67b22b6a84cb29733047f76c513a9b2f7ff7a6d3af0dc110cbc0cdde3e02"
+        "e3b323b15561a7bc35431705a6651ccbca9c9f4bc7fa8fba02f735265be478e7"
     ),
     "test_vectors/fact_profiles/generate-text-v2.json": (
-        "1e2057b1e245d5e7034b2bd8ee00af6e7d2432c92259c8bd6c144bb54189dca1"
+        "9557d90d7f6f32c55453356c506be381f5e9098289403b2729fa1220b98d469b"
     ),
 }
 
@@ -71,6 +76,14 @@ def _json(relative: str) -> dict:
 
 def _facts(index: int = 0) -> dict:
     return copy.deepcopy(_json(VECTORS)["cases"][index]["facts"])
+
+
+SEALED = "ab" * 32
+
+
+def _seal(body: dict, final_hash: str = SEALED) -> dict:
+    body["permit_decision"]["canonical_payload"]["final_request_hash"] = final_hash
+    return body
 
 
 def _body(facts: dict | None = None) -> dict:
@@ -128,8 +141,11 @@ def test_fact_profiles_v23_keep_every_v22_profile_and_add_one() -> None:
     assert added["fact_profile_id"] == V2_PROFILE
     assert added["semantic_ids"] == [V2_SEMANTIC]
     assert added["target_fact_paths"] == ["/provider", "/model"]
-    assert added["material_request_fact_paths"] == ["/request_digest"]
-    assert "/certification_id" not in {field["path"] for field in added["fields"]}
+    assert added["material_request_fact_paths"] == []
+    assert added["material_request_source"] == "sealed_final_request_hash"
+    paths = {field["path"] for field in added["fields"]}
+    assert "/certification_id" not in paths and "/request_digest" not in paths
+    assert all("material_request_source" not in profile for profile in v22)
 
 
 def test_every_version_consumer_names_the_generate_text_v2_registries() -> None:
@@ -162,6 +178,7 @@ def test_canonical_vectors_match_the_v2_schema(index: int) -> None:
     [
         ("certification_id", "keel.adapter.generate-text.openai.v1"),
         ("prompt", "raw prompt text"),
+        ("request_digest", "sha256:" + "e" * 64),
     ],
 )
 def test_v2_schema_refuses_extra_facts(field: str, value: str) -> None:
@@ -180,9 +197,9 @@ def test_v2_schema_refuses_an_unmanaged_adapter() -> None:
 
 
 @pytest.mark.parametrize("index", range(3), ids=["anthropic", "openai", "google"])
-def test_v2_permit_verifies_without_a_certified_adapter(index: int) -> None:
+def test_sealed_v2_permit_verifies_without_a_certified_adapter(index: int) -> None:
     result = adjudicate_permit_exact_v2_body(
-        _body(_facts(index)), decision_verdict="supported"
+        _seal(_body(_facts(index))), decision_verdict="supported"
     )
     claims = exact._claim_map(result)
 
@@ -193,8 +210,43 @@ def test_v2_permit_verifies_without_a_certified_adapter(index: int) -> None:
         assert claims[name].verdict == "supported", (name, claims[name])
 
 
+def test_unsealed_v2_permit_has_insufficient_request_evidence() -> None:
+    claims = _claims(_body())
+
+    assert claims["permit.type.v1"].verdict == "supported"
+    assert claims["permit.exact_target.v1"].verdict == "supported"
+    request = claims["permit.material_request.v1"]
+    assert request.verdict == "insufficient_evidence", request
+    assert request.reason_code == "PERMIT_MATERIAL_REQUEST_NOT_SEALED"
+
+
+@pytest.mark.parametrize("final_hash", ["AB" * 32, "ab" * 31, "sha256:" + "ab" * 32, ""])
+def test_malformed_seal_is_not_request_evidence(final_hash: str) -> None:
+    claims = _claims(_seal(_body(), final_hash))
+
+    assert claims["permit.material_request.v1"].verdict == "insufficient_evidence"
+
+
+@pytest.mark.parametrize("carrier", ["bounded_use_transitions", "provider_receipts"])
+def test_dispatch_evidence_naming_another_request_is_disproved(carrier: str) -> None:
+    body = _seal(_body())
+    body[carrier] = [{"exact_request_digest": "sha256:" + "cd" * 32}]
+
+    request = _claims(body)["permit.material_request.v1"]
+
+    assert request.verdict == "disproved", request
+    assert request.reason_code == "PERMIT_MATERIAL_REQUEST_MISMATCH"
+
+
+def test_dispatch_evidence_naming_the_sealed_request_is_supported() -> None:
+    body = _seal(_body())
+    body["provider_receipts"] = [{"exact_request_digest": "sha256:" + SEALED}]
+
+    assert _claims(body)["permit.material_request.v1"].verdict == "supported"
+
+
 def test_v2_compact_pins_resolve_from_bundled_v26_v23() -> None:
-    body = _body()
+    body = _seal(_body())
     body["profile"] = permit_exact_v2.PROFILE_V4
     body["profile_version"] = 4
     for pin in body["contract_pins"].values():
@@ -206,15 +258,22 @@ def test_v2_compact_pins_resolve_from_bundled_v26_v23() -> None:
     assert claims["permit.type.v1"].verdict == "supported", claims["permit.type.v1"]
 
 
-def test_v2_permit_with_a_changed_request_digest_does_not_verify() -> None:
-    body = _body()
+def test_v2_permit_with_changed_facts_does_not_verify() -> None:
+    body = _seal(_body())
     forged = _facts()
-    forged["request_digest"] = "sha256:" + "f" * 64
+    forged["model"] = "another-model"
     body["authorization_facts"] = forged
 
     claims = _claims(body)
 
     assert claims["permit.type.v1"].verdict != "supported", claims["permit.type.v1"]
+
+
+def test_existing_profiles_keep_their_request_facts() -> None:
+    """Fact profiles without a source keep binding the request in their facts."""
+
+    for profile in _json("fact_profiles/v23.json")["profiles"][:-1]:
+        assert profile["material_request_fact_paths"], profile["fact_profile_id"]
 
 
 def test_v2_permit_carrying_a_certification_id_does_not_verify() -> None:

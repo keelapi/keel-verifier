@@ -11,7 +11,6 @@
         "enforcement_mode": "enforced_in_path",
         "provider": "anthropic",
         "model": "claude-haiku-4-5",
-        "request_digest": "sha256:be259d72ffaaf032ade42c6530e3aea8ae8eca3f1f8ecfe65c443559876b8f31",
         "adapter_id": "managed.anthropic.messages",
         "adapter_version": "v1"
       }
@@ -26,7 +25,6 @@
         "enforcement_mode": "enforced_in_path",
         "provider": "openai",
         "model": "gpt-4.1-mini",
-        "request_digest": "sha256:14ed90da57661e04e06277ca6a9c3dedec7c3ddf8cd73e9ec2f0c14c338f8bec",
         "adapter_id": "managed.openai.chat_completions",
         "adapter_version": "v1"
       }
@@ -41,7 +39,6 @@
         "enforcement_mode": "enforced_in_path",
         "provider": "google",
         "model": "gemini-2.5-flash",
-        "request_digest": "sha256:d553f743740ac8af79c45616df9470ab5ee4d0ce26454666f550c2878b68aaf1",
         "adapter_id": "managed.google.generate-content",
         "adapter_version": "v1"
       }
