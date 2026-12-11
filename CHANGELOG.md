@@ -1,5 +1,35 @@
 # Changelog
 
+## 3.45.0 (unreleased candidate)
+
+### Generate Text v2: exact model-call Permits without a certified adapter
+
+- Vendor keel-permit 5c3b7e8 (keelapi/keel-permit#78) byte-for-byte through
+  `scripts/sync_permit_to_x_artifacts.py`: selector registry v26, fact
+  profiles v23, presentation registry v28, the
+  `generate-text-exact-facts-v2` schema and its synthetic vectors. Every
+  previously vendored artifact is byte-identical.
+- An AI Permit-to-Generate Text (AI-PTGT) issued under selector v26 binds the
+  provider, model and managed adapter, and needs no adapter certification. A
+  model call's body is final only at the gateway's pre-dispatch seal, so the
+  v2 fact profile declares `material_request_source:
+  sealed_final_request_hash`. For such a profile, `permit.material_request.v1`
+  is supported when the signed decision carries a `final_request_hash` and
+  every supplied dispatch digest equals it, disproved when one differs
+  (`PERMIT_MATERIAL_REQUEST_MISMATCH`), and `insufficient_evidence` when the
+  Permit was never sealed (`PERMIT_MATERIAL_REQUEST_NOT_SEALED`). Profiles
+  without the field are judged exactly as before. A v2 fact set that carries a
+  `certification_id`, a request digest or a raw prompt fails the schema.
+- `permit.generate_text_exact_request.v1` still names only Generate Text v1.
+  Declared on a v2 Permit, it is disproved
+  (`GENERATE_TEXT_EXACT_REQUEST_MISMATCH`).
+- Version consumers: the exact-Permit pin allowlist admits selector v26 and
+  fact profiles v23; presentation v28 is selector-exclusive to v26 (a Permit
+  issued under selector v1-v25 never reaches it and resolves exactly as
+  before), and the evidence-contract renderer uses v28 only for selector v26;
+  the work-chain selector and fact-profile ranges extend to v26/v23.
+- The release workflow pins the qualification corpus to keel-permit 5c3b7e8, the merged keelapi/keel-permit#78.
+
 ## 3.44.0 (2026-12-09)
 
 ### Voice-session attestations: schema v4

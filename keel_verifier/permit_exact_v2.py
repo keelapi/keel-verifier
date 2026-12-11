@@ -234,6 +234,11 @@ def _parse_time(value: Any) -> datetime | None:
 
 _PROVIDER_LIVE = "provider_live"
 
+# Fact profiles v23+: a profile may bind its exact request to the decision's
+# signed final_request_hash (keel-permit spec/generate-text-exact-contract-v2.md).
+_SEALED_REQUEST_SOURCE = "sealed_final_request_hash"
+_SEALED_HASH = re.compile(r"[0-9a-f]{64}")
+
 # Live-capable v2 exact contracts (keel-permit
 # spec/live-environment-exact-contracts-v2.md; selector v25, fact profiles
 # v22).  Each v2 facts version keeps its v1 field set and admits
@@ -1894,6 +1899,7 @@ def _resolve_contracts(
             "semantic_registry/v23.json",
             "semantic_registry/v24.json",
             "semantic_registry/v25.json",
+            "semantic_registry/v26.json",
         ),
         artifact_id="keel.permit.semantic_selector_registry",
         allow_compact=allow_compact,
@@ -1922,6 +1928,7 @@ def _resolve_contracts(
             "fact_profiles/v20.json",
             "fact_profiles/v21.json",
             "fact_profiles/v22.json",
+            "fact_profiles/v23.json",
         ),
         artifact_id="keel.permit.fact_profile_registry",
         allow_compact=allow_compact,
@@ -3383,24 +3390,66 @@ def adjudicate_permit_exact_v2_body(
     for provider_receipt in body.get("provider_receipts", []):
         if isinstance(provider_receipt, Mapping):
             dispatch_digests.append(provider_receipt.get("exact_request_digest"))
-    material_ok = bool(material_values) and all(
-        digest in material_values for digest in dispatch_digests
-    )
-    assessments["permit.material_request.v1"] = _assessment(
-        "permit.material_request.v1",
-        "supported" if material_ok else "disproved",
-        (
-            "PERMIT_MATERIAL_REQUEST_VERIFIED"
-            if material_ok
-            else "PERMIT_MATERIAL_REQUEST_MISMATCH"
-        ),
-        (
-            "material request facts are signed and match supplied dispatch evidence"
-            if material_ok
-            else "material request facts are missing or diverge from dispatch evidence"
-        ),
-        evidence=("body.authorization_facts", "body.enforcement_evidence"),
-    )
+    if contracts.fact_profile.get("material_request_source") == _SEALED_REQUEST_SOURCE:
+        # keel-permit spec/generate-text-exact-contract-v2.md: the exact
+        # request is the final request hash signed onto the decision at the
+        # pre-dispatch seal; the profile lists no request fact.
+        sealed = canonical_payload.get("final_request_hash")
+        sealed_digest = (
+            f"sha256:{sealed}"
+            if isinstance(sealed, str) and _SEALED_HASH.fullmatch(sealed)
+            else None
+        )
+        if sealed_digest is None:
+            verdict, reason, detail = (
+                "insufficient_evidence",
+                "PERMIT_MATERIAL_REQUEST_NOT_SEALED",
+                "the signed decision carries no final request hash; the Permit was not sealed for dispatch",
+            )
+        elif material_paths or not all(
+            digest == sealed_digest for digest in dispatch_digests
+        ):
+            verdict, reason, detail = (
+                "disproved",
+                "PERMIT_MATERIAL_REQUEST_MISMATCH",
+                "dispatch evidence diverges from the sealed final request hash",
+            )
+        else:
+            verdict, reason, detail = (
+                "supported",
+                "PERMIT_MATERIAL_REQUEST_VERIFIED",
+                "the exact request is the signed final request hash and matches supplied dispatch evidence",
+            )
+        assessments["permit.material_request.v1"] = _assessment(
+            "permit.material_request.v1",
+            verdict,
+            reason,
+            detail,
+            evidence=(
+                "body.permit_decision.canonical_payload.final_request_hash",
+                "body.bounded_use_transitions",
+                "body.provider_receipts",
+            ),
+        )
+    else:
+        material_ok = bool(material_values) and all(
+            digest in material_values for digest in dispatch_digests
+        )
+        assessments["permit.material_request.v1"] = _assessment(
+            "permit.material_request.v1",
+            "supported" if material_ok else "disproved",
+            (
+                "PERMIT_MATERIAL_REQUEST_VERIFIED"
+                if material_ok
+                else "PERMIT_MATERIAL_REQUEST_MISMATCH"
+            ),
+            (
+                "material request facts are signed and match supplied dispatch evidence"
+                if material_ok
+                else "material request facts are missing or diverge from dispatch evidence"
+            ),
+            evidence=("body.authorization_facts", "body.enforcement_evidence"),
+        )
 
     if work_governed and any(
         name in declared for name in ENFORCEMENT_REGIME_CLAIMS

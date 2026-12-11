@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/keelapi/keel-permit/schemas/generate-text-exact-facts-v2.schema.json",
+  "title": "Generate Text exact authorization facts v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "fact_profile_id",
+    "action",
+    "operation",
+    "enforcement_mode",
+    "provider",
+    "model",
+    "adapter_id",
+    "adapter_version"
+  ],
+  "properties": {
+    "version": {
+      "const": "keel.generate_text_exact_facts.v2"
+    },
+    "fact_profile_id": {
+      "const": "keel.facts.generate_text_exact.v2"
+    },
+    "action": {
+      "const": "ai.generate"
+    },
+    "operation": {
+      "const": "generate.text"
+    },
+    "enforcement_mode": {
+      "const": "enforced_in_path"
+    },
+    "provider": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "adapter_id": {
+      "enum": [
+        "managed.anthropic.messages",
+        "managed.google.generate-content",
+        "managed.openai.chat_completions"
+      ]
+    },
+    "adapter_version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    }
+  }
+}

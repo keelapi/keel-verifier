@@ -62,12 +62,14 @@ _SEMANTIC_REGISTRY_BY_VERSION = {
     "keel.semantic_selector_registry.v23": "semantic_registry/v23.json",
     "keel.semantic_selector_registry.v24": "semantic_registry/v24.json",
     "keel.semantic_selector_registry.v25": "semantic_registry/v25.json",
+    "keel.semantic_selector_registry.v26": "semantic_registry/v26.json",
 }
 
 # Registry used for permits carrying no version at all (pre-versioning records).
 _DEFAULT_SEMANTIC_REGISTRY = "semantic_registry/v1.json"
 
 _PRESENTATION_REGISTRIES = (
+    "presentation_registry/v28.json",
     "presentation_registry/v27.json",
     "presentation_registry/v25.json",
     "presentation_registry/v24.json",
@@ -136,10 +138,17 @@ _ADDITIVE_PRESENTATION_REGISTRIES = {
 # through the canonical identity registry, as for every other selector).
 # v26 is not in the scan: it names selector v23 like v25 and is used only by
 # the evidence-contract renderer below.
+#
+# v28 keeps every v27 profile byte-for-byte and adds Generate Text v2
+# (``permit_to_generate_text.r3``), scoped to selector registry v26, which is
+# v25 with the Generate Text v1 selector replaced by v2.  Same title and
+# acronym (AI-PTGT); v2 needs no certified adapter.
 _SELECTOR_EXCLUSIVE_PRESENTATION_REGISTRIES = {
+    "presentation_registry/v28.json": "keel.semantic_selector_registry.v26",
     "presentation_registry/v27.json": "keel.semantic_selector_registry.v25",
 }
 _LIVE_CAPABLE_SELECTOR_REGISTRY = "keel.semantic_selector_registry.v25"
+_GENERATE_TEXT_V2_SELECTOR_REGISTRY = "keel.semantic_selector_registry.v26"
 
 
 def _load_semantic_registry_for(
@@ -274,6 +283,7 @@ def _presentation_registry_for(
             "keel.semantic_selector_registry.v23",
             "keel.semantic_selector_registry.v24",
             "keel.semantic_selector_registry.v25",
+            "keel.semantic_selector_registry.v26",
         }:
             if registry.get("semantic_registry_version") != selector_version:
                 continue
@@ -289,8 +299,11 @@ def _presentation_registry_for(
     # (live-capable v2 exact actions) resolves only through v27; a pair v27
     # does not name (the v2 payout-account change, or an unpinned profile id)
     # takes v27's generic fallback.
+    # Selector v26 resolves only through v28 the same way.
     legacy_name = (
-        "presentation_registry/v27.json"
+        "presentation_registry/v28.json"
+        if selector_version == _GENERATE_TEXT_V2_SELECTOR_REGISTRY
+        else "presentation_registry/v27.json"
         if selector_version == _LIVE_CAPABLE_SELECTOR_REGISTRY
         else "presentation_registry/v24.json"
         if selector_version
@@ -549,12 +562,17 @@ def render_evidence_contract(
     result = artifact.get("permit_evidence") or {}
     summary = artifact.get("permit") or {}
     binding = summary.get("semantic_binding")
-    # v27 = v26 + the live-capable v2 profiles, scoped to selector v25; every
-    # other Permit keeps rendering from v26 exactly as before.
+    # v27 = v26 + the live-capable v2 profiles, scoped to selector v25; v28 =
+    # v27 + Generate Text v2, scoped to selector v26.  Every other Permit keeps
+    # rendering from v26 exactly as before.
+    selector_version = (
+        binding.get("selector_registry_version") if isinstance(binding, Mapping) else None
+    )
     registry, _ = _load(
-        "presentation_registry/v27.json"
-        if isinstance(binding, Mapping)
-        and binding.get("selector_registry_version") == _LIVE_CAPABLE_SELECTOR_REGISTRY
+        "presentation_registry/v28.json"
+        if selector_version == _GENERATE_TEXT_V2_SELECTOR_REGISTRY
+        else "presentation_registry/v27.json"
+        if selector_version == _LIVE_CAPABLE_SELECTOR_REGISTRY
         else "presentation_registry/v26.json"
     )
     presentation = resolve_permit_presentation(binding, presentation_registry=registry)
