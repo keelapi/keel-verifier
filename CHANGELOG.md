@@ -4,7 +4,7 @@
 
 ### Generate Text v2: exact model-call Permits without a certified adapter
 
-- Vendor keel-permit b0e16bf byte-for-byte through
+- Vendor keel-permit 5c3b7e8 (keelapi/keel-permit#78) byte-for-byte through
   `scripts/sync_permit_to_x_artifacts.py`: selector registry v26, fact
   profiles v23, presentation registry v28, the
   `generate-text-exact-facts-v2` schema and its synthetic vectors. Every
@@ -28,7 +28,7 @@
   issued under selector v1-v25 never reaches it and resolves exactly as
   before), and the evidence-contract renderer uses v28 only for selector v26;
   the work-chain selector and fact-profile ranges extend to v26/v23.
-- The release workflow pins the qualification corpus to keel-permit b0e16bf.
+- The release workflow pins the qualification corpus to keel-permit 5c3b7e8, the merged keelapi/keel-permit#78.
 
 ## 3.44.0 (2026-12-09)
 
