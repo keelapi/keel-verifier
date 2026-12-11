@@ -1,5 +1,29 @@
 # Changelog
 
+## 3.45.0 (unreleased candidate)
+
+### Generate Text v2: exact model-call Permits without a certified adapter
+
+- Vendor keel-permit 8ec1edb byte-for-byte through
+  `scripts/sync_permit_to_x_artifacts.py`: selector registry v26, fact
+  profiles v23, presentation registry v28, the
+  `generate-text-exact-facts-v2` schema and its synthetic vectors. Every
+  previously vendored artifact is byte-identical.
+- An AI Permit-to-Generate Text (AI-PTGT) issued under selector v26 binds the
+  provider, model, exact request digest and the managed adapter, and needs no
+  adapter certification. It verifies through the standard `permit.type.v1`,
+  `permit.exact_target.v1` and `permit.material_request.v1` claims. A v2 fact
+  set that carries a `certification_id` or a raw prompt fails the schema.
+- `permit.generate_text_exact_request.v1` still names only Generate Text v1.
+  Declared on a v2 Permit, it is disproved
+  (`GENERATE_TEXT_EXACT_REQUEST_MISMATCH`).
+- Version consumers: the exact-Permit pin allowlist admits selector v26 and
+  fact profiles v23; presentation v28 is selector-exclusive to v26 (a Permit
+  issued under selector v1-v25 never reaches it and resolves exactly as
+  before), and the evidence-contract renderer uses v28 only for selector v26;
+  the work-chain selector and fact-profile ranges extend to v26/v23.
+- The release workflow pins the qualification corpus to keel-permit 8ec1edb.
+
 ## 3.44.0 (2026-12-09)
 
 ### Voice-session attestations: schema v4

@@ -120,6 +120,8 @@ COPIES = {
     "semantic_registry/v24.schema.json": ("permit_to_x/semantic_registry/v24.schema.json"),
     "semantic_registry/v25.json": "permit_to_x/semantic_registry/v25.json",
     "semantic_registry/v25.schema.json": ("permit_to_x/semantic_registry/v25.schema.json"),
+    "semantic_registry/v26.json": "permit_to_x/semantic_registry/v26.json",
+    "semantic_registry/v26.schema.json": ("permit_to_x/semantic_registry/v26.schema.json"),
     "presentation_registry/v1.json": "permit_to_x/presentation_registry/v1.json",
     "presentation_registry/v1.schema.json": ("permit_to_x/presentation_registry/v1.schema.json"),
     "presentation_registry/v2.json": "permit_to_x/presentation_registry/v2.json",
@@ -174,6 +176,8 @@ COPIES = {
     "presentation_registry/v26.schema.json": ("permit_to_x/presentation_registry/v26.schema.json"),
     "presentation_registry/v27.json": "permit_to_x/presentation_registry/v27.json",
     "presentation_registry/v27.schema.json": ("permit_to_x/presentation_registry/v27.schema.json"),
+    "presentation_registry/v28.json": "permit_to_x/presentation_registry/v28.json",
+    "presentation_registry/v28.schema.json": ("permit_to_x/presentation_registry/v28.schema.json"),
     "review_document_templates/v1.json": "permit_to_x/review_document_templates/v1.json",
     "review_document_templates/v1.schema.json": (
         "permit_to_x/review_document_templates/v1.schema.json"
@@ -554,6 +558,14 @@ COPIES = {
     ),
     "fact_profiles/test-vectors/live-environment-v2.json": (
         "permit_to_x/test_vectors/fact_profiles/live-environment-v2.json"
+    ),
+    "fact_profiles/v23.json": "permit_to_x/fact_profiles/v23.json",
+    "fact_profiles/v23.schema.json": "permit_to_x/fact_profiles/v23.schema.json",
+    "schemas/generate-text-exact-facts-v2.schema.json": (
+        "permit_to_x/schemas/generate-text-exact-facts-v2.schema.json"
+    ),
+    "fact_profiles/test-vectors/generate-text-v2.json": (
+        "permit_to_x/test_vectors/fact_profiles/generate-text-v2.json"
     ),
 }
 

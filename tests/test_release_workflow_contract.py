@@ -23,7 +23,9 @@ def test_release_checks_out_pinned_permit_contract_before_compatibility_gate() -
 def test_release_pins_the_qualification_corpus_to_the_vendored_permit_commit() -> None:
     """The corpus parity gate must compare against the commit the bytes came from.
 
-    keel-permit 8e4a8450 (live v2 notices and HubSpot portals carry real
+    keel-permit 8ec1edb2 (Generate Text v2: selector v26, fact profiles v23,
+    presentation registry v28 and the v2 exact-facts schema) sits on top of
+    8e4a8450 (live v2 notices and HubSpot portals carry real
     jurisdiction and account-type values) on top of e0ae1c48 (live-capable
     v2 exact contracts: selector v25,
     fact profiles v22, consequence registry v14, presentation registry v27,
@@ -45,7 +47,8 @@ def test_release_pins_the_qualification_corpus_to_the_vendored_permit_commit() -
     assert checkout < commit_gate < corpus_gate
     block = workflow[checkout:corpus_gate]
     assert "path: keel-permit-corpus" in block
-    assert block.count("8e4a8450cbd88267a92c910cfb6d2d21fcdba929") == 2
+    assert block.count("8ec1edb25e34ff09f4caad5113fce0571df3a0c6") == 2
+    assert "8e4a8450cbd88267a92c910cfb6d2d21fcdba929" not in block
     assert "188540f04ef8a996af1a3c22fba89cedcfb173f2" not in block
     assert "e0ae1c48102460998d4c1abba4a060f8587dedb3" not in block
     assert "b137704cf72bf25ed4a23804dfe967df0970f32b" not in block
