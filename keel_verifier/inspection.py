@@ -270,6 +270,21 @@ def _verify_controls(decision: dict, lease: dict, trust: dict,
                 "local installation lacks an issued revocation")
         target = revoke["target"]
         state[target] = max(state[target], revoke["epoch"])
+    if "refused_revocation" in decision:
+        # The enforcer records revocation attempts it refused. A refusal is
+        # honest only if the update was not a valid issuer revocation for
+        # this lease; otherwise the enforcer hid a real revocation.
+        require(kind == "deny" and reason == "invalid_revocation" and "revocation" not in decision,
+                "refused revocation misreported")
+        try:
+            refused = signed_payload(decision["refused_revocation"], trust["issuer"], REVOCATION)
+            genuine = (refused["project"] == trust["project"] and refused["lease_id"] == lease["id"]
+                       and refused["target"] in {"write", "status"}
+                       and all(type(refused[field]) is int and 0 < refused[field] < 2**63
+                               for field in ("epoch", "issued")))
+        except INVALID:
+            genuine = False
+        require(not genuine, "enforcer refused a valid revocation")
     require(decision["policy_digest"] == digest(policy), "unexpected report policy")
     if "request" in decision:
         request = decision["request"]

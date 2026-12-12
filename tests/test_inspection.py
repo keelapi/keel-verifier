@@ -108,3 +108,39 @@ def test_service_history_relation(previous, observed, relation, reason):
         return {"closed": closed, "arrivals": arrivals, "history": history, "installations": []}
 
     assert inspection.service_history_relation(snapshot(previous), snapshot(observed)) == (relation, reason)
+
+
+@pytest.mark.parametrize("case,ok", [
+    ("wrong-signer", True), ("other-lease", True), ("other-project", True), ("bad-target", True),
+    ("zero-epoch", True), ("valid", False),
+])
+def test_recorded_revocation_refusal_must_not_hide_a_valid_revocation(case, ok):
+    issuer, sign_issuer = signer(1)
+    _, sign_other = signer(9)
+    revocation = {"type": inspection.REVOCATION, "project": "synthetic", "lease_id": "fixture",
+                  "epoch": 2, "issued": 150, "target": "write"}
+    signing = sign_issuer
+    if case == "wrong-signer":
+        signing = sign_other
+    elif case == "other-lease":
+        revocation["lease_id"] = "another"
+    elif case == "other-project":
+        revocation["project"] = "elsewhere"
+    elif case == "bad-target":
+        revocation["target"] = "everything"
+    elif case == "zero-epoch":
+        revocation["epoch"] = 0
+    baseline = {"blocked": None, "deferred": None, "review": True, "audit": True, "status": True}
+    decision = {"decision": "deny", "reason": "invalid_revocation", "policy_digest": inspection.digest(baseline),
+                "refused_revocation": signing(revocation), "sequence": 1}
+    state = {"policy": baseline.copy(), "monitor_version": 0, "write": 0, "status": 0}
+    args = ({"id": "fixture", "not_before": 100, "sources": ["west"]},
+            {"issuer": issuer, "project": "synthetic"}, [], state, [])
+    if ok:
+        inspection._verify_controls(decision, *args)
+        assert state["write"] == 0
+    else:
+        with pytest.raises(ValueError, match="refused a valid revocation"):
+            inspection._verify_controls(decision, *args)
+    with pytest.raises(ValueError, match="refused revocation misreported"):
+        inspection._verify_controls(dict(decision, decision="policy"), *args)
