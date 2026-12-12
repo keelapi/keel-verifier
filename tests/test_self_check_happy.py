@@ -144,9 +144,9 @@ def test_unpublished_candidate_never_falls_back_to_prior_release(
     requested_urls: list[str] = []
     manifest = self_check.load_embedded_manifest("wheel")
 
-    assert manifest["version_tag"] == "v3.45.0"
+    assert manifest["version_tag"] == "v3.46.0"
     assert all(
-        all(prior not in manifest[field] for prior in ("v3.26.0", "v3.27.0", "v3.27.1", "v3.28.0", "v3.28.1", "v3.28.2", "v3.29.0", "v3.29.1", "v3.30.0", "v3.30.1", "v3.31.0", "v3.32.0", "v3.32.1", "v3.33.0", "v3.34.0", "v3.35.0", "v3.36.0", "v3.42.0", "v3.43.0", "v3.43.1", "v3.44.0"))
+        all(prior not in manifest[field] for prior in ("v3.26.0", "v3.27.0", "v3.27.1", "v3.28.0", "v3.28.1", "v3.28.2", "v3.29.0", "v3.29.1", "v3.30.0", "v3.30.1", "v3.31.0", "v3.32.0", "v3.32.1", "v3.33.0", "v3.34.0", "v3.35.0", "v3.36.0", "v3.42.0", "v3.43.0", "v3.43.1", "v3.44.0", "v3.45.0"))
         for field in (
             "expected_signing_identity",
             "release_manifest_url",
@@ -170,7 +170,7 @@ def test_unpublished_candidate_never_falls_back_to_prior_release(
         requested_urls.append(url)
         raise self_check.SelfCheckError(
             "SELF_CHECK_FETCH_FAILED",
-            "3.45.0 signed release artifacts do not exist",
+            "3.46.0 signed release artifacts do not exist",
         )
 
     monkeypatch.setattr(self_check, "fetch_signed_manifest", unavailable)
@@ -189,7 +189,7 @@ def test_unpublished_candidate_never_falls_back_to_prior_release(
     assert result.stages[-1].name == "fetch"
     assert result.stages[-1].code == "SELF_CHECK_FETCH_FAILED"
     assert requested_urls == [manifest["release_manifest_url"]]
-    assert "/v3.45.0/" in requested_urls[0]
+    assert "/v3.46.0/" in requested_urls[0]
     assert "/v3.36.0/" not in requested_urls[0]
     assert "/v3.35.0/" not in requested_urls[0]
     assert "/v3.34.0/" not in requested_urls[0]

@@ -10740,6 +10740,11 @@ _PERMIT_VIEW_CANONICAL_FIELDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("policy", ("policy_id", "reason")),
     ("subject", ("subject_id",)),
     ("account", ("account_id",)),
+    # The signed reason code on its own, even when ``policy`` holds the
+    # policy id: the human view tells a throttle or a Keel-side failure from
+    # a policy denial by it. ``authorization_outcome`` is read when signed.
+    ("reason", ("reason",)),
+    ("authorization_outcome", ("authorization_outcome",)),
 )
 
 _PERMIT_VIEW_V2_FIELDS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -10754,6 +10759,11 @@ _PERMIT_VIEW_V2_FIELDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("policy", ("policy_id", "reason")),
     ("subject", ("subject_id",)),
     ("account", ("account_id",)),
+    # The signed reason code on its own, even when ``policy`` holds the
+    # policy id: the human view tells a throttle or a Keel-side failure from
+    # a policy denial by it. ``authorization_outcome`` is read when signed.
+    ("reason", ("reason",)),
+    ("authorization_outcome", ("authorization_outcome",)),
 )
 
 _PERMIT_V2_SLOT_CLAIMS: tuple[str, ...] = (

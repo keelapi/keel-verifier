@@ -1,5 +1,47 @@
 # Changelog
 
+## 3.46.0 (unreleased candidate)
+
+### Human outcome labels: throttle, Keel-side failure and provider failure
+
+Presentation only. No claim, verdict, trust decision, exit code or claim
+registry entry changes.
+
+- A signed `deny` whose reason is a rate-limit code (`budget.rate_limit_throttled`,
+  `budget_guardrail_rate_throttled`, `rate_limited`) or whose
+  `authorization_outcome` is `Throttle` is now labelled as a throttle: report
+  title "AI Action Throttled", status "Throttled by rate limit before
+  dispatch", and a summary that says it is a rate limit, not a policy denial.
+  The codes come from keel-api `THROTTLE_REASON_CODES` and the per-project
+  Permit rate limit (`permits.py`, `reason="rate_limited"`).
+- A Keel-side failure (`permit.timestamp_unavailable`,
+  `budget.evaluation_unavailable`, `budget.pricing_unavailable`,
+  `pricing_not_configured`, or an `authorization_outcome`/decision of `error`
+  or `held`) is labelled "Keel could not complete the decision", not "Denied".
+  `authorization_outcome` is read when present and tolerated when absent. A
+  decision other than allow, deny or review yields no schema-v1 human
+  artifact, and never an "authorized" sentence.
+- Provider receipt `failed` and `rolled_back` are no longer shown as
+  "Provider rejected": they read "Provider accepted, then reported failure"
+  and "Provider reported rollback", matching `provider_receipt_state_v1`
+  (where `failed` and `rolled_back` follow acceptance).
+- The text report's Finding now states review, throttle, Keel-side failure
+  and other non-ALLOW/DENY decisions instead of omitting them. "⚠ VIOLATION"
+  keeps its conditions: a throttle never raises it by itself.
+- keel-permit's pinned artifacts are untouched. The new labels live in the
+  verifier-owned `data/human_outcome_labels_v1.json`. The
+  `keel.permit_human_artifact.v1` schema still fixes a denial artifact's
+  title to "AI Action Denied" and its `lifecycle.status` enum, so the JSON
+  artifact keeps `title` "AI Action Denied", `status` "denied" for a throttle
+  or Keel-side failure, and `status` "provider_rejected" for `failed` and
+  `rolled_back` (the raw state stays in `outcome.provider_state`). The
+  distinction is carried by `state_label` and `summary.text`.
+- `--json`: `artifact.permit` gains `reason` and, when signed,
+  `authorization_outcome` (additive).
+- Permit packages whose packaged human view was rendered by an earlier
+  verifier for a throttle, Keel-side failure or failed/rolled-back provider
+  receipt will now report a `state_label`/`summary.text` mismatch.
+
 ## 3.45.0 (unreleased candidate)
 
 ### Generate Text v2: exact model-call Permits without a certified adapter
