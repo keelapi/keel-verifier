@@ -1,0 +1,57 @@
+{
+  "artifact_id": "keel.verifier.human_outcome_labels",
+  "version": "keel.verifier.human_outcome_labels.v1",
+  "owner": "keel-verifier",
+  "purpose": "Verifier-owned supplement to keel-permit's human_summary_v1 templates and presentation-registry status_labels. Those files are keel-permit canonical artifacts pinned by digest, so the outcome classes they do not name (throttle, Keel-side failure, provider failure after acceptance, provider rollback) are labelled here. Presentation only: nothing here feeds a claim, verdict, trust decision or exit code.",
+  "outcome_classes": {
+    "throttle": {
+      "source": "keel-api origin/main b7e010534: app/schemas/decision_vocabulary.py THROTTLE_REASON_CODES and app/services/permits.py BUDGET_GUARDRAIL_THROTTLE_REASONS (budget.rate_limit_throttled, budget_guardrail_rate_throttled); app/services/permits.py:7535 signs decision=deny reason=rate_limited for the per-project Permit issuance rate limit (policy_id project_rate_limit), a rate limit rather than a policy rule",
+      "reason_codes": [
+        "budget.rate_limit_throttled",
+        "budget_guardrail_rate_throttled",
+        "rate_limited"
+      ],
+      "authorization_outcomes": ["throttle"]
+    },
+    "keel_incomplete": {
+      "source": "keel-api origin/main b7e010534: app/services/permit_witness.py raises permit.timestamp_unavailable when Keel cannot obtain a trusted decision timestamp, and permit_service.py persists it as decision=deny; app/services/reason_codes.py defines budget.evaluation_unavailable and budget.pricing_unavailable (Keel could not evaluate the budget). authorization_outcome error/held is tolerated ahead of the keel-api change that records Keel-side failures that way.",
+      "reason_codes": [
+        "permit.timestamp_unavailable",
+        "budget.evaluation_unavailable",
+        "budget.pricing_unavailable",
+        "pricing_not_configured"
+      ],
+      "authorization_outcomes": ["error", "held"],
+      "decisions": ["error", "held"]
+    }
+  },
+  "titles_scope": "Text report titles only. keel.permit_human_artifact.v1 fixes the human artifact title of every denial to AI Action Denied.",
+  "titles": {
+    "throttle": "AI Action Throttled",
+    "keel_incomplete": "Keel Could Not Complete the Decision"
+  },
+  "status_labels": {
+    "throttled": "Throttled by rate limit before dispatch",
+    "keel_incomplete": "Keel could not complete the decision",
+    "provider_failed": "Provider accepted, then reported failure",
+    "provider_rolled_back": "Provider reported rollback"
+  },
+  "templates": {
+    "throttle": "Keel throttled {action} on {target} under a rate limit before provider dispatch; this is a rate limit, not a policy denial.",
+    "keel_incomplete_with_reason": "Keel could not complete the decision on {action} on {target} (recorded reason: {reason}); this is a Keel-side failure, not a policy denial.",
+    "keel_incomplete": "Keel could not complete the decision on {action} on {target}; this is a Keel-side failure, not a policy denial."
+  },
+  "findings": {
+    "throttle": "Permit decision DENY recorded as a rate-limit throttle, not a policy denial.",
+    "keel_incomplete": "Keel could not complete the decision; the signed record is not a policy denial.",
+    "review": "Permit decision REVIEW: awaiting approval; no dispatch is represented.",
+    "other": "Permit decision {decision}: neither ALLOW nor DENY."
+  },
+  "lifecycle_status_projection": {
+    "rule": "keel-permit's permit-human-artifact-v1 schema enumerates lifecycle.status. A verifier-only status is projected to the schema value the signed record supports; the finer distinction is carried by title, state_label and summary. A throttle or Keel-side failure is projected to denied only when the signed decision is deny; with any other signed decision no schema-v1 human artifact is produced.",
+    "throttled": "denied",
+    "keel_incomplete": "denied",
+    "provider_failed": "provider_rejected",
+    "provider_rolled_back": "provider_rejected"
+  }
+}

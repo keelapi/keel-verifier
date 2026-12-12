@@ -8,6 +8,7 @@ codes.  Caller-supplied titles and summaries are never consulted.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from functools import lru_cache
 from importlib import resources
 import json
 import re
@@ -32,6 +33,63 @@ def _summary_contract() -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError("human summary semantics must be an object")
     return value
+
+
+@lru_cache(maxsize=1)
+def outcome_labels() -> dict[str, Any]:
+    """Verifier-owned labels for outcomes keel-permit's templates do not name.
+
+    ``human_summary_v1.json`` and the presentation registries are keel-permit
+    canonical artifacts pinned by digest, so they cannot gain entries here.
+    """
+
+    resource = resources.files("keel_verifier").joinpath(
+        "data/human_outcome_labels_v1.json"
+    )
+    value = json.loads(resource.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise ValueError("human outcome labels must be an object")
+    return value
+
+
+def _lowered(value: Any) -> str | None:
+    normalized = _normalize(value)
+    return normalized.lower() if normalized else None
+
+
+def outcome_class(permit: Mapping[str, Any]) -> str | None:
+    """Classify what the signed decision record says, without upgrading it.
+
+    Returns ``allow``, ``review``, ``throttle``, ``keel_incomplete``, ``deny``,
+    ``other`` (a decision that is none of these), or ``None`` (no decision).
+    A throttle or Keel-side failure is read only from the signed reason code
+    or ``authorization_outcome``; either field may be absent.
+    """
+
+    decision = _lowered(permit.get("decision"))
+    if decision == "allow":
+        return "allow"
+    if decision in {"challenge", "review"}:
+        return "review"
+    classes = outcome_labels()["outcome_classes"]
+    reason = _normalize(permit.get("reason"))
+    authorization_outcome = _lowered(permit.get("authorization_outcome"))
+    keel = classes["keel_incomplete"]
+    if (
+        decision in keel["decisions"]
+        or authorization_outcome in keel["authorization_outcomes"]
+        or (decision == "deny" and reason in keel["reason_codes"])
+    ):
+        return "keel_incomplete"
+    throttle = classes["throttle"]
+    if decision == "deny" and (
+        reason in throttle["reason_codes"]
+        or authorization_outcome in throttle["authorization_outcomes"]
+    ):
+        return "throttle"
+    if decision == "deny":
+        return "deny"
+    return "other" if decision else None
 
 
 def _normalize(value: Any) -> str | None:
@@ -304,10 +362,14 @@ def _security_key_approval(report: Mapping[str, Any]) -> dict[str, Any] | None:
 
 
 def _status(report: Mapping[str, Any], permit: Mapping[str, Any]) -> str:
-    decision = _normalize(permit.get("decision"))
-    if decision == "deny":
+    kind = outcome_class(permit)
+    if kind == "throttle":
+        return "throttled"
+    if kind == "keel_incomplete":
+        return "keel_incomplete"
+    if kind == "deny":
         return "denied"
-    if decision in {"challenge", "review"}:
+    if kind == "review":
         return "awaiting_approval"
     verdicts = _verdicts(report)
     if verdicts.get("permit.revoked.v1") == "supported":
@@ -318,8 +380,15 @@ def _status(report: Mapping[str, Any], permit: Mapping[str, Any]) -> str:
         return "provider_completed"
     if provider_state in {"accepted", "running"}:
         return "provider_accepted"
-    if provider_state in {"rejected", "failed", "rolled_back"}:
+    # provider_receipt_state_v1 keeps these apart: ``rejected`` is terminal
+    # with no prior acceptance, while ``failed`` and ``rolled_back`` follow
+    # acceptance (provider.accepted.v1 is supported for both).
+    if provider_state == "rejected":
         return "provider_rejected"
+    if provider_state == "failed":
+        return "provider_failed"
+    if provider_state == "rolled_back":
+        return "provider_rolled_back"
     if provider_state == "outcome_unknown":
         return "outcome_unknown"
     transitions = permit.get("bounded_use_transitions")
@@ -355,14 +424,25 @@ def derive_human_summary(
     agent = _agent(permit)
     issued_at = _normalize(permit.get("issued_at"))
     expires_at = _normalize(permit.get("expires_at"))
-    decision = _normalize(permit.get("decision"))
+    kind = outcome_class(permit)
+    supplement = outcome_labels()["templates"]
+    reason = _normalize(permit.get("reason"))
     sentences: list[str] = []
 
-    if decision == "deny" and action and target:
+    if kind == "deny" and action and target:
         sentences.append(str(templates["denial"]).format(action=action, target=target))
-    elif decision in {"challenge", "review"} and action and target:
+    elif kind == "throttle" and action and target:
+        sentences.append(
+            str(supplement["throttle"]).format(action=action, target=target)
+        )
+    elif kind == "keel_incomplete" and action and target:
+        key = "keel_incomplete_with_reason" if reason else "keel_incomplete"
+        sentences.append(
+            str(supplement[key]).format(action=action, target=target, reason=reason)
+        )
+    elif kind == "review" and action and target:
         sentences.append(str(templates["review"]).format(action=action, target=target))
-    elif agent and action and target:
+    elif kind in {"allow", None} and agent and action and target:
         sentences.append(
             str(templates["permit_authorization"]).format(
                 agent=agent,
@@ -372,20 +452,20 @@ def derive_human_summary(
         )
 
     coverage = _standing_approval(permit)
-    if decision == "allow" and coverage is not None:
+    if kind == "allow" and coverage is not None:
         sentences.append(
             STANDING_APPROVAL_COVERAGE_SENTENCE.format(
                 coverage=coverage_subject(coverage)
             )
         )
 
-    if decision not in {"deny", "challenge", "review"} and issued_at:
+    if kind in {"allow", None} and issued_at:
         key = "permit_validity_bounded" if expires_at else "permit_validity_unbounded"
         sentences.append(
             str(templates[key]).format(issued_at=issued_at, expires_at=expires_at)
         )
 
-    if decision not in {"challenge", "review"}:
+    if kind != "review":
         receipt = _latest_receipt(permit)
         transitions = permit.get("bounded_use_transitions")
         dispatched = bool(receipt) or (
@@ -445,11 +525,16 @@ def derive_human_artifact(
     if not action or not target:
         return None
     decision = _normalize(permit.get("decision"))
+    kind = outcome_class(permit)
+    if kind == "other" or (kind == "keel_incomplete" and _lowered(decision) != "deny"):
+        # keel.permit_human_artifact.v1 has no kind or status for a decision
+        # that is not allow, deny or review; rendering one would overclaim.
+        return None
     artifact_kind = (
         "denial"
-        if decision == "deny"
+        if kind in {"deny", "throttle", "keel_incomplete"}
         else "review"
-        if decision in {"challenge", "review"}
+        if kind == "review"
         else "permit"
     )
     issued_at = _normalize(permit.get("issued_at"))
@@ -467,6 +552,13 @@ def derive_human_artifact(
     state_labels = contract.get("status_labels")
     if not isinstance(state_labels, Mapping):
         return None
+    labels = outcome_labels()
+    state_label = (
+        state_labels.get(status)
+        or labels["status_labels"].get(status)
+        or status
+    )
+    schema_status = labels["lifecycle_status_projection"].get(status, status)
     summary = derive_human_summary(
         report,
         evidence_state=evidence_state,
@@ -503,6 +595,9 @@ def derive_human_artifact(
         for value in claim.get("does_not_establish", []) or []:
             if isinstance(value, str) and value not in does_not_establish:
                 does_not_establish.append(value)
+    # keel.permit_human_artifact.v1 fixes the title of every denial artifact
+    # (a throttle or Keel-side failure is a signed deny); state_label and the
+    # summary carry the distinction. The text report title is not so bound.
     title = (
         "AI Action Denied"
         if artifact_kind == "denial"
@@ -514,7 +609,7 @@ def derive_human_artifact(
         "version": "keel.permit_human_artifact.v1",
         "artifact_kind": artifact_kind,
         "title": title,
-        "state_label": str(state_labels.get(status) or status),
+        "state_label": str(state_label),
         "source": {
             "permit_exact_profile": permit.get("profile"),
             "permit_id": permit.get("permit_id"),
@@ -545,7 +640,7 @@ def derive_human_artifact(
             "approval": (
                 {"kind": "standing_approval", **coverage}
                 if (coverage := _standing_approval(permit)) is not None
-                and decision == "allow"
+                and kind == "allow"
                 else _security_key_approval(report)
             ),
         },
@@ -553,7 +648,7 @@ def derive_human_artifact(
             "issued_at": issued_at if artifact_kind == "permit" else None,
             "expires_at": _normalize(permit.get("expires_at")),
             "verified_at": _normalize(session.get("verified_at")),
-            "status": status,
+            "status": schema_status,
         },
         "outcome": {
             "dispatch_state": "dispatched" if dispatched else "not_dispatched",
@@ -587,4 +682,9 @@ def derive_human_artifact(
     }
 
 
-__all__ = ["derive_human_artifact", "derive_human_summary"]
+__all__ = [
+    "derive_human_artifact",
+    "derive_human_summary",
+    "outcome_class",
+    "outcome_labels",
+]
