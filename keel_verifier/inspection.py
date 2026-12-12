@@ -103,6 +103,11 @@ def verify_lease(bundle: dict, trust: dict) -> dict:
             and bool(lease["records"]) and set(lease["records"]) <= set(trust["records"])
             and bool(lease["sources"]) and set(lease["sources"]) <= set(trust["sources"]),
             "lease broadens the approved policy")
+    if offline := lease.get("offline_policy"):
+        require(offline["version"] == "684th-policy-v1" and offline["digest"] == lease["policy"]
+                and edge["policy_version"] == lease["policy"] and bool(offline["rules"])
+                and set(offline["schemas"]) == set(lease["records"]), "invalid offline policy binding")
+
     status = signed_payload(bundle["status"], trust["issuer"], STATUS)
     require(status == {"type": STATUS, "lease_id": lease["id"], "holder": lease["holder"],
                        "project": lease["project"], "holder_key": lease["holder_key"],
@@ -141,8 +146,28 @@ def verify_holder(request: dict, lease: dict, *, operation: str = OPERATION) -> 
 INVALID = (ValueError, KeyError, TypeError, AttributeError, InvalidSignature, binascii.Error)
 
 
+def _offline_outcome(request, lease, rate_count):
+    import json
+
+    from .inspection_offline import outcome
+
+    try:
+        arguments = json.loads(decode(request["content"]))
+    except (ValueError, TypeError):
+        return "deny", None
+    return outcome(lease["offline_policy"], request, arguments, rate_count)
+
+
 def verify_review(request: dict, lease: dict, trust: dict, value: str) -> None:
-    approved = signed_payload(request["review"], trust["operator"], "inspection.review.v1")
+    signer = trust["operator"]
+    if offline := lease.get("offline_policy"):
+        decision, rule = _offline_outcome(request, lease, lambda _window: 0)
+        if decision == "allow":
+            return
+        require(decision == "review" and rule.get("on_site") and offline["officer"],
+                "offline policy did not authorize the request")
+        signer = offline["officer"]
+    approved = signed_payload(request["review"], signer, "inspection.review.v1")
     require(approved == {"type": "inspection.review.v1", "lease_id": lease["id"],
                          "id": request["id"], "digest": value, "policy": lease["policy"]},
             "review did not authorize this action")
@@ -454,6 +479,8 @@ def _verify_export(envelope: dict, trust: dict) -> dict:
                 "reported charges exceed the lease")
         seq = 0
         prev = ""
+        counter = 0
+        allowed_times = []
         state = {"monitor_version": 0, "write": 0, "status": 0,
                  "policy": {"blocked": None, "deferred": None, "review": True, "audit": True, "status": True}}
         while seq + 1 in chain:
@@ -465,6 +492,28 @@ def _verify_export(envelope: dict, trust: dict) -> dict:
                     and type(decision["after"]) is int and decision["before"] == remaining
                     and decision["after"] == remaining - charge >= 0, "broken decision chain or balance")
             _verify_controls(decision, leases[lease_id], trust, revocations, state, clock_evidence_missing)
+            lease = leases[lease_id]
+            if lease.get("offline_policy"):
+                observed = decision["tpm_counter"]
+                require(type(observed) is int and observed > counter, "offline TPM counter regressed")
+                counter = observed
+                if charge or decision["reason"] in {"pending", "rate_exceeded", "policy_denied", "invalid_tool_arguments"}:
+                    lower, upper = _clock_bounds(decision, "offline decision")
+                    require(lower is not None and upper is not None and lease["not_before"] <= lower
+                            and upper < lease["expires"], "offline decision outside lease time")
+                    expected, rule = _offline_outcome(
+                        decision["request"], lease,
+                        lambda window: sum(prior >= lower - window for prior in allowed_times),
+                    )
+                    if charge and expected == "review":
+                        verify_review(decision["request"], lease, trust, decision["request_digest"])
+                        expected = "allow"
+                    require(expected == decision["decision"]
+                            and (rule is None or rule["index"] == decision.get("rule_index")),
+                            "offline report disagrees with the signed policy")
+                    if charge:
+                        allowed_times.append(upper)
+
             remaining -= charge
             prev = digest(row)
         receipt = bundle["collections"].get(lease_id)
@@ -525,7 +574,7 @@ def check_history(observation: dict, leases: dict, statuses: dict, chains: dict,
 
     witnessed_commits = set()
     for arrival in observation["arrivals"]:
-        if arrival["disposition"] not in {"committed", "duplicate", "deadline", "revoked", "closed", "exhausted"}:
+        if arrival["disposition"] not in {"committed", "duplicate", "deadline", "revoked", "closed", "exhausted", "tool_refused"}:
             require(arrival["disposition"] == "invalid" and arrival["revision"] == 0,
                     "unknown unbound arrival disposition")
             raw = decode(arrival["wire_b64"])
@@ -601,6 +650,9 @@ def check_history(observation: dict, leases: dict, statuses: dict, chains: dict,
             if arrival["disposition"] == "deadline" and (arrival.get("lower_time") or arrival.get("upper_time")):
                 _check_window(arrival, lease["not_before"], deadline, clock_evidence_missing,
                               "service_refusal", lease_id, order, allowed=False)
+            if arrival["disposition"] == "tool_refused":
+                require(lease.get("offline_policy") and arrival["revision"] == 0,
+                        "tool refusal outside the offline fixture")
             if observation["closed"] and identity not in commits:
                 action["change"] = "none"
     require(witnessed_commits == set(commits), "commits lack independent arrivals")
