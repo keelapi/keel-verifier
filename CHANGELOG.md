@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.46.0 (unreleased candidate)
 
 ### Human outcome labels: throttle, Keel-side failure and provider failure
 
