@@ -510,7 +510,7 @@ def check_history(observation: dict, leases: dict, statuses: dict, chains: dict,
 
     witnessed_commits = set()
     for arrival in observation["arrivals"]:
-        if arrival["disposition"] not in {"committed", "duplicate", "deadline", "revoked", "closed"}:
+        if arrival["disposition"] not in {"committed", "duplicate", "deadline", "revoked", "closed", "exhausted"}:
             require(arrival["disposition"] == "invalid" and arrival["revision"] == 0,
                     "unknown unbound arrival disposition")
             raw = decode(arrival["wire_b64"])
