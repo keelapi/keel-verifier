@@ -195,6 +195,11 @@ def _outcomes(entry, decision, key, key_for, related, verify_decision):
             integrity = False
             continue
         sends.append(send["record"])
+        if send["record"].get("phase") == "payment_probe":
+            # Negotiation evidence never attests to the payment's outcome.
+            if attempt.get("okta_observations") or attempt.get("stripe_lookups"):
+                integrity = False
+            continue
         exact_tool = (payload.get("exact_action") or {}).get("tool")
         okta = attempt.get("okta_observations")
         lookups = attempt.get("stripe_lookups") or []
@@ -489,7 +494,7 @@ def _verify_records(record, public_key, artifact, authority_keys):
             ),
             "decision_and_reason": _answer(True, evidence={"decision": {"challenge": "review", "deny": "throttle" if "throttl" in str(payload.get("reason")) else "deny"}.get(payload["decision"], payload["decision"]), "reason": payload["reason"]}),
             "approval": approval,
-            "decided_first": _answer(bool(sends) and attempt_integrity, "Keel signs pre-send consumption. Without an attempt, send ordering is outside the evidence.", sends),
+            "decided_first": _answer(bool(sends) and attempt_integrity, "Keel signs before sending. Payment probes are marked separately from credentialed sends.", sends),
             "outcome": _answer(bool(outcomes) and attempt_integrity, "Keel signs the gateway observation. Provider authenticity and external effect require independent provider evidence.", outcomes),
             "inputs_and_facts": facts,
             "tamper_evidence": _answer(attempt_integrity and fact_integrity and approval_integrity and authority_integrity, "Signatures cover the supplied fields and their links. Coverage gaps appear under each answer."),

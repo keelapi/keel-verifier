@@ -21949,6 +21949,10 @@ def verify_dispatch_attempt(
         or not _is_nonempty_str(record.get("destination"))
         or not re.fullmatch(r"sha256:[0-9a-f]{64}", str(record.get("request_digest") or ""))
         or record.get("consumed_before_send") is not True
+        or (
+            "phase" in record
+            and (record["phase"] != "payment_probe" or payload.get("action_name") != "payment.execute")
+        )
     ):
         return VerifyResult(ok=False, artifact=artifact, error="Attempt does not match its decision.")
     issued_at = _parse_iso_or_none(payload.get("issued_at"))
