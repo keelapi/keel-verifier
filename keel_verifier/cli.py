@@ -1305,6 +1305,16 @@ def _build_legacy_parser() -> argparse.ArgumentParser:
 
 
 def _print_human(result: VerifyResult, export_path: str, stream) -> None:
+    if result.artifact.get("kind") == "decision_record_pack":
+        print(f"Decision record pack: {'verified' if result.ok else 'failed'}", file=stream)
+        if result.error:
+            print(result.error, file=stream)
+        for record in result.artifact.get("records", []):
+            print(f"  {record['id']} ({record['coverage']})", file=stream)
+            for question, answer in record["answers"].items():
+                reason = f" — {answer['reason']}" if answer.get("reason") else ""
+                print(f"    {question}: {answer['verdict']}{reason}", file=stream)
+        return
     def p(s: str = "") -> None:
         print(s, file=stream)
 

@@ -1,0 +1,328 @@
+"""Offline verification of a signed Keel decision-record window."""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from typing import Any
+
+import rfc8785
+
+from keel_verifier.verifier import (
+    PERMIT_BINDING_SIGNING_PURPOSE,
+    VerifyResult,
+    _adjudicate_permit_decision_v1,
+    _binding_key_id_from_public_key,
+    _canonical_json_bytes,
+    _parse_iso_or_none,
+    _select_pinned_trust_key,
+    _verify_ed25519,
+    verify_decision_handoff,
+    verify_decision_refusal,
+    verify_dispatch_attempt,
+)
+
+
+QUESTIONS = (
+    "agent", "owner_and_initiator", "authority", "exact_action", "rule_and_version",
+    "decision_and_reason", "approval", "decided_first", "outcome", "inputs_and_facts",
+    "tamper_evidence", "agent_handoff", "offline",
+)
+
+
+def _digest(record):
+    return "sha256:" + hashlib.sha256(rfc8785.dumps(record)).hexdigest()
+
+
+def _signed(envelope, key):
+    if not isinstance(envelope, dict) or set(envelope) != {"record", "digest", "signature"}:
+        return False
+    record = envelope["record"]
+    if not isinstance(record, dict) or not isinstance(key, str):
+        return False
+    try:
+        digest = _digest(record)
+        return (
+            digest == envelope["digest"]
+            and _binding_key_id_from_public_key(key) == record.get("key_id")
+            and isinstance(envelope["signature"], str)
+            and envelope["signature"].startswith("ed25519:")
+            and _verify_ed25519(key, digest.encode("ascii"), envelope["signature"])
+        )
+    except (TypeError, ValueError):
+        return False
+
+
+def _answer(verified, reason=None, evidence=None):
+    return {
+        "verdict": "verified" if verified else "not_covered",
+        **({"reason": reason} if reason is not None else {}),
+        **({"evidence": evidence} if evidence is not None else {}),
+    }
+
+
+def _fact_coverage(entry, payload, attrs):
+    if "evaluated_facts_v1" not in attrs:
+        return _answer(False, "This decision has no signed evaluated-fact capture."), True
+    facts = attrs["evaluated_facts_v1"]
+    openings = entry["fact_openings"]
+    missing = []
+    expected_paths = set()
+    issued_at = _parse_iso_or_none(payload["issued_at"])
+    for index, fact in enumerate(facts):
+        if not all(fact.get(field) for field in ("path", "source", "trust_class", "read_at")):
+            return _answer(False, "A fact lacks a path, provenance, trust class, or read time.", facts), False
+        read_at = _parse_iso_or_none(fact["read_at"])
+        if not read_at or not issued_at or read_at > issued_at:
+            return _answer(False, "A fact read time is outside the decision's signed timeline.", facts), False
+        commitment = fact.get("commitment")
+        if not commitment:
+            continue
+        path = f"/evaluated_facts_v1/{index}"
+        expected_paths.add(path)
+        opening = openings.get(path)
+        if opening is None:
+            missing.append(fact["path"])
+            continue
+        material = {
+            "profile": commitment["method"],
+            "tenant_id": payload["project_id"],
+            "permit_id": payload["permit_id"],
+            "approval_id": None,
+            "field_path": path,
+            "salt": opening["nonce"],
+            "value": opening["value"],
+        }
+        if (
+            commitment["method"] != "keel.salted_sha256_jcs.v2"
+            or not re.fullmatch(r"[A-Za-z0-9_-]{32}", opening["nonce"])
+            or _digest(material) != commitment["digest"]
+        ):
+            return _answer(False, f"The opening for {fact['path']} fails its signed commitment."), False
+    if set(openings).difference(expected_paths):
+        return _answer(False, "The pack includes an opening without a signed fact."), False
+    if missing:
+        return _answer(False, f"Value opening {entry['opening_coverage']} for: {', '.join(missing)}.", facts), True
+    return _answer(True, evidence={"reads": facts, "openings": openings}), True
+
+
+def _approval(entry, decision, related, key_for):
+    payload = decision["canonical_payload"]
+    attrs = decision.get("resource_attributes_json") or {}
+    citation = attrs.get("mcp_review_resume_v1") or {}
+    review_id = citation.get("reviewed_permit_id", payload["permit_id"])
+    approval = entry.get("approval")
+    if not approval:
+        return _answer(False, "No signed approval transition is included."), True
+    reviewed = decision if review_id == payload["permit_id"] else related.get(review_id)
+    if reviewed is None:
+        return _answer(False, "The referenced reviewed decision is absent."), False
+    review_payload = reviewed["canonical_payload"]
+    review_attrs = reviewed.get("resource_attributes_json") or {}
+    signed = approval.get("signed_event")
+    if not isinstance(signed, dict):
+        return _answer(False, "The review transition has no signed event."), False
+    material = {name: value for name, value in signed.items() if name != "signature"}
+    digest = hashlib.sha256(_canonical_json_bytes(material)).hexdigest()
+    key = key_for(review_payload.get("binding_key_id"), signed.get("decision_at"))
+    if (
+        not key
+        or review_payload["permit_id"] != review_id
+        or signed.get("permit_id") != review_id
+        or signed.get("project_id") != payload["project_id"]
+        or signed.get("event_type") != "permit.challenge_approved"
+        or signed.get("from_decision") != "challenge"
+        or signed.get("to_decision") != "allow"
+        or digest != approval.get("canonical_hash")
+        or not _verify_ed25519(key, digest.encode("ascii"), signed.get("signature") or "")
+    ):
+        return _answer(False, "Approval signature or decision linkage failed."), False
+    requester = (review_attrs.get("decision_accountability_v1") or {}).get("initiating_person_id")
+    actor = signed.get("actor_id")
+    if not requester or not actor or signed.get("actor_kind") not in {"user", "dashboard_user"}:
+        return _answer(False, "The approval and its method are signed. The requester and approver lack comparable human identities.", signed), True
+    if requester == actor:
+        return _answer(False, "The signed requester and approver are the same person.", signed), False
+    return _answer(True, evidence=signed), True
+
+
+def _outcomes(entry, decision, key, key_for):
+    payload = decision["canonical_payload"]
+    sends, observations = [], []
+    integrity = True
+    for attempt in entry["attempts"]:
+        send = attempt.get("send")
+        if not send:
+            continue
+        if not key or not verify_dispatch_attempt(send, decision=decision, public_key=key).ok:
+            integrity = False
+            continue
+        sends.append(send["record"])
+        exact_tool = (payload.get("exact_action") or {}).get("tool")
+        okta = attempt.get("okta_observations")
+        lookups = attempt.get("stripe_lookups") or []
+        previous_lookup = None
+        for evidence in ([okta] if okta else []) + lookups:
+            record = evidence.get("record") or {}
+            signer = key_for(record.get("key_id"), record.get("received_at"))
+            if (
+                record.get("project_id") != payload["project_id"]
+                or record.get("attempt_digest") != send["digest"]
+                or not _signed(evidence, signer)
+            ):
+                integrity = False
+                continue
+            kind = record.get("kind")
+            if kind == "keel.okta_group_observations.v1" and exact_tool == "identity.group_access.grant":
+                write, readback = record["observations"]
+                if (
+                    (write.get("source"), write.get("method"), write.get("kind")) != ("okta_api", "PUT", "write_response")
+                    or (readback.get("source"), readback.get("method"), readback.get("kind"))
+                    != ("okta_api", "GET", "membership_readback")
+                    or type(readback.get("membership_present")) is not bool
+                    or _parse_iso_or_none(write.get("observed_at")) > _parse_iso_or_none(readback.get("observed_at"))
+                ):
+                    integrity = False
+                    continue
+            elif kind == "keel.stripe_refund_lookup.v1" and exact_tool == "stripe.refund.create":
+                if (
+                    record.get("source") != "stripe_api"
+                    or record.get("attempt_sequence") != send["record"]["sequence"]
+                    or record.get("previous_lookup_digest") != previous_lookup
+                ):
+                    integrity = False
+                    continue
+                previous_lookup = evidence["digest"]
+            else:
+                integrity = False
+                continue
+            observations.append(record)
+    return sends, observations, integrity
+
+
+def verify_decision_record_pack(envelope: dict[str, Any], *, public_key: str | None) -> VerifyResult:
+    artifact: dict[str, Any] = {"kind": "decision_record_pack"}
+    if not _signed(envelope, public_key):
+        return VerifyResult(ok=False, artifact=artifact, error="The decision pack requires a valid signature under a pinned runtime key.")
+    record = envelope["record"]
+    try:
+        return _verify_records(record, public_key, artifact)
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        return VerifyResult(ok=False, artifact=artifact, error=f"Malformed decision record pack ({type(exc).__name__}).")
+
+
+def _verify_records(record, public_key, artifact):
+    start = _parse_iso_or_none(record["from"])
+    end = _parse_iso_or_none(record["to"])
+    if not (record["kind"] == "keel.decision_record_pack.v1" and start and end and start < end):
+        return VerifyResult(ok=False, artifact=artifact, error="The signed decision window is invalid.")
+    entries = record["trust_roots"]["keys"]
+
+    def key_for(key_id, at):
+        if key_id == record["key_id"]:
+            return public_key
+        when = _parse_iso_or_none(at)
+        if not key_id or when is None:
+            return None
+        key, error = _select_pinned_trust_key(entries, key_id=key_id, purpose=PERMIT_BINDING_SIGNING_PURPOSE, signing_time=when)
+        return key if not error else None
+
+    def verify_decision(decision):
+        payload = decision["canonical_payload"]
+        key = key_for(payload["binding_key_id"], payload["issued_at"])
+        if not key or payload["project_id"] != record["project_id"]:
+            return None
+        claim = _adjudicate_permit_decision_v1(
+            export_document={"permit_decision": decision}, key_manifest_source=None, expected_public_key=key,
+        )
+        return key if claim.aggregate_verdict == "supported" else None
+
+    artifact.update(
+        {"from": record["from"], "to": record["to"]},
+        project_id=record["project_id"], records=[],
+        coverage="issuer-signed inventory and included evidence. Independent completeness requires a checkpoint.",
+    )
+    integrity = True
+    related = record["related_decisions"]
+    for decision_id, decision in related.items():
+        if decision is not None:
+            integrity &= bool(verify_decision(decision)) and decision["canonical_payload"]["permit_id"] == decision_id
+    seen = set()
+    for entry in record["records"]:
+        record_id = entry["id"]
+        integrity &= record_id not in seen
+        seen.add(record_id)
+        result = {
+            "id": record_id, "kind": entry["kind"], "coverage": entry.get("coverage"),
+            "answers": {question: _answer(False, "The decision could not be verified.") for question in QUESTIONS},
+        }
+        artifact["records"].append(result)
+        if entry["kind"] == "refusal":
+            refusal = entry["refusal"]
+            signed_record = refusal["record"]
+            verified = verify_decision_refusal(refusal, public_key=key_for(signed_record["key_id"], signed_record["signed_at"])).ok
+            verified &= (
+                signed_record["record_id"] == record_id
+                and signed_record["project_id"] == record["project_id"]
+                and start <= _parse_iso_or_none(signed_record["signed_at"]) < end
+            )
+            integrity &= verified
+            result.update(coverage="verified" if verified else "invalid", grants_authority=False)
+            result["answers"] = {
+                question: _answer(False, "Evaluation did not occur. This refusal grants no authority.")
+                for question in QUESTIONS
+            }
+            result["answers"]["decision_and_reason"] = _answer(verified, evidence=signed_record)
+            result["answers"]["tamper_evidence"] = _answer(verified)
+            result["answers"]["offline"] = _answer(verified)
+            continue
+        decision = entry.get("decision")
+        if decision is None:
+            result["answers"] = {
+                question: _answer(False, f"No decision signature is available ({entry['coverage']}).")
+                for question in QUESTIONS
+            }
+            integrity &= entry["coverage"] == "unsigned_legacy"
+            continue
+        key = verify_decision(decision)
+        payload = decision["canonical_payload"]
+        if not key or payload["permit_id"] != record_id:
+            integrity = False
+            result.update(coverage="invalid")
+            continue
+        attrs = (decision.get("resource_attributes_json") or {}) if payload["binding_version"] in {"v6", "v7", "v8", "v9"} else {}
+        identity = attrs.get("decision_accountability_v1") or {}
+        authority = attrs.get("decision_authority_v1") or {}
+        action = payload.get("exact_action") or {}
+        rule = attrs.get("evaluated_rule_v1") or {}
+        sends, outcomes, attempt_integrity = _outcomes(entry, decision, key, key_for)
+        facts, fact_integrity = _fact_coverage(entry, payload, attrs)
+        approval, approval_integrity = _approval(entry, decision, related, key_for)
+        integrity &= attempt_integrity and fact_integrity and approval_integrity
+        parent_id = payload.get("parent_permit_id")
+        parent = related.get(parent_id)
+        handoff = not parent_id or bool(parent and verify_decision_handoff(parent, decision, public_key=key).ok)
+        depth = attrs.get("decision_delegation_depth")
+        result["answers"] = {
+            "agent": _answer(bool(identity.get("agent_id")) and identity.get("agent_id") == payload.get("subject_id"), "The binding identifies the enrolled principal where an enrollment was captured.", identity.get("agent_id")),
+            "owner_and_initiator": _answer(all(identity.get(field) for field in ("owner_id", "owning_team_id", "initiator_id", "initiating_person_id")), "Missing fields identify unknown owner, owning team, or human initiator.", identity),
+            "authority": _answer(False, "Independent validation of scope, expiry and revocation requires the signed grant-edge evidence.", {"authority": authority, "depth": depth}),
+            "exact_action": _answer(bool(action) and all(action.values()), "Tool, version, schema, target and argument commitment must all be present.", action),
+            "rule_and_version": _answer(
+                bool(rule.get("policy_digest") and rule.get("policy_version") is not None and rule.get("rule_index") is not None),
+                "A signed policy digest and rule index identify the matched rule. Full rule text may be absent.",
+                rule or {"policy_id": payload.get("policy_id"), "policy_version": payload.get("policy_version")},
+            ),
+            "decision_and_reason": _answer(True, evidence={"decision": {"challenge": "review", "deny": "throttle" if "throttl" in str(payload.get("reason")) else "deny"}.get(payload["decision"], payload["decision"]), "reason": payload["reason"]}),
+            "approval": approval,
+            "decided_first": _answer(bool(sends) and attempt_integrity, "Keel signs pre-send consumption. Without an attempt, send ordering is outside the evidence.", sends),
+            "outcome": _answer(bool(outcomes) and attempt_integrity, "Keel signs the gateway observation. Provider authenticity and external effect require independent provider evidence.", outcomes),
+            "inputs_and_facts": facts,
+            "tamper_evidence": _answer(attempt_integrity and fact_integrity and approval_integrity, "Signatures cover the supplied fields and their links. Coverage gaps appear under each answer."),
+            "agent_handoff": _answer(handoff, "Signed parent linkage and depth where applicable. Grant-edge validation is reported under authority.", {"parent_id": parent_id, "depth": depth}),
+            "offline": _answer(True, evidence={"trust": "pinned_runtime_public_key"}),
+        }
+    return VerifyResult(
+        ok=integrity, artifact=artifact, trust_source="pinned_public_key",
+        error=None if integrity else "At least one decision or related evidence item failed verification.",
+    )

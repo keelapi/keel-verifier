@@ -22056,6 +22056,14 @@ def verify(
     if (
         isinstance(body, dict)
         and isinstance(body.get("record"), dict)
+        and body["record"].get("kind") == "keel.decision_record_pack.v1"
+    ):
+        from keel_verifier.decision_records import verify_decision_record_pack
+
+        return verify_decision_record_pack(body, public_key=public_key)
+    if (
+        isinstance(body, dict)
+        and isinstance(body.get("record"), dict)
         and body["record"].get("kind") == "keel.decision_refusal.v1"
     ):
         return verify_decision_refusal(body, public_key=public_key)
