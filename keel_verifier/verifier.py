@@ -90,6 +90,7 @@ from keel_verifier.canonical.permit_binding import (
     canonical_resource_attributes_payload,
     canonical_spend_scope_payload,
     compute_canonical_binding_hash as _canonical_permit_binding_hash,
+    exact_action_is_well_formed,
     nested_request_keys_outside_binding,
 )
 from keel_verifier import standing_approval as _standing_approval
@@ -980,6 +981,7 @@ _PERMIT_DECISION_CANONICAL_FIELDS_BY_VERSION = {
     "v6": _PERMIT_DECISION_V6_CANONICAL_FIELDS,
     "v7": _PERMIT_DECISION_V7_CANONICAL_FIELDS,
     "v8": _PERMIT_DECISION_V8_CANONICAL_FIELDS,
+    "v9": (*_PERMIT_DECISION_V7_CANONICAL_FIELDS, "exact_action"),
 }
 _PERMIT_REVOKED_REQUIRED_FIELDS = (
     "permit_id",
@@ -4460,7 +4462,7 @@ def _adjudicate_permit_authority_chain_v1(
     chain_digest = _authority_digest(permit)
     # v8 is v7 plus the covering standing approval; it carries the same
     # authority-chain subject fields.
-    if binding_version not in {"v7", "v8"}:
+    if binding_version not in {"v7", "v8", "v9"}:
         return _authority_chain_claim(
             input_doc=input_doc,
             verdict=_authority_code_verdict("authority_chain.typed_absence"),
@@ -6365,7 +6367,7 @@ def _permit_v2_canonical_bytes(
     envelope_version: str | None,
     payload: Mapping[str, Any],
 ) -> bytes:
-    if str(envelope_version or "").strip() in {"v5", "v6", "v7", "v8"}:
+    if str(envelope_version or "").strip() in {"v5", "v6", "v7", "v8", "v9"}:
         return rfc8785.dumps(dict(payload))
     return _canonical_json_bytes(dict(payload))
 
@@ -6398,7 +6400,7 @@ def _permit_v2_account_id(
         manifest,
         ("account_id", "organization_id", "org_id", "tenant_id", "project_id"),
     )
-    if envelope_version in {"v7", "v8"}:
+    if envelope_version in {"v7", "v8", "v9"}:
         canonical_payload = permit.get("canonical_payload")
         signed_id, signed_field = _permit_v2_identity_value(
             canonical_payload if isinstance(canonical_payload, Mapping) else None,
@@ -7693,7 +7695,7 @@ def _permit_decision_schema_error(evidence: dict[str, Any]) -> str | None:
     for field in ("permit_id", "project_id", "issued_at", "binding_key_id"):
         if not _is_nonempty_str(canonical_payload.get(field)):
             return f"canonical_payload.{field} must be a non-empty string"
-    if binding_version in {"v7", "v8"}:
+    if binding_version in {"v7", "v8", "v9"}:
         if not _is_nonempty_str(canonical_payload.get("subject_id")):
             return "canonical_payload.subject_id must be a non-empty string"
         if canonical_payload.get("subject_type") not in {
@@ -7709,6 +7711,10 @@ def _permit_decision_schema_error(evidence: dict[str, Any]) -> str | None:
             value = canonical_payload.get(field)
             if value is not None and not _is_uuid_text(value):
                 return f"canonical_payload.{field} must be a UUID string or null"
+    if binding_version == "v9" and not exact_action_is_well_formed(
+        canonical_payload.get("exact_action")
+    ):
+        return "v9 exact_action envelope is malformed"
     standing_approval_error = _standing_approval.signed_binding_error(canonical_payload)
     if standing_approval_error is not None:
         return standing_approval_error
@@ -7964,7 +7970,7 @@ def _permit_decision_binding_recompute_checks(
         if actual_hash != expected_hash:
             reason = (
                 f"permit.binding.{version}.wire_body_hash_mismatch"
-                if version in {"v5", "v6", "v7", "v8"}
+                if version in {"v5", "v6", "v7", "v8", "v9"}
                 else "permit.binding.wire_body_hash_mismatch"
             )
             return _PermitDecisionBindingFailure(
@@ -7989,12 +7995,12 @@ def _permit_decision_binding_recompute_checks(
             if unbound_paths:
                 boundary.append(_permit_decision_wire_body_boundary(unbound_paths))
 
-    if version not in {"v3", "v4", "v5", "v6", "v7", "v8"}:
+    if version not in {"v3", "v4", "v5", "v6", "v7", "v8", "v9"}:
         return None
 
     resource_attributes, resource_failure = _permit_decision_resource_attributes(evidence)
 
-    if version in {"v6", "v7", "v8"}:
+    if version in {"v6", "v7", "v8", "v9"}:
         resource_attributes_canonical_hash = canonical_payload.get(
             "resource_attributes_canonical_hash"
         )
@@ -8045,7 +8051,7 @@ def _permit_decision_binding_recompute_checks(
         )
         if recomputed_spend_scope_hash != spend_scope_hash:
             spend_reason_version = (
-                str(version) if version in {"v5", "v6", "v7", "v8"} else "v3"
+                str(version) if version in {"v5", "v6", "v7", "v8", "v9"} else "v3"
             )
             return _PermitDecisionBindingFailure(
                 verdict="disproved",
@@ -8061,7 +8067,7 @@ def _permit_decision_binding_recompute_checks(
                 ],
             )
 
-    if version not in {"v4", "v5", "v6", "v7", "v8"}:
+    if version not in {"v4", "v5", "v6", "v7", "v8", "v9"}:
         return None
 
     delegation_policy_hash = canonical_payload.get("delegation_policy_hash")
@@ -8075,7 +8081,7 @@ def _permit_decision_binding_recompute_checks(
     )
     if recomputed_delegation_policy_hash != delegation_policy_hash:
         delegation_reason_version = (
-            str(version) if version in {"v5", "v6", "v7", "v8"} else "v4"
+            str(version) if version in {"v5", "v6", "v7", "v8", "v9"} else "v4"
         )
         return _PermitDecisionBindingFailure(
             verdict="disproved",
@@ -14840,7 +14846,7 @@ def _adjudicate_permit_co_signature_bundle_v1(
         # a requirement read from them would be attacker-authored, not signed.
         attributes_bound = (
             isinstance(canonical_payload, Mapping)
-            and canonical_payload.get("binding_version") in {"v6", "v7", "v8"}
+            and canonical_payload.get("binding_version") in {"v6", "v7", "v8", "v9"}
         )
         decision_attributes, attributes_failure = _permit_decision_resource_attributes(
             dict(permit_decision)
@@ -21843,6 +21849,129 @@ def verify_checkpoint(
         key_manifest_source=key_manifest_source,
         self_attested=self_attested,
         check_tsa=check_tsa,
+    )
+
+
+def verify_decision_handoff(
+    parent: dict[str, Any],
+    child: dict[str, Any],
+    *,
+    public_key: str,
+) -> VerifyResult:
+    """Verify signed decision linkage and the claimed leaf grant of a handoff."""
+    artifact = {"kind": "decision_handoff"}
+    claims = [
+        _adjudicate_permit_decision_v1(
+            export_document={"permit_decision": decision},
+            key_manifest_source=None,
+            expected_public_key=public_key,
+        )
+        for decision in (parent, child)
+    ]
+    if any(claim.aggregate_verdict != "supported" for claim in claims):
+        return VerifyResult(ok=False, error="Unverified chain decision.", artifact=artifact, claims=claims)
+    parent_payload = parent["canonical_payload"]
+    child_payload = child["canonical_payload"]
+    parent_attrs = parent.get("resource_attributes_json") or {}
+    child_attrs = child.get("resource_attributes_json") or {}
+    handoff = child_attrs.get("decision_handoff_v1")
+    chain = child_attrs.get("decision_authority_v1")
+    if not isinstance(handoff, dict) or not isinstance(chain, dict):
+        return VerifyResult(ok=False, error="Signed handoff or grant is missing.", artifact=artifact)
+    authority = chain.get("chain")
+    if not isinstance(authority, dict):
+        return VerifyResult(ok=False, error="Authority chain is missing.", artifact=artifact)
+    edge_digests = authority.get("edge_digests")
+    parent_depth = parent_attrs.get("decision_delegation_depth")
+    if parent_depth is None and parent_payload.get("parent_permit_id") is None:
+        parent_depth = 0
+    depth = handoff.get("depth")
+    if (
+        parent_payload["decision"] != "allow"
+        or parent_payload.get("is_dry_run")
+        or child_payload.get("is_dry_run")
+        or parent_payload["project_id"] != child_payload["project_id"]
+        or child_payload.get("parent_permit_id") != parent_payload["permit_id"]
+        or handoff.get("parent_decision_digest") != f"sha256:{parent['binding_canonical_hash']}"
+        or type(depth) is not int
+        or type(parent_depth) is not int
+        or depth != parent_depth + 1
+        or child_attrs.get("decision_delegation_depth") != depth
+        or authority.get("leaf_principal_id") != child_payload.get("subject_id")
+        or authority.get("project_id") != child_payload["project_id"]
+        or not isinstance(edge_digests, list)
+        or not edge_digests
+        or edge_digests[-1] != handoff.get("grant_digest")
+        or hashlib.sha256(rfc8785.dumps(authority)).hexdigest()
+        != child_payload.get("authority_chain_digest")
+    ):
+        return VerifyResult(ok=False, error="Handoff linkage or grant does not match.", artifact=artifact)
+    artifact.update(parent_record_id=parent_payload["permit_id"], depth=depth, grant_digest=edge_digests[-1])
+    return VerifyResult(
+        ok=True, artifact=artifact, claims=claims, trust_source="pinned_public_key",
+        diagnostics=["Linkage is signed by Keel. Independent grant validation requires the authority-edge evidence."],
+    )
+
+
+def verify_dispatch_attempt(
+    envelope: Mapping[str, Any],
+    *,
+    decision: dict[str, Any],
+    public_key: str,
+) -> VerifyResult:
+    """Check a sealed attempt against the signed decision named by its digest."""
+    artifact = {"kind": "dispatch_attempt"}
+    claim = _adjudicate_permit_decision_v1(
+        export_document={"permit_decision": decision},
+        key_manifest_source=None,
+        expected_public_key=public_key,
+    )
+    if claim.aggregate_verdict != "supported":
+        return VerifyResult(ok=False, artifact=artifact, claims=[claim], error="Unverified decision.")
+    payload = decision["canonical_payload"]
+    record = envelope.get("record")
+    if (
+        payload.get("binding_version") != "v9"
+        or payload.get("decision") != "allow"
+        or payload.get("is_dry_run") is not False
+        or not isinstance(record, dict)
+        or record.get("kind") != "keel.dispatch_attempt.v1"
+        or set(envelope) != {"record", "digest", "signature"}
+        or record.get("permit_id") != payload.get("permit_id")
+        or record.get("project_id") != payload.get("project_id")
+        or record.get("decision_digest") != f"sha256:{decision['binding_canonical_hash']}"
+        or not _is_uuid_text(record.get("attempt_id"))
+        or type(record.get("sequence")) is not int
+        or record["sequence"] < 1
+        or not _is_nonempty_str(record.get("destination"))
+        or not re.fullmatch(r"sha256:[0-9a-f]{64}", str(record.get("request_digest") or ""))
+        or record.get("consumed_before_send") is not True
+    ):
+        return VerifyResult(ok=False, artifact=artifact, error="Attempt does not match its decision.")
+    issued_at = _parse_iso_or_none(payload.get("issued_at"))
+    attempted_at = _parse_iso_or_none(record.get("signed_at"))
+    expires_at = _parse_iso_or_none(payload.get("expires_at"))
+    if not issued_at or not expires_at or not attempted_at or not issued_at <= attempted_at < expires_at:
+        return VerifyResult(ok=False, artifact=artifact, error="Attempt falls outside decision validity.")
+    signature = envelope["signature"]
+    try:
+        digest = "sha256:" + hashlib.sha256(rfc8785.dumps(record)).hexdigest()
+        key_id = _binding_key_id_from_public_key(public_key)
+    except (ValueError, TypeError):
+        return VerifyResult(ok=False, artifact=artifact, error="Invalid attempt or public key.")
+    if (
+        digest != envelope["digest"]
+        or key_id != record.get("key_id")
+        or not isinstance(signature, str)
+        or not signature.startswith("ed25519:")
+        or not _verify_ed25519(public_key, digest.encode("ascii"), signature)
+    ):
+        return VerifyResult(ok=False, artifact=artifact, error="Attempt signature did not verify.")
+    artifact.update(attempt_id=record["attempt_id"], sequence=record["sequence"])
+    return VerifyResult(
+        ok=True, artifact=artifact, claims=[claim], key_id=key_id,
+        trust_source="pinned_public_key",
+        diagnostics=["Keel attests to pre-send consumption. Provider receipt and effect require separate evidence."],
     )
 
 
