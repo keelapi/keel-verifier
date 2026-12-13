@@ -5688,6 +5688,7 @@ def _adjudicate_authority_edge_revocation_v1(
     export_document: dict[str, Any],
     key_manifest_source: str | None = None,
     trust_root: dict[str, Any] | None = None,
+    expected_public_key: str | None = None,
 ) -> ClaimVerdict:
     """Offline mirror of keel-api's dispatch-time ``_edge_status`` refusal.
 
@@ -5747,10 +5748,13 @@ def _adjudicate_authority_edge_revocation_v1(
                 message="key.status event_hash does not match its signed fields",
                 evidence=[evidence_path, "event_hash"],
             )
-        candidates, key_error = _permit_binding_key_candidates(
-            key_manifest_source=key_manifest_source,
-            signing_time=revoked_at,
-        )
+        if expected_public_key is not None:
+            candidates, key_error = [{"public_key": expected_public_key}], None
+        else:
+            candidates, key_error = _permit_binding_key_candidates(
+                key_manifest_source=key_manifest_source,
+                signing_time=revoked_at,
+            )
         if key_error is not None:
             return _authority_edge_revocation_claim(
                 input_doc=input_doc,
@@ -21931,8 +21935,7 @@ def verify_dispatch_attempt(
     payload = decision["canonical_payload"]
     record = envelope.get("record")
     if (
-        payload.get("binding_version") != "v9"
-        or payload.get("decision") != "allow"
+        payload.get("decision") != "allow"
         or payload.get("is_dry_run") is not False
         or not isinstance(record, dict)
         or record.get("kind") != "keel.dispatch_attempt.v1"
@@ -21950,8 +21953,12 @@ def verify_dispatch_attempt(
         return VerifyResult(ok=False, artifact=artifact, error="Attempt does not match its decision.")
     issued_at = _parse_iso_or_none(payload.get("issued_at"))
     attempted_at = _parse_iso_or_none(record.get("signed_at"))
-    expires_at = _parse_iso_or_none(payload.get("expires_at"))
-    if not issued_at or not expires_at or not attempted_at or not issued_at <= attempted_at < expires_at:
+    expires_value = payload.get("expires_at")
+    expires_at = _parse_iso_or_none(expires_value)
+    if (
+        not issued_at or not attempted_at or attempted_at < issued_at
+        or (expires_value is not None and (expires_at is None or attempted_at >= expires_at))
+    ):
         return VerifyResult(ok=False, artifact=artifact, error="Attempt falls outside decision validity.")
     signature = envelope["signature"]
     try:
@@ -22034,6 +22041,7 @@ def verify(
     export_path: str | Path,
     *,
     public_key: str | None = None,
+    authority_keys: dict[str, Any] | None = None,
     public_key_url: str | None = None,
     self_attested: bool = False,
     check_tsa: bool = True,
@@ -22060,7 +22068,7 @@ def verify(
     ):
         from keel_verifier.decision_records import verify_decision_record_pack
 
-        return verify_decision_record_pack(body, public_key=public_key)
+        return verify_decision_record_pack(body, public_key=public_key, authority_keys=authority_keys)
     if (
         isinstance(body, dict)
         and isinstance(body.get("record"), dict)

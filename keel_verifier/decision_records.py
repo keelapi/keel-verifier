@@ -17,6 +17,8 @@ from keel_verifier.verifier import (
     _parse_iso_or_none,
     _select_pinned_trust_key,
     _verify_ed25519,
+    _adjudicate_authority_edge_revocation_v1,
+    _adjudicate_permit_authority_chain_v1,
     verify_decision_handoff,
     verify_decision_refusal,
     verify_dispatch_attempt,
@@ -200,18 +202,80 @@ def _outcomes(entry, decision, key, key_for):
     return sends, observations, integrity
 
 
-def verify_decision_record_pack(envelope: dict[str, Any], *, public_key: str | None) -> VerifyResult:
+def verify_decision_record_pack(
+    envelope: dict[str, Any], *, public_key: str | None,
+    authority_keys: dict[str, Any] | None = None,
+) -> VerifyResult:
     artifact: dict[str, Any] = {"kind": "decision_record_pack"}
     if not _signed(envelope, public_key):
         return VerifyResult(ok=False, artifact=artifact, error="The decision pack requires a valid signature under a pinned runtime key.")
     record = envelope["record"]
     try:
-        return _verify_records(record, public_key, artifact)
+        return _verify_records(record, public_key, artifact, authority_keys)
     except (AttributeError, KeyError, TypeError, ValueError) as exc:
         return VerifyResult(ok=False, artifact=artifact, error=f"Malformed decision record pack ({type(exc).__name__}).")
 
 
-def _verify_records(record, public_key, artifact):
+def _initiator_answer(identity):
+    has_owner = all(identity.get(field) for field in ("owner_id", "owning_team_id", "initiator_id"))
+    if identity.get("human_initiator_status") == "no_human_initiator":
+        return _answer(
+            bool(has_owner and identity.get("service_initiator_id")),
+            "No human initiator. The signed record names the initiating service.",
+            identity,
+        )
+    return _answer(
+        bool(has_owner and identity.get("initiating_person_id")),
+        "Missing fields identify unknown owner, owning team, or human initiator.",
+        identity,
+    )
+
+
+def _authority_answer(entry, payload, authority, depth, *, authority_keys, public_key):
+    proof = entry.get("authority_proof")
+    evidence = {"authority": authority, "depth": depth}
+    if proof is None:
+        return _answer(False, "Independent grant-edge evidence is absent.", evidence), None, True
+    if authority_keys is None:
+        return _answer(False, "Grant verification requires independently supplied authority keys.", evidence), None, True
+    if authority_keys.get("project_id") != payload["project_id"]:
+        return _answer(False, "The supplied authority keys are out of scope.", evidence), None, False
+    claims = {claim["claim"]: claim for claim in proof["authority_chain_proofs"]}
+    chain = claims["permit.authority_chain.v1"]
+    edges = chain["authority_edges"]
+    status_events = claims["authority.edge_revocation.v1"]["edge_revoke_events"]
+    if any(not event.get("signed_event") for event in status_events):
+        return _answer(False, "Signed revocation evidence is incomplete.", evidence), None, False
+    if (
+        not edges
+        or proof["permit_id"] != payload["permit_id"]
+        or edges[-1]["edge_digest"] != authority.get("grant_digest")
+        or chain["authority_chain"]["payload"] != authority.get("chain")
+    ):
+        return _answer(False, "Grant proof differs from the signed decision.", evidence), None, False
+    document = {
+        "permit": payload,
+        "authority_chain": chain["authority_chain"],
+        "authority_edges": edges,
+        "resolution_time": payload["issued_at"],
+        "requested_action": chain["required_pack_inputs"]["requested_action"],
+        "action_class_map": authority_keys["action_class_map"],
+        "edge_status_events": [event["signed_event"] for event in status_events],
+    }
+    chain_verdict = _adjudicate_permit_authority_chain_v1(
+        export_document=document, trust_root=authority_keys,
+    )
+    if chain_verdict.aggregate_verdict != "supported":
+        return _answer(False, chain_verdict.reason_code, evidence), None, False
+    revocation = _adjudicate_authority_edge_revocation_v1(
+        export_document=document, trust_root=authority_keys, expected_public_key=public_key,
+    )
+    if revocation.aggregate_verdict != "supported":
+        return _answer(False, revocation.reason_code, evidence), None, False
+    return _answer(True, evidence=evidence), edges[-1], True
+
+
+def _verify_records(record, public_key, artifact, authority_keys):
     start = _parse_iso_or_none(record["from"])
     end = _parse_iso_or_none(record["to"])
     if not (record["kind"] == "keel.decision_record_pack.v1" and start and end and start < end):
@@ -303,10 +367,17 @@ def _verify_records(record, public_key, artifact):
         parent = related.get(parent_id)
         handoff = not parent_id or bool(parent and verify_decision_handoff(parent, decision, public_key=key).ok)
         depth = attrs.get("decision_delegation_depth")
+        authority_answer, leaf_edge, authority_integrity = _authority_answer(
+            entry, payload, authority, depth, authority_keys=authority_keys, public_key=public_key,
+        )
+        integrity &= authority_integrity
+        if parent_id and leaf_edge and parent:
+            handoff &= leaf_edge["payload"]["delegator"]["principal_id"] == parent["canonical_payload"]["subject_id"]
+            integrity &= handoff
         result["answers"] = {
             "agent": _answer(bool(identity.get("agent_id")) and identity.get("agent_id") == payload.get("subject_id"), "The binding identifies the enrolled principal where an enrollment was captured.", identity.get("agent_id")),
-            "owner_and_initiator": _answer(all(identity.get(field) for field in ("owner_id", "owning_team_id", "initiator_id", "initiating_person_id")), "Missing fields identify unknown owner, owning team, or human initiator.", identity),
-            "authority": _answer(False, "Independent validation of scope, expiry and revocation requires the signed grant-edge evidence.", {"authority": authority, "depth": depth}),
+            "owner_and_initiator": _initiator_answer(identity),
+            "authority": authority_answer,
             "exact_action": _answer(bool(action) and all(action.values()), "Tool, version, schema, target and argument commitment must all be present.", action),
             "rule_and_version": _answer(
                 bool(rule.get("policy_digest") and rule.get("policy_version") is not None and rule.get("rule_index") is not None),
@@ -318,7 +389,7 @@ def _verify_records(record, public_key, artifact):
             "decided_first": _answer(bool(sends) and attempt_integrity, "Keel signs pre-send consumption. Without an attempt, send ordering is outside the evidence.", sends),
             "outcome": _answer(bool(outcomes) and attempt_integrity, "Keel signs the gateway observation. Provider authenticity and external effect require independent provider evidence.", outcomes),
             "inputs_and_facts": facts,
-            "tamper_evidence": _answer(attempt_integrity and fact_integrity and approval_integrity, "Signatures cover the supplied fields and their links. Coverage gaps appear under each answer."),
+            "tamper_evidence": _answer(attempt_integrity and fact_integrity and approval_integrity and authority_integrity, "Signatures cover the supplied fields and their links. Coverage gaps appear under each answer."),
             "agent_handoff": _answer(handoff, "Signed parent linkage and depth where applicable. Grant-edge validation is reported under authority.", {"parent_id": parent_id, "depth": depth}),
             "offline": _answer(True, evidence={"trust": "pinned_runtime_public_key"}),
         }

@@ -342,6 +342,7 @@ def _two_edge_authority_export(
     child_resources: dict[str, Any],
     parent_constraints: dict[str, Any] | None = None,
     child_constraints: dict[str, Any] | None = None,
+    parent_remaining_depth: int = 1,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Build a signed user -> agent -> agent chain that differs only in the
     two edges' scope.resources and scope.constraints."""
@@ -380,7 +381,7 @@ def _two_edge_authority_export(
             "signing_key": {"key_id": root_key_id, "custody_tier": "org_key"},
             "scope": _scope(parent_resources, parent_constraints),
             "budget_partition": None,
-            "creation_policy": {"remaining_depth": 1, "max_children": 1},
+            "creation_policy": {"remaining_depth": parent_remaining_depth, "max_children": 1},
             "validity": dict(validity),
             "policy_version": "policy_ci_v1",
             "signed_at": "2026-06-01T00:00:00Z",
