@@ -492,7 +492,7 @@
     "keel_verifier/data/tsa_trust/globalsign/root_r6.pem": "5ff8425be71c1805446bf10601ce3cb9619889866766fc9285583ca5a4a7de94",
     "keel_verifier/data/tsa_trust/globalsign/timestamping_root_r45.pem": "f3c1abb03ca2a8399c864320266daf32d7a86b93adb7ee011857c72810c384b5",
     "keel_verifier/data/tsa_trust/tsa_trust_bundle_v1.json": "2123ad4de00f6999369f783adece0cae44e9fa4f920de9178dde53339c83775b",
-    "keel_verifier/decision_records.py": "6e4d6260536544d42b550f941a3382c0fcd8a73d1781643d175a0fa50811a9a9",
+    "keel_verifier/decision_records.py": "6a3f96bb386d61cf37c8467803b32a7b10fc55f34a3771677402eb5bd3a82b63",
     "keel_verifier/doctor.py": "22afc7d6916ed5803a0e580a918138a949c32fc52aff896c2a43a684caa8bf88",
     "keel_verifier/human_artifact.py": "350da5fac1d355875a7570cdc07d385046653549e6608935b791ba0ff233647c",
     "keel_verifier/install_diagnostics.py": "b7559943f7c8d2c184326b8a5399dbf5881bd3c74929567969409a6e7db386ee",
