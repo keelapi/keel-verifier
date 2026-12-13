@@ -8,6 +8,7 @@ import pytest
 import rfc8785
 
 from keel_verifier.decision_records import QUESTIONS, _authority_answer, _initiator_answer, verify_decision_record_pack
+from keel_verifier.verifier import _canonical_json_bytes, verify_dispatch_attempt
 from standing_approval_vectors import sign_payload, signing_key
 
 
@@ -131,3 +132,37 @@ def test_no_human_initiator_reports_service():
     assert answer["verdict"] == "verified"
     assert answer["reason"].startswith("No human initiator.")
     assert answer["evidence"]["service_initiator_id"] == "parent"
+
+
+
+def test_reviewed_send_must_bind_a_prior_signed_approval():
+    fixture = Path(__file__).parent / "fixtures/decision_binding_v9.json"
+    data = json.loads(fixture.read_text())
+    payload = data["decision"]["canonical_payload"]
+    payload["decision"] = "challenge"
+    decision = sign_payload(payload)
+    decision["resource_attributes_json"] = data["decision"]["resource_attributes_json"]
+    key, public = signing_key()
+    approval = {
+        "event_type": "permit.challenge_approved",
+        "permit_id": payload["permit_id"],
+        "project_id": payload["project_id"],
+        "decision_at": payload["issued_at"],
+        "from_decision": "challenge",
+        "to_decision": "allow",
+    }
+    digest = hashlib.sha256(_canonical_json_bytes(approval)).hexdigest()
+    approval["signature"] = base64.b64encode(key.sign(digest.encode("ascii"))).decode("ascii")
+    record = data["dispatch_attempt"]["record"]
+    record["key_id"] = payload["binding_key_id"]
+    record["decision_digest"] = "sha256:" + decision["binding_canonical_hash"]
+    record["approval_digest"] = "sha256:" + digest
+    attempt, _ = _sign_record(record)
+    assert verify_dispatch_attempt(
+        attempt, decision=decision, public_key=public, approval={"signed_event": approval},
+    ).ok
+    assert not verify_dispatch_attempt(attempt, decision=decision, public_key=public).ok
+    approval["to_decision"] = "deny"
+    assert not verify_dispatch_attempt(
+        attempt, decision=decision, public_key=public, approval={"signed_event": approval},
+    ).ok

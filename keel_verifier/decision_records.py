@@ -156,7 +156,9 @@ def _outcomes(entry, decision, key, key_for):
         send = attempt.get("send")
         if not send:
             continue
-        if not key or not verify_dispatch_attempt(send, decision=decision, public_key=key).ok:
+        if not key or not verify_dispatch_attempt(
+            send, decision=decision, public_key=key, approval=entry.get("approval"),
+        ).ok:
             integrity = False
             continue
         sends.append(send["record"])
@@ -366,6 +368,13 @@ def _verify_records(record, public_key, artifact, authority_keys):
         parent_id = payload.get("parent_permit_id")
         parent = related.get(parent_id)
         handoff = not parent_id or bool(parent and verify_decision_handoff(parent, decision, public_key=key).ok)
+        if parent_id and parent and attrs.get("decision_handoff_v1") and authority.get("chain"):
+            parent_attrs = parent.get("resource_attributes_json") or {}
+            parent_identity = parent_attrs.get("decision_accountability_v1") or {}
+            if identity.get("human_initiator_status") and parent_identity.get("human_initiator_status"):
+                inherited = ("initiating_person_id", "service_initiator_id")
+                handoff &= all(identity.get(field) == parent_identity.get(field) for field in inherited)
+            integrity &= handoff
         depth = attrs.get("decision_delegation_depth")
         authority_answer, leaf_edge, authority_integrity = _authority_answer(
             entry, payload, authority, depth, authority_keys=authority_keys, public_key=public_key,

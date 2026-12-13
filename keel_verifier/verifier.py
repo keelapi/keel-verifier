@@ -21922,6 +21922,7 @@ def verify_dispatch_attempt(
     *,
     decision: dict[str, Any],
     public_key: str,
+    approval: Mapping[str, Any] | None = None,
 ) -> VerifyResult:
     """Check a sealed attempt against the signed decision named by its digest."""
     artifact = {"kind": "dispatch_attempt"}
@@ -21935,8 +21936,7 @@ def verify_dispatch_attempt(
     payload = decision["canonical_payload"]
     record = envelope.get("record")
     if (
-        payload.get("decision") != "allow"
-        or payload.get("is_dry_run") is not False
+        payload.get("is_dry_run") is not False
         or not isinstance(record, dict)
         or record.get("kind") != "keel.dispatch_attempt.v1"
         or set(envelope) != {"record", "digest", "signature"}
@@ -21960,6 +21960,25 @@ def verify_dispatch_attempt(
         or (expires_value is not None and (expires_at is None or attempted_at >= expires_at))
     ):
         return VerifyResult(ok=False, artifact=artifact, error="Attempt falls outside decision validity.")
+    if payload.get("decision") == "challenge":
+        approved = approval and approval.get("signed_event")
+        approved_at = _parse_iso_or_none(approved.get("decision_at")) if isinstance(approved, Mapping) else None
+        if not isinstance(approved, Mapping) or not approved_at or not issued_at <= approved_at <= attempted_at:
+            return VerifyResult(ok=False, artifact=artifact, error="The attempt has no prior signed approval.")
+        material = {name: value for name, value in approved.items() if name != "signature"}
+        approval_digest = hashlib.sha256(_canonical_json_bytes(material)).hexdigest()
+        if (
+            approved.get("event_type") != "permit.challenge_approved"
+            or approved.get("permit_id") != payload["permit_id"]
+            or approved.get("project_id") != payload["project_id"]
+            or approved.get("from_decision") != "challenge"
+            or approved.get("to_decision") != "allow"
+            or record.get("approval_digest") != "sha256:" + approval_digest
+            or not _verify_ed25519(public_key, approval_digest.encode("ascii"), approved.get("signature") or "")
+        ):
+            return VerifyResult(ok=False, artifact=artifact, error="Attempt approval does not verify.")
+    elif payload.get("decision") != "allow" or "approval_digest" in record:
+        return VerifyResult(ok=False, artifact=artifact, error="The decision does not authorize an attempt.")
     signature = envelope["signature"]
     try:
         digest = "sha256:" + hashlib.sha256(rfc8785.dumps(record)).hexdigest()
