@@ -10,6 +10,7 @@ from keel_verifier.verifier import (
     verify_attestation_artifact,
     verify_checkpoint,
     verify_closure_record,
+    verify_decision_refusal,
     verify_delegation_denied_correctly,
     verify_export_walk_events,
 )
@@ -31,6 +32,7 @@ __all__ = [
     "verify_attestation_artifact",
     "verify_checkpoint",
     "verify_closure_record",
+    "verify_decision_refusal",
     "verify_delegation_denied_correctly",
     "verify_export_walk_events",
     "verify_work_chain_pack",

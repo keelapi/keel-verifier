@@ -21846,6 +21846,61 @@ def verify_checkpoint(
     )
 
 
+def verify_decision_refusal(
+    envelope: Mapping[str, Any],
+    *,
+    public_key: str | None,
+) -> VerifyResult:
+    """Verify a Keel precondition refusal with a pinned, offline trust key."""
+    record = envelope.get("record")
+    if (
+        set(envelope) != {"record", "digest", "signature"}
+        or not isinstance(record, dict)
+        or record.get("kind") != "keel.decision_refusal.v1"
+        or record.get("outcome_kind") != "precondition"
+        or record.get("grants_authority") is not False
+        or not all(
+            isinstance(record.get(field), str) and record[field]
+            for field in (
+                "record_id", "project_id", "request_fingerprint", "reason_code",
+                "reason", "outcome_kind_classifier_version", "signed_at", "key_id",
+            )
+        )
+    ):
+        return VerifyResult(ok=False, error="Malformed decision refusal.")
+    artifact = {
+        "kind": "decision_refusal",
+        "record_id": record["record_id"],
+        "project_id": record["project_id"],
+        "reason_code": record["reason_code"],
+        "grants_authority": False,
+    }
+    if public_key is None:
+        return VerifyResult(
+            ok=False, error="Decision refusal requires a pinned runtime public key.",
+            artifact=artifact,
+        )
+    signature = envelope["signature"]
+    try:
+        digest = "sha256:" + hashlib.sha256(rfc8785.dumps(record)).hexdigest()
+        key_id = _binding_key_id_from_public_key(public_key)
+    except (TypeError, ValueError):
+        return VerifyResult(ok=False, error="Invalid refusal or public key.", artifact=artifact)
+    if (
+        digest != envelope["digest"]
+        or key_id != record["key_id"]
+        or not isinstance(signature, str)
+        or not signature.startswith("ed25519:")
+        or not _verify_ed25519(public_key, digest.encode("ascii"), signature)
+    ):
+        return VerifyResult(
+            ok=False, error="Decision refusal signature did not verify.", artifact=artifact
+        )
+    return VerifyResult(
+        ok=True, artifact=artifact, key_id=key_id, trust_source="pinned_public_key"
+    )
+
+
 def verify(
     export_path: str | Path,
     *,
@@ -21869,6 +21924,12 @@ def verify(
         body = json.loads(raw.decode("utf-8"))
     except Exception:
         body = None
+    if (
+        isinstance(body, dict)
+        and isinstance(body.get("record"), dict)
+        and body["record"].get("kind") == "keel.decision_refusal.v1"
+    ):
+        return verify_decision_refusal(body, public_key=public_key)
     if (
         isinstance(body, dict)
         and (body.get("version"), body.get("profile"))
