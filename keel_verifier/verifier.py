@@ -7706,6 +7706,12 @@ def _permit_decision_schema_error(evidence: dict[str, Any]) -> str | None:
             value = canonical_payload.get(field)
             if value is not None and not _is_uuid_text(value):
                 return f"canonical_payload.{field} must be a UUID string or null"
+    constraints = canonical_payload.get("constraints")
+    if isinstance(constraints, dict) and "decision_context" in constraints:
+        from .decision_context import valid_context
+
+        if not valid_context(constraints["decision_context"], mode="online"):
+            return "online Permit binding has invalid decision context; offline requires signed lease evidence"
     standing_approval_error = _standing_approval.signed_binding_error(canonical_payload)
     if standing_approval_error is not None:
         return standing_approval_error
@@ -8288,6 +8294,13 @@ def _adjudicate_permit_decision_v1(
             message=exc.message,
             evidence=[evidence_path, *exc.evidence],
         )
+    binding_message = "permit decision canonical hash and signature are supported"
+    constraints = canonical_payload.get("constraints")
+    context = constraints.get("decision_context") if isinstance(constraints, dict) else None
+    if context is not None:
+        from .decision_context import present_context
+
+        binding_message += ". " + present_context(context)
     if _standing_approval.is_covered_reason(canonical_payload.get("reason")):
         statement = _standing_approval.coverage_statement(
             receipt=standing_receipt,
@@ -8305,8 +8318,7 @@ def _adjudicate_permit_decision_v1(
             verdict="supported",
             reason_code="PERMIT_DECISION_SUPPORTED",
             message=(
-                "permit decision canonical hash and signature are supported; "
-                f"{statement}"
+                f"{binding_message}; {statement}"
             ),
             evidence=[
                 evidence_path,
@@ -8347,7 +8359,7 @@ def _adjudicate_permit_decision_v1(
             subject_id=permit_id,
             verdict="supported",
             reason_code="PERMIT_DECISION_SUPPORTED",
-            message="permit decision canonical hash and signature are supported",
+            message=binding_message,
             evidence=[evidence_path, "trust_root"],
         ),
         wire_body_boundary,

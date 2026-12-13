@@ -14,6 +14,8 @@ import rfc8785
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from .decision_context import present_context, valid_context
+
 LEASE = "inspection.lease.v1"
 STATUS = "inspection.status_grant.v1"
 HOLDER = "inspection.holder_proof.v1"
@@ -103,6 +105,9 @@ def verify_lease(bundle: dict, trust: dict) -> dict:
             and bool(lease["records"]) and set(lease["records"]) <= set(trust["records"])
             and bool(lease["sources"]) and set(lease["sources"]) <= set(trust["sources"]),
             "lease broadens the approved policy")
+    if "issued_at" in lease:
+        require(type(lease["issued_at"]) is int and earliest <= lease["issued_at"] < lease["expires"],
+                "invalid lease signing time")
     if offline := lease.get("offline_policy"):
         require(offline["version"] == "684th-policy-v1" and offline["digest"] == lease["policy"]
                 and edge["policy_version"] == lease["policy"] and bool(offline["rules"])
@@ -406,6 +411,33 @@ def _rejected_service_snapshots(bundle: dict, trust: dict, leases: dict, statuse
     return list(rejected.values())
 
 
+def verify_offline_context(decision: dict, lease: dict) -> str:
+    """Bind the marker to an already verified report and its signed lease."""
+
+    marker = decision["decision_context"]
+    require(valid_context(marker, mode="offline"), "invalid offline decision context")
+    lower, upper = _clock_bounds(decision, "offline decision")
+    require(lower is not None and upper is not None
+            and lease["not_before"] <= lower <= upper < lease["expires"],
+            "offline context lacks lease time proof")
+    require(marker["enforcer_id"] == lease["enforcer"] and marker["lease_id"] == lease["id"]
+            and marker["lease_signed_at"] == lease.get("issued_at")
+            and marker["lease_signed_at"] <= lower and marker["link_down_since"] <= lower
+            and marker["site"] == "bramson" and decision["proof_valid"] is True,
+            "offline context does not match signed lease authority")
+    kind = decision["decision"]
+    expected_approval = {
+        "allow": "within_lease", "review": "awaiting_keel_review", "deny": "refused", "throttle": "refused",
+    }.get(kind)
+    if kind == "allow":
+        for rule in (lease.get("offline_policy") or {}).get("rules", []):
+            if rule["index"] == decision.get("rule_index") and rule["action"] == "review":
+                expected_approval = "on_site_officer"
+                break
+    require(marker["approval"] == expected_approval, "offline context misstates approval path")
+    return present_context(marker)
+
+
 def _verify_export(envelope: dict, trust: dict) -> dict:
     bundle = signed_payload(envelope, trust["issuer"], EXPORT)
     require(bundle["project"] == trust["project"], "wrong export project")
@@ -433,6 +465,7 @@ def _verify_export(envelope: dict, trust: dict) -> dict:
     chains: dict[str, dict[int, dict]] = {key: {} for key in leases}
     actions: dict[tuple[str, str], dict] = {}
     clock_evidence_missing = []
+    contexts = []
     for report in bundle["reports"]:
         lease_id = report["payload"]["lease_id"]
         lease = leases[lease_id]
@@ -449,6 +482,9 @@ def _verify_export(envelope: dict, trust: dict) -> dict:
             require(chains[lease_id][sequence] == report, "conflicting reports")
             continue
         chains[lease_id][sequence] = report
+        if "decision_context" in decision:
+            contexts.append({"lease_id": lease_id, "sequence": sequence,
+                             "summary": verify_offline_context(decision, lease)})
         if decision["decision"] == "allow":
             request = decision["request"]
             deadline = decision["deadline"]
@@ -543,7 +579,8 @@ def _verify_export(envelope: dict, trust: dict) -> dict:
     return {"verdict": "invalid" if "conflict" in classifications else "incomplete" if incomplete else "verified",
             "coverage": gaps, "actions": list(actions.values()), "observation_closed": observation_closed,
             "unbound_service_arrivals": unbound_arrivals, "clock_evidence_missing": clock_evidence_missing,
-            "rejected_service_snapshots": rejected}
+            "rejected_service_snapshots": rejected,
+            **({"decision_contexts": contexts} if contexts else {})}
 
 
 def check_history(observation: dict, leases: dict, statuses: dict, chains: dict, actions: dict,

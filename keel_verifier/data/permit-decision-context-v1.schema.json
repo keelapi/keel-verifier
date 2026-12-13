@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/keelapi/keel-permit/schemas/permit-decision-context-v1.schema.json",
+  "title": "Permit decision context",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "approval", "deployment"],
+      "properties": {
+        "mode": {"const": "online"},
+        "approval": {
+          "enum": ["within_policy", "awaiting_keel_review", "keel_review", "keel_review_sheet", "keel_dashboard", "refused"]
+        },
+        "deployment": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "approval", "site", "enforcer_id", "lease_id", "lease_signed_at", "link_down_since"],
+      "properties": {
+        "mode": {"const": "offline"},
+        "approval": {"enum": ["within_lease", "on_site_officer", "awaiting_keel_review", "refused"]},
+        "site": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+        "enforcer_id": {"type": "string", "minLength": 1, "maxLength": 128},
+        "lease_id": {"type": "string", "minLength": 1, "maxLength": 128},
+        "lease_signed_at": {"type": "integer", "minimum": 1},
+        "link_down_since": {"type": "integer", "minimum": 1}
+      }
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "version": "keel.permit.decision_context_presentation.v1",
+  "online": "Decided online under the organization’s policy on Keel ({deployment}). {approval}",
+  "offline": "Decided offline by site enforcer {enforcer_id} under lease {lease_id}, signed by Keel at {lease_signed_at}. Site {site}; link down since {link_down_since}. {approval}",
+  "approval": {
+    "within_policy": "Authorized within policy.",
+    "within_lease": "Authorized within the lease limits.",
+    "awaiting_keel_review": "Held for review in Keel.",
+    "on_site_officer": "Approved by the officer whose key is pinned in the lease.",
+    "keel_review": "Approved through Keel review.",
+    "keel_review_sheet": "Approved through a Keel review sheet.",
+    "keel_dashboard": "Approved in the Keel dashboard.",
+    "refused": "The action was refused."
+  }
+}
