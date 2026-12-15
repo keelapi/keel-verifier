@@ -1,0 +1,313 @@
+from __future__ import annotations
+
+import base64
+from copy import deepcopy
+import hashlib
+import json
+from pathlib import Path
+import uuid
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+import rfc8785
+
+from keel_verifier import verifier
+
+
+PROJECT_ID = "00000000-0000-0000-0000-000000000684"
+ROOT_ID = "10000000-0000-0000-0000-000000000001"
+ROOT_AGENT = "20000000-0000-0000-0000-000000000001"
+GENESIS = "sha256:" + "0" * 64
+SIGNED_AT = "2026-12-14T12:00:00+00:00"
+
+
+def _digest(value: object) -> str:
+    return "sha256:" + hashlib.sha256(rfc8785.dumps(value)).hexdigest()
+
+
+def _event(
+    *,
+    seq: int,
+    previous_hash: str,
+    allocation_id: str,
+    parent_allocation_id: str | None,
+    parent_agent_id: str | None,
+    child_agent_id: str,
+    kind: str,
+    money: int,
+    calls: int,
+    parent_money: int | None,
+    parent_calls: int | None,
+    child_money: int,
+    child_calls: int,
+) -> dict:
+    row = {
+        "id": str(uuid.UUID(int=seq)),
+        "project_id": PROJECT_ID,
+        "allocation_id": allocation_id,
+        "envelope_id": "30000000-0000-0000-0000-000000000001",
+        "permit_id": None,
+        "reservation_id": None,
+        "is_active": kind != "release",
+        "seq": seq,
+        "transition": f"partition_{kind}",
+        "metric": "conserved_limits",
+        "amount": money,
+        "unit": "limits",
+        "idempotency_key": f"fixture:{seq}",
+        "ts": f"2026-12-14T12:00:0{seq}+00:00",
+        "previous_event_hash": previous_hash,
+        "conservation": {
+            "version": "keel.budget_partition_event.v2",
+            "root_allocation_id": ROOT_ID,
+            "root_budget_envelope_id": "30000000-0000-0000-0000-000000000001",
+            "root_budget": {"usd_micros": 100, "calls": 10},
+            "parent_allocation_id": parent_allocation_id,
+            "child_allocation_id": allocation_id,
+            "parent_agent_id": parent_agent_id,
+            "child_agent_id": child_agent_id,
+            "movement": {
+                "kind": kind,
+                "usd_micros": money,
+                "calls": calls,
+            },
+            "parent_remainder": (
+                {"usd_micros": parent_money, "calls": parent_calls}
+                if parent_money is not None and parent_calls is not None
+                else None
+            ),
+            "child_remainder": {
+                "usd_micros": child_money,
+                "calls": child_calls,
+            },
+        },
+    }
+    row["event_hash"] = _digest(row)
+    return row
+
+
+def _private_key() -> Ed25519PrivateKey:
+    return Ed25519PrivateKey.from_private_bytes(b"l" * 32)
+
+
+def _key_id(private: Ed25519PrivateKey) -> str:
+    raw = private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    return hashlib.sha256(raw).hexdigest()[:16]
+
+
+def _trust_root(tmp_path: Path, private: Ed25519PrivateKey) -> Path:
+    raw = private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    path = tmp_path / "permit-binding-keys.json"
+    path.write_text(
+        json.dumps(
+            {
+                "keys": [
+                    {
+                        "key_id": _key_id(private),
+                        "purpose": "permit_binding_signing",
+                        "public_key": "ed25519:" + base64.b64encode(raw).decode(),
+                        "valid_from": "2026-01-01T00:00:00+00:00",
+                        "valid_to": None,
+                        "status": "active",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def _head(events: list[dict], private: Ed25519PrivateKey) -> dict:
+    unsigned = {
+        "version": "keel.budget_partition_ledger_head.v2",
+        "project_id": PROJECT_ID,
+        "first_seq": 1,
+        "last_seq": events[-1]["seq"],
+        "event_count": len(events),
+        "head_hash": events[-1]["event_hash"],
+        "signed_at": SIGNED_AT,
+        "signature_profile": "keel.ed25519.sha256_rfc8785.v1",
+        "issuer_key_id": _key_id(private),
+    }
+    canonical_hash = _digest(unsigned)
+    return {
+        **unsigned,
+        "canonical_hash": canonical_hash,
+        "signature": "ed25519:"
+        + base64.b64encode(private.sign(canonical_hash.encode("utf-8"))).decode(),
+    }
+
+
+def _sibling_document() -> tuple[dict, Ed25519PrivateKey]:
+    private = _private_key()
+    root = _event(
+        seq=1,
+        previous_hash=GENESIS,
+        allocation_id=ROOT_ID,
+        parent_allocation_id=None,
+        parent_agent_id=None,
+        child_agent_id=ROOT_AGENT,
+        kind="root",
+        money=100,
+        calls=10,
+        parent_money=None,
+        parent_calls=None,
+        child_money=100,
+        child_calls=10,
+    )
+    first = _event(
+        seq=2,
+        previous_hash=root["event_hash"],
+        allocation_id="10000000-0000-0000-0000-000000000002",
+        parent_allocation_id=ROOT_ID,
+        parent_agent_id=ROOT_AGENT,
+        child_agent_id="20000000-0000-0000-0000-000000000002",
+        kind="allocate",
+        money=60,
+        calls=6,
+        parent_money=40,
+        parent_calls=4,
+        child_money=60,
+        child_calls=6,
+    )
+    second = _event(
+        seq=3,
+        previous_hash=first["event_hash"],
+        allocation_id="10000000-0000-0000-0000-000000000003",
+        parent_allocation_id=ROOT_ID,
+        parent_agent_id=ROOT_AGENT,
+        child_agent_id="20000000-0000-0000-0000-000000000003",
+        kind="allocate",
+        money=40,
+        calls=4,
+        parent_money=0,
+        parent_calls=0,
+        child_money=40,
+        child_calls=4,
+    )
+    events = [root, first, second]
+    return {
+        "budget_allocation_events": events,
+        "budget_partition_ledger_head": _head(events, private),
+    }, private
+
+
+def _claim(document: dict, trust_root: Path):
+    adjudicate = getattr(verifier, "_adjudicate_budget_partition_ledger_v2")
+    claims = adjudicate(document, key_manifest_source=str(trust_root))
+    assert len(claims) == 1
+    return claims[0].to_dict()
+
+
+def test_c1_sibling_slices_pass_v2(tmp_path: Path) -> None:
+    document, private = _sibling_document()
+    claim = _claim(document, _trust_root(tmp_path, private))
+    assert claim["name"] == "budget.partition_ledger.v2"
+    assert claim["verdict"] == "supported"
+
+
+def test_c2_missing_event_names_sequence(tmp_path: Path) -> None:
+    document, private = _sibling_document()
+    del document["budget_allocation_events"][1]
+    claim = _claim(document, _trust_root(tmp_path, private))
+    assert claim["verdict"] == "disproved"
+    assert claim["reason_code"] == "BUDGET_PARTITION_LEDGER_V2_SEQUENCE_MISSING"
+    assert "2" in claim["message"]
+
+
+def test_c3_changed_amount_breaks_signed_chain(tmp_path: Path) -> None:
+    document, private = _sibling_document()
+    document["budget_allocation_events"][1]["conservation"]["movement"][
+        "usd_micros"
+    ] = 61
+    claim = _claim(document, _trust_root(tmp_path, private))
+    assert claim["verdict"] == "disproved"
+    assert claim["reason_code"] == "BUDGET_PARTITION_LEDGER_V2_SIGNED_HEAD_MISMATCH"
+
+
+def test_c4_child_cannot_exceed_parent_remainder(tmp_path: Path) -> None:
+    document, private = _sibling_document()
+    root, parent = document["budget_allocation_events"][:2]
+    over = _event(
+        seq=3,
+        previous_hash=parent["event_hash"],
+        allocation_id="10000000-0000-0000-0000-000000000004",
+        parent_allocation_id=parent["allocation_id"],
+        parent_agent_id=parent["conservation"]["child_agent_id"],
+        child_agent_id="20000000-0000-0000-0000-000000000004",
+        kind="allocate",
+        money=61,
+        calls=7,
+        parent_money=0,
+        parent_calls=0,
+        child_money=61,
+        child_calls=7,
+    )
+    document["budget_allocation_events"] = [root, parent, over]
+    document["budget_partition_ledger_head"] = _head([root, parent, over], private)
+    claim = _claim(document, _trust_root(tmp_path, private))
+    assert claim["verdict"] == "disproved"
+    assert claim["reason_code"] == "BUDGET_PARTITION_LEDGER_V2_PARENT_EXHAUSTED"
+    assert "parent remainder" in claim["message"]
+
+
+def test_c5_revoked_child_returns_only_unused_slice(tmp_path: Path) -> None:
+    document, private = _sibling_document()
+    root, child = document["budget_allocation_events"][:2]
+    spend = _event(
+        seq=3,
+        previous_hash=child["event_hash"],
+        allocation_id=child["allocation_id"],
+        parent_allocation_id=ROOT_ID,
+        parent_agent_id=ROOT_AGENT,
+        child_agent_id=child["conservation"]["child_agent_id"],
+        kind="spend",
+        money=20,
+        calls=2,
+        parent_money=40,
+        parent_calls=4,
+        child_money=40,
+        child_calls=4,
+    )
+    release = _event(
+        seq=4,
+        previous_hash=spend["event_hash"],
+        allocation_id=child["allocation_id"],
+        parent_allocation_id=ROOT_ID,
+        parent_agent_id=ROOT_AGENT,
+        child_agent_id=child["conservation"]["child_agent_id"],
+        kind="release",
+        money=40,
+        calls=4,
+        parent_money=80,
+        parent_calls=8,
+        child_money=0,
+        child_calls=0,
+    )
+    events = [root, child, spend, release]
+    document["budget_allocation_events"] = events
+    document["budget_partition_ledger_head"] = _head(events, private)
+    claim = _claim(document, _trust_root(tmp_path, private))
+    assert claim["verdict"] == "supported"
+    assert release["conservation"]["movement"] == {
+        "kind": "release",
+        "usd_micros": 40,
+        "calls": 4,
+    }
+
+
+def test_v1_adjudicator_is_unchanged() -> None:
+    source = verifier._adjudicate_budget_partition_ledger_v1
+    document = {
+        "budget_allocation_events": [
+            {
+                "transition": "cap_allocate",
+                "metric": "cap_usd_micros",
+                "amount": 1,
+            }
+        ]
+    }
+    claim = source(deepcopy(document))[0].to_dict()
+    assert claim["name"] == "budget.partition_ledger.v1"
+    assert claim["verdict"] == "supported"

@@ -24,7 +24,11 @@ from typing import Any
 from keel_verifier.action_mapping_evidence import (
     DISPATCH_CLAIM_ACQUIRED_STATEMENT,
 )
-from keel_verifier.human_artifact import derive_human_artifact
+from keel_verifier.human_artifact import (
+    derive_human_artifact,
+    outcome_class,
+    outcome_labels,
+)
 from keel_verifier.standing_approval import (
     STANDING_APPROVAL_NOT_HUMAN_REVIEWED,
     coverage_subject,
@@ -314,9 +318,18 @@ def _finding(
             reason = "an action executed under a denied permit"
         return f"⚠ VIOLATION — {reason}"
 
+    # The violation test above stays keyed on the signed DENY alone: a
+    # throttle or Keel-side failure is a signed deny too, so it is a violation
+    # only if an action executed under it, never by being a throttle.
     parts: list[str] = []
-    if decision in ("ALLOW", "DENY"):
+    kind = outcome_class({**permit, "decision": decision.lower() or None})
+    findings = outcome_labels()["findings"]
+    if kind in ("allow", "deny"):
         parts.append(f"Permit decision {decision}.")
+    elif kind in ("throttle", "keel_incomplete", "review"):
+        parts.append(str(findings[kind]))
+    elif kind == "other":
+        parts.append(str(findings["other"]).format(decision=decision))
     if verdicts.get("closure.dispatch_binding.v1") == "supported":
         parts.append("Recorded action matched the permit.")
     if verdicts.get("permit.revoked.v1") == "supported":
@@ -444,7 +457,7 @@ def _artifact_identity_lines(
         for label, names in _ACTION_LINES
         if (value := _lookup(source, names)) is not None
     ]
-    coverage_lines = _standing_approval_lines(source)
+    coverage_lines = _standing_approval_lines(source) + _classification_basis_lines(source)
     if action_lines or coverage_lines:
         lines.append(ReportLine("", structural=True))
         lines.append(ReportLine("Authorized action", structural=True))
@@ -478,6 +491,30 @@ def _artifact_identity_lines(
     return lines
 
 
+def _classification_basis_lines(source: dict[str, Any]) -> list[ReportLine]:
+    """Managed MCP tool classification lines (keel.mcp_classification_basis.v1).
+
+    Present only when the signed decision verified and its signed basis was
+    adjudicated. Never says Keel verified what the tool does.
+    """
+
+    view = source.get("classification_basis")
+    if not isinstance(view, dict):
+        return []
+    lines = [
+        ReportLine(f"  {statement}", provenance="SIGNED_FIELD")
+        for statement in view.get("statements") or []
+    ]
+    for item in view.get("does_not_establish") or []:
+        lines.append(
+            ReportLine(
+                f"    — does not establish: {item}",
+                provenance="DERIVED_VERIFICATION_RESULT",
+            )
+        )
+    return lines
+
+
 def _standing_approval_lines(source: dict[str, Any]) -> list[ReportLine]:
     """Admin-review line for a permit covered by a standing approval.
 
@@ -508,6 +545,9 @@ def _permit_report_title(artifact: dict[str, Any]) -> str:
     permit = artifact.get("permit")
     permit = permit if isinstance(permit, dict) else {}
     decision = str(permit.get("decision") or "").lower()
+    kind = outcome_class(permit)
+    if kind in {"throttle", "keel_incomplete"}:
+        return f"{outcome_labels()['titles'][kind]} — Verification Report"
     if decision == "deny":
         return "AI Action Denied — Verification Report"
     if decision in {"challenge", "review"}:

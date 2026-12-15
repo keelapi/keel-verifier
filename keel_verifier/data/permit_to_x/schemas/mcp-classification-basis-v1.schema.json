@@ -1,0 +1,230 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://keelapi.com/schemas/mcp-classification-basis-v1.schema.json",
+  "title": "Keel managed MCP tool classification basis v1",
+  "description": "Signed with every managed MCP Permit (Permit constraints key mcp_classification_basis_v1). States who classified the tool, what Keel checked, what it took on someone's word, how the project's unknown-tool setting applied and which rules were not evaluated. It never states that Keel verified what a tool does.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "tool", "classification", "unknown_tool_handling", "precedence", "spend_rules"],
+  "properties": {
+    "version": {"const": "keel.mcp_classification_basis.v1"},
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mcp_server_id",
+        "server_boundary_hash",
+        "tool_name",
+        "tool_schema_hash",
+        "tool_contract_hash",
+        "definition_last_listed_at"
+      ],
+      "properties": {
+        "mcp_server_id": {"type": "string", "minLength": 1, "maxLength": 64},
+        "server_boundary_hash": {"$ref": "#/$defs/nullable_sha256"},
+        "tool_name": {"type": "string", "minLength": 1, "maxLength": 255},
+        "tool_schema_hash": {
+          "oneOf": [{"type": "null"}, {"type": "string", "pattern": "^[0-9a-f]{64}$"}]
+        },
+        "tool_contract_hash": {"$ref": "#/$defs/nullable_sha256"},
+        "definition_last_listed_at": {"$ref": "#/$defs/nullable_instant"}
+      }
+    },
+    "classification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "assurance",
+        "access_level",
+        "risk_tags",
+        "declared_by",
+        "mapping_revision_hash",
+        "keel_checked",
+        "taken_on_word"
+      ],
+      "properties": {
+        "source": {
+          "enum": [
+            "keel_curated",
+            "keel_verified_facts",
+            "customer_described",
+            "customer_named_tool",
+            "unclassified"
+          ]
+        },
+        "assurance": {
+          "enum": ["keel_classification", "customer_policy", "human_mapped_review_only", "none"]
+        },
+        "access_level": {"enum": ["none", "read", "write", "admin", "unknown"]},
+        "risk_tags": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "spend",
+              "egress_external",
+              "data_export",
+              "code_exec",
+              "refund",
+              "pii_access",
+              "value_movement"
+            ]
+          }
+        },
+        "declared_by": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["principal_id", "declared_at"],
+              "properties": {
+                "principal_id": {"type": "string", "minLength": 1, "maxLength": 64},
+                "declared_at": {"$ref": "#/$defs/instant"}
+              }
+            }
+          ]
+        },
+        "mapping_revision_hash": {"$ref": "#/$defs/nullable_sha256"},
+        "keel_checked": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "tool_identity",
+              "server_boundary",
+              "tool_definition_matches_last_listing",
+              "call_arguments_bound",
+              "connector_identity",
+              "gateway_facts"
+            ]
+          }
+        },
+        "taken_on_word": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "tool_effect_described_by_customer_admin",
+              "personal_data_use_described_by_customer_admin"
+            ]
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"source": {"const": "customer_described"}}},
+          "then": {
+            "properties": {
+              "assurance": {"enum": ["customer_policy", "human_mapped_review_only"]},
+              "declared_by": {"type": "object"},
+              "mapping_revision_hash": {"type": "string"},
+              "taken_on_word": {"contains": {"const": "tool_effect_described_by_customer_admin"}}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"source": {"const": "unclassified"}}},
+          "then": {
+            "properties": {
+              "assurance": {"const": "none"},
+              "access_level": {"const": "unknown"},
+              "declared_by": {"type": "null"},
+              "mapping_revision_hash": {"type": "null"},
+              "taken_on_word": {"maxItems": 0}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"source": {"enum": ["keel_curated", "keel_verified_facts"]}}},
+          "then": {
+            "properties": {
+              "assurance": {"const": "keel_classification"},
+              "declared_by": {"type": "null"},
+              "mapping_revision_hash": {"type": "null"},
+              "taken_on_word": {"maxItems": 0}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"source": {"const": "customer_named_tool"}}},
+          "then": {
+            "properties": {
+              "assurance": {"const": "none"},
+              "access_level": {"const": "unknown"},
+              "declared_by": {"type": "null"},
+              "mapping_revision_hash": {"type": "null"}
+            }
+          }
+        }
+      ]
+    },
+    "unknown_tool_handling": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["handling", "setting_hash", "setting_revision"],
+      "properties": {
+        "handling": {"enum": ["not_applicable", "deny", "review"]},
+        "setting_hash": {"$ref": "#/$defs/nullable_sha256"},
+        "setting_revision": {"oneOf": [{"type": "null"}, {"type": "integer", "minimum": 1}]}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"handling": {"const": "review"}}},
+          "then": {
+            "properties": {
+              "setting_hash": {"type": "string"},
+              "setting_revision": {"type": "integer"}
+            }
+          }
+        }
+      ]
+    },
+    "precedence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["order", "category_rules", "rules_not_evaluated", "rules_applied_by_standing"],
+      "properties": {
+        "order": {"const": "keel.mcp_tool_precedence.v1"},
+        "category_rules": {
+          "enum": [
+            "evaluated_on_keel_facts",
+            "applied_where_they_might_apply",
+            "money_and_personal_data_applied_where_they_might_apply"
+          ]
+        },
+        "rules_not_evaluated": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"enum": ["spend_rules_for_tool_calls"]}
+        },
+        "rules_applied_by_standing": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["policy_id", "rule_index", "outcome", "description_present_not_used"],
+            "properties": {
+              "policy_id": {"type": "string", "minLength": 1, "maxLength": 64},
+              "rule_index": {"type": "integer", "minimum": 0},
+              "outcome": {"enum": ["deny", "review"]},
+              "description_present_not_used": {"type": "boolean"}
+            }
+          }
+        }
+      }
+    },
+    "spend_rules": {"const": "not_evaluated_for_tool_calls"}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "nullable_sha256": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/sha256"}]},
+    "instant": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$"
+    },
+    "nullable_instant": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/instant"}]}
+  }
+}

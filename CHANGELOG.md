@@ -1,5 +1,176 @@
 # Changelog
 
+## 3.46.0 (unreleased candidate)
+
+### Human outcome labels: throttle, Keel-side failure and provider failure
+
+Presentation only. No claim, verdict, trust decision, exit code or claim
+registry entry changes.
+
+- A signed `deny` whose reason is a rate-limit code (`budget.rate_limit_throttled`,
+  `budget_guardrail_rate_throttled`, `rate_limited`) or whose
+  `authorization_outcome` is `Throttle` is now labelled as a throttle: report
+  title "AI Action Throttled", status "Throttled by rate limit before
+  dispatch", and a summary that says it is a rate limit, not a policy denial.
+  The codes come from keel-api `THROTTLE_REASON_CODES` and the per-project
+  Permit rate limit (`permits.py`, `reason="rate_limited"`).
+- A Keel-side failure (`permit.timestamp_unavailable`,
+  `budget.evaluation_unavailable`, `budget.pricing_unavailable`,
+  `pricing_not_configured`, or an `authorization_outcome`/decision of `error`
+  or `held`) is labelled "Keel could not complete the decision", not "Denied".
+  `authorization_outcome` is read when present and tolerated when absent. A
+  decision other than allow, deny or review yields no schema-v1 human
+  artifact, and never an "authorized" sentence.
+- Provider receipt `failed` and `rolled_back` are no longer shown as
+  "Provider rejected": they read "Provider accepted, then reported failure"
+  and "Provider reported rollback", matching `provider_receipt_state_v1`
+  (where `failed` and `rolled_back` follow acceptance).
+- The text report's Finding now states review, throttle, Keel-side failure
+  and other non-ALLOW/DENY decisions instead of omitting them. "⚠ VIOLATION"
+  keeps its conditions: a throttle never raises it by itself.
+- keel-permit's pinned artifacts are untouched. The new labels live in the
+  verifier-owned `data/human_outcome_labels_v1.json`. The
+  `keel.permit_human_artifact.v1` schema still fixes a denial artifact's
+  title to "AI Action Denied" and its `lifecycle.status` enum, so the JSON
+  artifact keeps `title` "AI Action Denied", `status` "denied" for a throttle
+  or Keel-side failure, and `status` "provider_rejected" for `failed` and
+  `rolled_back` (the raw state stays in `outcome.provider_state`). The
+  distinction is carried by `state_label` and `summary.text`.
+- `--json`: `artifact.permit` gains `reason` and, when signed,
+  `authorization_outcome` (additive).
+- Permit packages whose packaged human view was rendered by an earlier
+  verifier for a throttle, Keel-side failure or failed/rolled-back provider
+  receipt will now report a `state_label`/`summary.text` mismatch.
+
+## 3.45.0 (unreleased candidate)
+
+### Generate Text v2: exact model-call Permits without a certified adapter
+
+- Vendor keel-permit 5c3b7e8 (keelapi/keel-permit#78) byte-for-byte through
+  `scripts/sync_permit_to_x_artifacts.py`: selector registry v26, fact
+  profiles v23, presentation registry v28, the
+  `generate-text-exact-facts-v2` schema and its synthetic vectors. Every
+  previously vendored artifact is byte-identical.
+- An AI Permit-to-Generate Text (AI-PTGT) issued under selector v26 binds the
+  provider, model and managed adapter, and needs no adapter certification. A
+  model call's body is final only at the gateway's pre-dispatch seal, so the
+  v2 fact profile declares `material_request_source:
+  sealed_final_request_hash`. For such a profile, `permit.material_request.v1`
+  is supported when the signed decision carries a `final_request_hash` and
+  every supplied dispatch digest equals it, disproved when one differs
+  (`PERMIT_MATERIAL_REQUEST_MISMATCH`), and `insufficient_evidence` when the
+  Permit was never sealed (`PERMIT_MATERIAL_REQUEST_NOT_SEALED`). Profiles
+  without the field are judged exactly as before. A v2 fact set that carries a
+  `certification_id`, a request digest or a raw prompt fails the schema.
+- `permit.generate_text_exact_request.v1` still names only Generate Text v1.
+  Declared on a v2 Permit, it is disproved
+  (`GENERATE_TEXT_EXACT_REQUEST_MISMATCH`).
+- Version consumers: the exact-Permit pin allowlist admits selector v26 and
+  fact profiles v23; presentation v28 is selector-exclusive to v26 (a Permit
+  issued under selector v1-v25 never reaches it and resolves exactly as
+  before), and the evidence-contract renderer uses v28 only for selector v26;
+  the work-chain selector and fact-profile ranges extend to v26/v23.
+- The release workflow pins the qualification corpus to keel-permit 5c3b7e8, the merged keelapi/keel-permit#78.
+
+## 3.44.0 (2026-12-09)
+
+### Voice-session attestations: schema v4
+
+- Voice-session attestations at schema v4 (`artifact_version` `1.3.0`) now
+  verify. Keel has issued this version since 2026-07-18; 3.43.1 and earlier
+  report `artifact_schema` and `chain_integrity` as "unsupported voice-session
+  attestation schema/version" for every such artifact.
+- Schema v4 is the v3 hash-only format with erasable identity. The verifier
+  applies every v3 rule and also requires, failing closed:
+  - `session_metadata.evidence_subject_ref` present, either `null` or a
+    non-empty string;
+  - every permit in `permits` to carry `custom_metadata_hash` (`null` or
+    `sha256:<64 lowercase hex>`) and no `custom_metadata`;
+  - a chain entry with `voice_wire_event_hash` to also carry
+    `voice_verified_key_id`, and the reverse; the hash must be
+    `sha256:<64 lowercase hex>` and the key id a non-empty string. Both fields
+    are optional and are covered by the entry's `content_hash`.
+- Signature, chain hashing, policy snapshot hash and RFC 3161 checks are the
+  same as for v3. Schema v1 and v3 artifacts verify exactly as before. Any
+  other `schema_version`, or a v4 artifact whose `artifact_version` is not
+  `1.3.0`, still fails `artifact_schema`.
+- New sample `sample/voice_session_export_v4.json`, built by Keel's own
+  attestation assembly code with a synthetic signing key and a real DigiCert
+  RFC 3161 receipt. It verifies with `--self-attested --no-tsa`, or with
+  `--public-key ed25519:AcCEzXimxmLlid18yOj1yxHBsFwvCDuavPwrIybTufo=` including
+  the timestamp check. Default trust rejects it.
+
+## 3.43.1 (2026-12-08)
+
+### TSA trust
+
+- Refreshed the release-pinned DigiCert CRL snapshots (Assured ID Root CA,
+  Trusted Root G4 and the Trusted G4 TimeStamping RSA4096 SHA256 2025 CA1).
+  Earlier snapshots stay in the bundle, so older timestamps keep verifying.
+  The bundle's CRL refresh deadline moves from 2026-12-16T16:40:26Z to
+  2026-12-23T16:40:26Z.
+
+## 3.43.0 (2026-12-04)
+
+### Live-capable v2 exact contracts (candidate, not published)
+
+- Vendors keel-permit 8e4a845 (candidate, unreleased) byte-for-byte through
+  `scripts/sync_permit_to_x_artifacts.py`: selector registry v25 (v24 with 54
+  v1 selectors replaced in place by v2), fact profiles v22 (every v21 profile
+  unchanged plus 54 v2 profiles), consequence registry v14, presentation
+  registry v27 (v26 plus 53 v2 profiles), review document templates v4, the
+  11 `<family>-exact-facts-v2` schemas and the synthetic
+  `live-environment-v2` fact vectors. Every previously vendored artifact is
+  byte-identical.
+- Exact Permits issued under selector v25 / fact profiles v22 now verify,
+  with embedded or compact contract pins. A v2 fact set records the provider
+  environment and admits `provider_live` beside the v1 sandbox value. The
+  Goal 3A, Stripe payout-account change, commerce, procurement/AP,
+  collections, insurance claims, Wave 5, coding workspace, release,
+  identity/security and ERP/CRM checks accept a v2 fact set only in one of two
+  shapes: live (`provider_live` with the non-demo flag values, for example
+  `target_is_dedicated_demo: false`, `record_is_synthetic: false`,
+  `stripe_livemode: true`) or sandbox (every v1 value). A live fact set that
+  claims a demo target, or a v2 version on an action without a v2 contract,
+  is `disproved`. A live collections notice, insurance claim decision or
+  insurance claim notice must name an ISO 3166 jurisdiction (`US`, `US-CA`)
+  and a live HubSpot portal must be `STANDARD`; a sandbox fact set keeps
+  `DEMO-NOT-A-REAL-JURISDICTION` and `DEVELOPER_TEST`. Amounts, value
+  conservation, allowlists and every other
+  check are unchanged, and v2 facts keep the five-minute signed preflight
+  window.
+- v1 facts are adjudicated exactly as before: a v1 fact set naming
+  `provider_live` still does not verify.
+- Presentation: a Permit issued under selector v25 resolves its title through
+  presentation registry v27 (for example "AI Permit-to-Transfer", AI-PTT, for
+  `keel.action.stripe_connect_transfer_send.v2`). v27 is selector-exclusive:
+  Permits issued under selector v1-v24 resolve to the same registry, digest
+  and title as in 3.42.0. The v22 cross-history aliases keep resolving through
+  presentation registry v24 under every selector. The v2 payout-account
+  change has no presentation profile and takes v27's generic title.
+- Review document templates v4 load like v3 (`REGISTRY_VERSION_V4`;
+  `LATEST_REGISTRY_VERSION` now names v4). v4 replaces the seven tailored
+  templates of live-capable semantics in place by their v2 retargets (r2); it
+  applies to Permits issued under selector v25. The v1-v3 registries are
+  unchanged and stay loadable.
+- Keel records the environment the gateway's signed preflight reported. The
+  verifier does not observe the provider account, and no v2 action has been
+  exercised against a live provider by Keel's certification harness.
+- The release workflow's qualification corpus is pinned to keel-permit
+  8e4a845, which must be published before this candidate can be released.
+
+## 3.42.0 (2026-12-02)
+
+- Managed MCP Permits: adjudicate the signed tool classification basis
+  (`keel.mcp_classification_basis.v1`, Permit constraints key
+  `mcp_classification_basis_v1`). The report states who classified the tool
+  (Keel's catalog, Keel with gateway facts, a customer admin's description, or
+  unclassified), the tool definition "as last listed at" its time, what was taken
+  on someone's word, how the project's unknown-tool setting applied, and that
+  spend rules are not evaluated for tool calls. It never says Keel checked what
+  a tool does. Strict per-artifact versioning: an unknown basis version makes
+  the permit decision `unverifiable_scope`; a malformed v1 block is `disproved`.
+
 ## 3.41.0 (2026-12-01)
 
 ### TSA revocation checks cover every certificate in the chain

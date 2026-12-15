@@ -20,7 +20,7 @@
       },
       "exact_request_binding_hash": "sha256:f3f3d6041f4af7c197e575ef5525e61aa92b21d04b171a005fa91046f778b15f",
       "exact_request_hash": "sha256:f3f3d6041f4af7c197e575ef5525e61aa92b21d04b171a005fa91046f778b15f",
-      "exact_request_hash_version": "mcp_review_exact_binding.v2",
+      "exact_request_hash_version": "mcp_review_exact_binding.v3",
       "exact_request_review_hash": "sha256:6d9df8606dacd7088dc4beb188bdcff4391a0688e9baa02d9af67e8d0cfd5042",
       "execution_permit_id": "12f978e1-3764-4bfb-8fa6-c75d47db3bf4",
       "idempotency_binding_hash": "sha256:8abda2d3535a84000465610c3da1ff17fd539adccafa15012d45239739787023",

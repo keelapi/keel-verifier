@@ -167,14 +167,20 @@ a requested fail-closed diagnostic failed, and `2` means invalid CLI usage.
 
 Voice-session attestation artifacts are auto-detected by a top-level
 `verifier_compatibility` block when passed to the legacy single-file verifier
-entry point. The verifier accepts both the original schema v1 artifact format
-(`artifact_version=1.0.0`, embedded canonical payload material) and main's
-current schema v3 hash-only format (`artifact_version=1.2.0`,
-`payload_materialization=hash_only`):
+entry point. The verifier accepts the original schema v1 artifact format
+(`artifact_version=1.0.0`, embedded canonical payload material), the schema v3
+hash-only format (`artifact_version=1.2.0`,
+`payload_materialization=hash_only`), and schema v4 (`artifact_version=1.3.0`),
+which Keel has issued since 2026-07-18. Schema v4 is v3 with erasable identity:
+the session names its subject only through `session_metadata.evidence_subject_ref`,
+and each permit carries `custom_metadata_hash` instead of `custom_metadata`.
+A schema v4 chain entry for a verified voice event may also carry
+`voice_wire_event_hash` with `voice_verified_key_id`.
 
 ```bash
 python -m keel_verifier sample/voice_session_export.json --self-attested --no-tsa
 python -m keel_verifier sample/voice_session_export_v3.json --self-attested --no-tsa
+python -m keel_verifier sample/voice_session_export_v4.json --self-attested --no-tsa
 ```
 
 For these artifacts, the verifier checks the session chain's per-event hash

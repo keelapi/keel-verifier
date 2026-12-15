@@ -93,6 +93,7 @@ from keel_verifier.canonical.permit_binding import (
     nested_request_keys_outside_binding,
 )
 from keel_verifier import standing_approval as _standing_approval
+from keel_verifier import classification_basis as _classification_basis
 from keel_verifier.verdicts import (
     ClaimVerdict,
     VERDICT_SCHEMA_ID,
@@ -162,6 +163,7 @@ VOICE_ATTESTATION_ARTIFACT_SCHEMA = "keel.voice.attestation.phase_a"
 VOICE_ATTESTATION_ARTIFACT_VERSION_BY_SCHEMA = {
     1: "1.0.0",
     3: "1.2.0",
+    4: "1.3.0",
 }
 SUPPORTED_VOICE_ATTESTATION_SCHEMA_VERSIONS = frozenset(
     VOICE_ATTESTATION_ARTIFACT_VERSION_BY_SCHEMA
@@ -170,6 +172,7 @@ VOICE_ATTESTATION_CANONICALIZATION_PROFILE = "keel.canonical_json.attestation_ar
 VOICE_ATTESTATION_CHAIN_GENESIS_HASH = (
     "sha256:" + hashlib.sha256(b"keel-voice-session-artifact-chain-genesis-v1").hexdigest()
 )
+_VOICE_ATTESTATION_SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 KEELAPI_COMPLIANCE_KEYS_URL = "https://api.keelapi.com/v1/compliance/keys"
 KEELAPI_CHECKPOINT_PUBLIC_KEY_URL = "https://api.keelapi.com/v1/integrity/checkpoint-public-key"
 GITHUB_TRUST_ROOT_URL = (
@@ -208,6 +211,7 @@ SUPPORTED_SELF_ATTESTING_BUNDLE_SCHEMA_VERSIONS = frozenset(
 _LEGACY_SPLIT_EXPORT_WARNING_EMITTED = False
 QUOTA_RESERVATION_LINKAGE_CLAIM_NAME = "quota.reservation_linkage.v1"
 BUDGET_PARTITION_LEDGER_CLAIM_NAME = "budget.partition_ledger.v1"
+BUDGET_PARTITION_LEDGER_V2_CLAIM_NAME = "budget.partition_ledger.v2"
 RESERVATION_LINKAGE_TRUST_ORDER = {
     "keel_self_signed_unanchored": 10,
     "keel_attested_unsigned": 20,
@@ -328,6 +332,7 @@ def _single_subject_claim(
     message: str,
     evidence: list[str] | None = None,
     required: bool = True,
+    semantics: list[dict[str, Any]] | None = None,
 ) -> ClaimVerdict:
     return ClaimVerdict(
         name=name,
@@ -345,6 +350,7 @@ def _single_subject_claim(
         reason_code=reason_code,
         message=message,
         evidence=list(evidence or []),
+        semantics=semantics,
     )
 
 
@@ -1986,6 +1992,429 @@ def _adjudicate_budget_partition_ledger_v1(
             evidence=["bundle.body.budget_allocation_events"],
         )
     ]
+
+
+def _budget_partition_ledger_v2_claim(
+    *,
+    verdict: str,
+    reason_code: str,
+    message: str,
+) -> list[ClaimVerdict]:
+    return [
+        _single_subject_claim(
+            BUDGET_PARTITION_LEDGER_V2_CLAIM_NAME,
+            subject_type="budget_allocation_events",
+            subject_id="signed_conservation_chain",
+            verdict=verdict,
+            reason_code=reason_code,
+            message=message,
+            evidence=[
+                "bundle.body.budget_allocation_events",
+                "bundle.body.budget_partition_ledger_head",
+                "trust_root",
+            ],
+            semantics=[],
+        )
+    ]
+
+
+def _ledger_v2_nonnegative_integer(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value
+
+
+def _ledger_v2_limit_pair(value: Any) -> tuple[int, int] | None:
+    if not isinstance(value, Mapping):
+        return None
+    money = _ledger_v2_nonnegative_integer(value.get("usd_micros"))
+    calls = _ledger_v2_nonnegative_integer(value.get("calls"))
+    if money is None or calls is None:
+        return None
+    return money, calls
+
+
+def _adjudicate_budget_partition_ledger_v2(
+    export_document: Mapping[str, Any],
+    *,
+    key_manifest_source: str | None,
+) -> list[ClaimVerdict]:
+    raw_events = export_document.get("budget_allocation_events")
+    head = export_document.get("budget_partition_ledger_head")
+    if not isinstance(raw_events, list) and not isinstance(head, Mapping):
+        return []
+    events = [dict(event) for event in raw_events or [] if isinstance(event, Mapping)]
+    has_v2_event = any(
+        isinstance(event.get("conservation"), Mapping)
+        and event["conservation"].get("version") == "keel.budget_partition_event.v2"
+        for event in events
+    )
+    if not has_v2_event and not isinstance(head, Mapping):
+        return []
+    if not events or not isinstance(head, Mapping):
+        return _budget_partition_ledger_v2_claim(
+            verdict="insufficient_evidence",
+            reason_code="BUDGET_PARTITION_LEDGER_V2_HEAD_MISSING",
+            message="signed allocation ledger head or event rows are missing",
+        )
+
+    sequenced: list[tuple[int, dict[str, Any]]] = []
+    for event in events:
+        seq = event.get("seq")
+        if isinstance(seq, bool) or not isinstance(seq, int) or seq < 1:
+            return _budget_partition_ledger_v2_claim(
+                verdict="disproved",
+                reason_code="BUDGET_PARTITION_LEDGER_V2_SEQUENCE_INVALID",
+                message="allocation ledger sequence numbers must be positive integers",
+            )
+        sequenced.append((seq, event))
+    sequenced.sort(key=lambda item: item[0])
+    expected_seq = 1
+    for seq, _event in sequenced:
+        if seq > expected_seq:
+            return _budget_partition_ledger_v2_claim(
+                verdict="disproved",
+                reason_code="BUDGET_PARTITION_LEDGER_V2_SEQUENCE_MISSING",
+                message=f"allocation ledger is missing sequence number {expected_seq}",
+            )
+        if seq < expected_seq:
+            return _budget_partition_ledger_v2_claim(
+                verdict="disproved",
+                reason_code="BUDGET_PARTITION_LEDGER_V2_SEQUENCE_DUPLICATE",
+                message=f"allocation ledger repeats sequence number {seq}",
+            )
+        expected_seq += 1
+    declared_last = head.get("last_seq")
+    declared_count = head.get("event_count")
+    actual_last = sequenced[-1][0]
+    if (
+        isinstance(declared_last, bool)
+        or not isinstance(declared_last, int)
+        or isinstance(declared_count, bool)
+        or not isinstance(declared_count, int)
+    ):
+        return _budget_partition_ledger_v2_claim(
+            verdict="disproved",
+            reason_code="BUDGET_PARTITION_LEDGER_V2_HEAD_INVALID",
+            message="signed allocation ledger head has invalid sequence metadata",
+        )
+    if declared_last > actual_last or declared_count > len(sequenced):
+        return _budget_partition_ledger_v2_claim(
+            verdict="disproved",
+            reason_code="BUDGET_PARTITION_LEDGER_V2_SEQUENCE_MISSING",
+            message=f"allocation ledger is missing sequence number {actual_last + 1}",
+        )
+    if declared_last != actual_last or declared_count != len(sequenced):
+        return _budget_partition_ledger_v2_claim(
+            verdict="disproved",
+            reason_code="BUDGET_PARTITION_LEDGER_V2_HEAD_INVALID",
+            message="signed allocation ledger head count does not match its rows",
+        )
+
+    if head.get("version") != "keel.budget_partition_ledger_head.v2":
+        return _budget_partition_ledger_v2_claim(
+            verdict="disproved",
+            reason_code="BUDGET_PARTITION_LEDGER_V2_HEAD_INVALID",
+            message="allocation ledger head version is unsupported",
+        )
+    if (
+        head.get("signature_profile") != "keel.ed25519.sha256_rfc8785.v1"
+        or head.get("first_seq") != 1
+    ):
+        return _budget_partition_ledger_v2_claim(
+            verdict="disproved",
+            reason_code="BUDGET_PARTITION_LEDGER_V2_HEAD_INVALID",
+            message="allocation ledger head profile or first sequence is invalid",
+        )
+    signature = head.get("signature")
+    canonical_hash = head.get("canonical_hash")
+    key_id = head.get("issuer_key_id")
+    signed_at = _parse_iso_or_none(head.get("signed_at"))
+    if not all(isinstance(value, str) and value for value in (signature, canonical_hash, key_id)):
+        return _budget_partition_ledger_v2_claim(
+            verdict="disproved",
+            reason_code="BUDGET_PARTITION_LEDGER_V2_SIGNATURE_INVALID",
+            message="allocation ledger head signature fields are incomplete",
+        )
+    unsigned_head = dict(head)
+    unsigned_head.pop("signature", None)
+    unsigned_head.pop("canonical_hash", None)
+    expected_canonical_hash = _content_hash(rfc8785.dumps(unsigned_head))
+    if canonical_hash != expected_canonical_hash or signed_at is None:
+        return _budget_partition_ledger_v2_claim(
+            verdict="disproved",
+            reason_code="BUDGET_PARTITION_LEDGER_V2_SIGNATURE_INVALID",
+            message="allocation ledger head canonical hash is invalid",
+        )
+    candidates, key_error = _permit_binding_key_candidates(
+        key_manifest_source=key_manifest_source,
+        signing_time=signed_at,
+    )
+    public_key, key_error = _select_pinned_trust_key(
+        candidates,
+        key_id=str(key_id),
+        purpose=PERMIT_BINDING_SIGNING_PURPOSE,
+        signing_time=signed_at,
+    )
+    if public_key is None or not _verify_ed25519(
+        public_key,
+        str(canonical_hash).encode("utf-8"),
+        str(signature),
+    ):
+        return _budget_partition_ledger_v2_claim(
+            verdict="disproved",
+            reason_code="BUDGET_PARTITION_LEDGER_V2_SIGNATURE_INVALID",
+            message=key_error or "allocation ledger head signature does not verify",
+        )
+
+    expected_previous = "sha256:" + "0" * 64
+    chain_mismatch = False
+    for _seq, event in sequenced:
+        if event.get("previous_event_hash") != expected_previous:
+            chain_mismatch = True
+        payload = dict(event)
+        declared_event_hash = payload.pop("event_hash", None)
+        actual_event_hash = _content_hash(rfc8785.dumps(payload))
+        if declared_event_hash != actual_event_hash:
+            chain_mismatch = True
+        if isinstance(declared_event_hash, str):
+            expected_previous = declared_event_hash
+        else:
+            chain_mismatch = True
+            expected_previous = actual_event_hash
+    if chain_mismatch or head.get("head_hash") != expected_previous:
+        return _budget_partition_ledger_v2_claim(
+            verdict="disproved",
+            reason_code="BUDGET_PARTITION_LEDGER_V2_SIGNED_HEAD_MISMATCH",
+            message="allocation ledger rows do not match the signed chain head",
+        )
+
+    allocations: dict[str, dict[str, Any]] = {}
+    roots: dict[str, tuple[int, int]] = {}
+    spent: dict[str, list[int]] = {}
+    partition_event_count = 0
+    for seq, event in sequenced:
+        conservation = event.get("conservation")
+        if not isinstance(conservation, Mapping):
+            if str(event.get("transition") or "").startswith("partition_"):
+                return _budget_partition_ledger_v2_claim(
+                    verdict="disproved",
+                    reason_code="BUDGET_PARTITION_LEDGER_V2_EVENT_INVALID",
+                    message=f"partition event {seq} has no conservation payload",
+                )
+            continue
+        if conservation.get("version") != "keel.budget_partition_event.v2":
+            continue
+        partition_event_count += 1
+        root_id = conservation.get("root_allocation_id")
+        allocation_id = conservation.get("child_allocation_id")
+        parent_id = conservation.get("parent_allocation_id")
+        movement = conservation.get("movement")
+        root_budget = _ledger_v2_limit_pair(conservation.get("root_budget"))
+        child_remainder = _ledger_v2_limit_pair(conservation.get("child_remainder"))
+        if not (
+            isinstance(root_id, str)
+            and root_id
+            and isinstance(allocation_id, str)
+            and allocation_id
+            and isinstance(movement, Mapping)
+            and root_budget is not None
+            and child_remainder is not None
+            and isinstance(conservation.get("child_agent_id"), str)
+            and event.get("allocation_id") == allocation_id
+        ):
+            return _budget_partition_ledger_v2_claim(
+                verdict="disproved",
+                reason_code="BUDGET_PARTITION_LEDGER_V2_EVENT_INVALID",
+                message=f"partition event {seq} has invalid identities or limits",
+            )
+        kind = movement.get("kind")
+        moved = _ledger_v2_limit_pair(movement)
+        if moved is None:
+            return _budget_partition_ledger_v2_claim(
+                verdict="disproved",
+                reason_code="BUDGET_PARTITION_LEDGER_V2_EVENT_INVALID",
+                message=f"partition event {seq} has invalid movement amounts",
+            )
+        money, calls = moved
+        if kind == "root":
+            if parent_id is not None or allocation_id != root_id or allocation_id in allocations:
+                return _budget_partition_ledger_v2_claim(
+                    verdict="disproved",
+                    reason_code="BUDGET_PARTITION_LEDGER_V2_EVENT_INVALID",
+                    message=f"partition root event {seq} is inconsistent",
+                )
+            if child_remainder != root_budget or moved != root_budget:
+                return _budget_partition_ledger_v2_claim(
+                    verdict="disproved",
+                    reason_code="BUDGET_PARTITION_LEDGER_V2_ROOT_TOTAL_INVALID",
+                    message=f"partition root event {seq} does not establish its full budget",
+                )
+            roots[root_id] = root_budget
+            spent[root_id] = [0, 0]
+            allocations[allocation_id] = {
+                "root": root_id,
+                "parent": None,
+                "agent": conservation["child_agent_id"],
+                "remaining": [money, calls],
+                "active": True,
+            }
+            continue
+        if not isinstance(parent_id, str) or parent_id not in allocations:
+            return _budget_partition_ledger_v2_claim(
+                verdict="disproved",
+                reason_code="BUDGET_PARTITION_LEDGER_V2_PARENT_MISSING",
+                message=f"partition event {seq} references a missing parent allocation",
+            )
+        parent = allocations[parent_id]
+        if parent["root"] != root_id or root_budget != roots.get(root_id):
+            return _budget_partition_ledger_v2_claim(
+                verdict="disproved",
+                reason_code="BUDGET_PARTITION_LEDGER_V2_ROOT_MISMATCH",
+                message=f"partition event {seq} crosses root budgets",
+            )
+        if conservation.get("parent_agent_id") != parent["agent"]:
+            return _budget_partition_ledger_v2_claim(
+                verdict="disproved",
+                reason_code="BUDGET_PARTITION_LEDGER_V2_PARENT_MISSING",
+                message=f"partition event {seq} names the wrong parent agent",
+            )
+        parent_remainder = _ledger_v2_limit_pair(conservation.get("parent_remainder"))
+        if parent_remainder is None:
+            return _budget_partition_ledger_v2_claim(
+                verdict="disproved",
+                reason_code="BUDGET_PARTITION_LEDGER_V2_EVENT_INVALID",
+                message=f"partition event {seq} has no running parent remainder",
+            )
+        if kind == "allocate":
+            if allocation_id in allocations or not parent["active"]:
+                return _budget_partition_ledger_v2_claim(
+                    verdict="disproved",
+                    reason_code="BUDGET_PARTITION_LEDGER_V2_EVENT_INVALID",
+                    message=f"partition allocation event {seq} reuses an allocation",
+                )
+            if money > parent["remaining"][0] or calls > parent["remaining"][1]:
+                return _budget_partition_ledger_v2_claim(
+                    verdict="disproved",
+                    reason_code="BUDGET_PARTITION_LEDGER_V2_PARENT_EXHAUSTED",
+                    message=(f"partition event {seq} gives a child more than its parent remainder"),
+                )
+            parent["remaining"][0] -= money
+            parent["remaining"][1] -= calls
+            if tuple(parent["remaining"]) != parent_remainder or child_remainder != moved:
+                return _budget_partition_ledger_v2_claim(
+                    verdict="disproved",
+                    reason_code="BUDGET_PARTITION_LEDGER_V2_REMAINDER_INVALID",
+                    message=f"partition allocation event {seq} has a false remainder",
+                )
+            allocations[allocation_id] = {
+                "root": root_id,
+                "parent": parent_id,
+                "agent": conservation["child_agent_id"],
+                "remaining": [money, calls],
+                "active": True,
+            }
+        elif kind == "spend":
+            child = allocations.get(allocation_id)
+            if (
+                child is None
+                or not child["active"]
+                or child["agent"] != conservation["child_agent_id"]
+                or child["parent"] != parent_id
+            ):
+                return _budget_partition_ledger_v2_claim(
+                    verdict="disproved",
+                    reason_code="BUDGET_PARTITION_LEDGER_V2_EVENT_INVALID",
+                    message=f"partition spend event {seq} references an inactive child",
+                )
+            if money > child["remaining"][0] or calls > child["remaining"][1]:
+                return _budget_partition_ledger_v2_claim(
+                    verdict="disproved",
+                    reason_code="BUDGET_PARTITION_LEDGER_V2_SPEND_EXCEEDED",
+                    message=f"partition spend event {seq} exceeds the child slice",
+                )
+            child["remaining"][0] -= money
+            child["remaining"][1] -= calls
+            spent[root_id][0] += money
+            spent[root_id][1] += calls
+            if (
+                tuple(child["remaining"]) != child_remainder
+                or tuple(parent["remaining"]) != parent_remainder
+            ):
+                return _budget_partition_ledger_v2_claim(
+                    verdict="disproved",
+                    reason_code="BUDGET_PARTITION_LEDGER_V2_REMAINDER_INVALID",
+                    message=f"partition spend event {seq} has a false remainder",
+                )
+        elif kind == "release":
+            child = allocations.get(allocation_id)
+            if (
+                child is None
+                or not child["active"]
+                or child["parent"] != parent_id
+                or child["agent"] != conservation["child_agent_id"]
+            ):
+                return _budget_partition_ledger_v2_claim(
+                    verdict="disproved",
+                    reason_code="BUDGET_PARTITION_LEDGER_V2_EVENT_INVALID",
+                    message=f"partition release event {seq} references an invalid child",
+                )
+            if tuple(child["remaining"]) != moved:
+                return _budget_partition_ledger_v2_claim(
+                    verdict="disproved",
+                    reason_code="BUDGET_PARTITION_LEDGER_V2_RELEASE_INVALID",
+                    message=(
+                        f"partition release event {seq} returns more or less than "
+                        "the child's unused remainder"
+                    ),
+                )
+            parent["remaining"][0] += money
+            parent["remaining"][1] += calls
+            child["remaining"] = [0, 0]
+            child["active"] = False
+            if tuple(parent["remaining"]) != parent_remainder or child_remainder != (0, 0):
+                return _budget_partition_ledger_v2_claim(
+                    verdict="disproved",
+                    reason_code="BUDGET_PARTITION_LEDGER_V2_REMAINDER_INVALID",
+                    message=f"partition release event {seq} has a false remainder",
+                )
+        else:
+            return _budget_partition_ledger_v2_claim(
+                verdict="disproved",
+                reason_code="BUDGET_PARTITION_LEDGER_V2_EVENT_INVALID",
+                message=f"partition event {seq} has unsupported movement kind {kind!r}",
+            )
+
+    for root_id, root_budget in roots.items():
+        remaining_money = sum(
+            row["remaining"][0] for row in allocations.values() if row["root"] == root_id
+        )
+        remaining_calls = sum(
+            row["remaining"][1] for row in allocations.values() if row["root"] == root_id
+        )
+        if (
+            remaining_money + spent[root_id][0] != root_budget[0]
+            or remaining_calls + spent[root_id][1] != root_budget[1]
+        ):
+            return _budget_partition_ledger_v2_claim(
+                verdict="disproved",
+                reason_code="BUDGET_PARTITION_LEDGER_V2_ROOT_TOTAL_INVALID",
+                message=f"final allocation totals do not match root budget {root_id}",
+            )
+    if not roots or partition_event_count == 0:
+        return _budget_partition_ledger_v2_claim(
+            verdict="insufficient_evidence",
+            reason_code="BUDGET_PARTITION_LEDGER_V2_EVENTS_MISSING",
+            message="signed ledger contains no conserved partition events",
+        )
+    return _budget_partition_ledger_v2_claim(
+        verdict="supported",
+        reason_code="BUDGET_PARTITION_LEDGER_V2_CONSERVED",
+        message=(
+            f"verified {partition_event_count} conserved partition events across "
+            f"{len(roots)} root budget(s)"
+        ),
+    )
 
 
 def _compute_record_hash(
@@ -8301,6 +8730,28 @@ def _adjudicate_permit_decision_v1(
         from .decision_context import present_context
 
         binding_message += ". " + present_context(context)
+    # Managed MCP classification basis (keel.mcp_classification_basis.v1),
+    # signed inside the Permit constraints. Strict per-artifact version
+    # interpretation: an unknown version is refused, never reinterpreted.
+    basis_block = _classification_basis.block_from_constraints(
+        canonical_payload.get("constraints")
+    )
+    if basis_block is not None:
+        try:
+            _classification_basis.adjudicate(basis_block)
+        except _classification_basis.ClassificationBasisError as exc:
+            return _permit_claim(
+                PERMIT_DECISION_CLAIM_NAME,
+                subject_type="permit_decision",
+                subject_id=permit_id,
+                verdict=exc.verdict,
+                reason_code=exc.reason_code,
+                message=exc.message,
+                evidence=[
+                    evidence_path,
+                    f"canonical_payload.constraints.{_classification_basis.CONSTRAINT_KEY}",
+                ],
+            )
     if _standing_approval.is_covered_reason(canonical_payload.get("reason")):
         statement = _standing_approval.coverage_statement(
             receipt=standing_receipt,
@@ -10727,6 +11178,11 @@ _PERMIT_VIEW_CANONICAL_FIELDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("policy", ("policy_id", "reason")),
     ("subject", ("subject_id",)),
     ("account", ("account_id",)),
+    # The signed reason code on its own, even when ``policy`` holds the
+    # policy id: the human view tells a throttle or a Keel-side failure from
+    # a policy denial by it. ``authorization_outcome`` is read when signed.
+    ("reason", ("reason",)),
+    ("authorization_outcome", ("authorization_outcome",)),
 )
 
 _PERMIT_VIEW_V2_FIELDS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -10741,6 +11197,11 @@ _PERMIT_VIEW_V2_FIELDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("policy", ("policy_id", "reason")),
     ("subject", ("subject_id",)),
     ("account", ("account_id",)),
+    # The signed reason code on its own, even when ``policy`` holds the
+    # policy id: the human view tells a throttle or a Keel-side failure from
+    # a policy denial by it. ``authorization_outcome`` is read when signed.
+    ("reason", ("reason",)),
+    ("authorization_outcome", ("authorization_outcome",)),
 )
 
 _PERMIT_V2_SLOT_CLAIMS: tuple[str, ...] = (
@@ -10823,6 +11284,16 @@ def _attach_permit_view(
                 coverage = _standing_approval_permit_view(export_document)
                 if coverage is not None:
                     view["standing_approval"] = coverage
+                basis_block = _classification_basis.block_from_constraints(
+                    canonical.get("constraints")
+                )
+                if basis_block is not None:
+                    try:
+                        view["classification_basis"] = _classification_basis.adjudicate(
+                            basis_block
+                        ).as_dict()
+                    except _classification_basis.ClassificationBasisError:
+                        pass
                 artifact["permit"] = view
                 return
 
@@ -16971,6 +17442,10 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
                     bundle_context=bundle_context,
                 ),
                 *_adjudicate_budget_partition_ledger_v1(body),
+                *_adjudicate_budget_partition_ledger_v2(
+                    body,
+                    key_manifest_source=_key_manifest_source_for_args(args),
+                ),
             ]
         if exact_profile == "keel.mcp_review_journey/v1":
             artifact["evidence_trust"] = _evidence_trust_label(args)
@@ -19062,7 +19537,7 @@ TSA_TRUST_BUNDLE_V1_PATH = (
     / "tsa_trust_bundle_v1.json"
 )
 TSA_TRUST_BUNDLE_V1_HASH = (
-    "sha256:3d9e9d157342b4113e67b9c1c77782ec1a0de1bb5debd7aef64bef936dcaaebf"
+    "sha256:2123ad4de00f6999369f783adece0cae44e9fa4f920de9178dde53339c83775b"
 )
 
 
@@ -20322,19 +20797,63 @@ def _is_voice_attestation_artifact(value: Any) -> bool:
     )
 
 
+def _voice_attestation_v4_identity_error(artifact: Mapping[str, Any]) -> str | None:
+    """Schema v4 (artifact 1.3.0) keeps erasable identity out of the artifact.
+
+    The session names its subject only through ``evidence_subject_ref`` and each
+    permit carries ``custom_metadata_hash`` in place of the v3 ``custom_metadata``.
+    """
+    metadata = artifact.get("session_metadata")
+    if not isinstance(metadata, Mapping) or "evidence_subject_ref" not in metadata:
+        return "schema v4 session_metadata must carry evidence_subject_ref"
+    subject_ref = metadata.get("evidence_subject_ref")
+    if subject_ref is not None and (not isinstance(subject_ref, str) or not subject_ref):
+        return "schema v4 session_metadata.evidence_subject_ref is invalid"
+    permits = artifact.get("permits")
+    if not isinstance(permits, Mapping):
+        return "schema v4 permits must be an object"
+    parent = permits.get("parent_session_permit")
+    children = permits.get("child_tool_call_permits")
+    if not isinstance(children, list):
+        return "schema v4 permits.child_tool_call_permits must be an array"
+    entries = ([] if parent is None else [parent]) + children
+    for permit in entries:
+        if not isinstance(permit, Mapping):
+            return "schema v4 permit entry is invalid"
+        if "custom_metadata" in permit:
+            return "schema v4 permit embeds custom_metadata"
+        if "custom_metadata_hash" not in permit:
+            return "schema v4 permit must carry custom_metadata_hash"
+        metadata_hash = permit.get("custom_metadata_hash")
+        if metadata_hash is not None and (
+            not isinstance(metadata_hash, str)
+            or not _VOICE_ATTESTATION_SHA256_RE.fullmatch(metadata_hash)
+        ):
+            return "schema v4 permit custom_metadata_hash is invalid"
+    return None
+
+
 def _verify_voice_attestation_schema(artifact: Mapping[str, Any]) -> dict[str, Any]:
     schema_version = artifact.get("schema_version")
     expected_artifact_version = VOICE_ATTESTATION_ARTIFACT_VERSION_BY_SCHEMA.get(schema_version)
-    return _voice_attestation_check(
-        "artifact_schema",
+    supported = (
         # v1 is the original voice-session artifact with embedded canonical payloads;
-        # v3 is main's hash-only materialization. Both use the same signature
-        # and chain hash primitives, but their top-level artifact versions differ.
+        # v3 is the hash-only materialization; v4 is v3 with erasable identity
+        # (evidence_subject_ref, permit custom_metadata_hash). All use the same
+        # signature and chain hash primitives, but their artifact versions differ.
         expected_artifact_version is not None
         and artifact.get("artifact_version") == expected_artifact_version
         and artifact.get("schema") == VOICE_ATTESTATION_ARTIFACT_SCHEMA
         and schema_version in SUPPORTED_VOICE_ATTESTATION_SCHEMA_VERSIONS
-        and artifact.get("canonicalization_profile") == VOICE_ATTESTATION_CANONICALIZATION_PROFILE,
+        and artifact.get("canonicalization_profile") == VOICE_ATTESTATION_CANONICALIZATION_PROFILE
+    )
+    if supported and schema_version == 4:
+        identity_error = _voice_attestation_v4_identity_error(artifact)
+        if identity_error is not None:
+            return _voice_attestation_check("artifact_schema", False, identity_error)
+    return _voice_attestation_check(
+        "artifact_schema",
+        supported,
         "unsupported voice-session attestation schema/version",
     )
 
@@ -20478,7 +20997,36 @@ def _verify_voice_attestation_chain_v1(artifact: Mapping[str, Any]) -> dict[str,
     }
 
 
+def _voice_attestation_v4_wire_binding_error(item: Mapping[str, Any]) -> str | None:
+    """Optional v4 binding of a verified voice atom to its accepted wire form."""
+    has_hash = "voice_wire_event_hash" in item
+    has_key = "voice_verified_key_id" in item
+    if not has_hash and not has_key:
+        return None
+    if not (has_hash and has_key):
+        return "voice_wire_event_hash and voice_verified_key_id must appear together"
+    wire_hash = item.get("voice_wire_event_hash")
+    if not isinstance(wire_hash, str) or not _VOICE_ATTESTATION_SHA256_RE.fullmatch(wire_hash):
+        return "voice_wire_event_hash is invalid"
+    key_id = item.get("voice_verified_key_id")
+    if not isinstance(key_id, str) or not key_id:
+        return "voice_verified_key_id is invalid"
+    return None
+
+
 def _verify_voice_attestation_chain_v3(artifact: Mapping[str, Any]) -> dict[str, Any]:
+    return _verify_voice_attestation_chain_hash_only(artifact, schema_version=3)
+
+
+def _verify_voice_attestation_chain_v4(artifact: Mapping[str, Any]) -> dict[str, Any]:
+    return _verify_voice_attestation_chain_hash_only(artifact, schema_version=4)
+
+
+def _verify_voice_attestation_chain_hash_only(
+    artifact: Mapping[str, Any],
+    *,
+    schema_version: int,
+) -> dict[str, Any]:
     chain = artifact.get("chain")
     if not isinstance(chain, list):
         return _voice_attestation_check("chain_integrity", False, "chain must be an array")
@@ -20497,8 +21045,16 @@ def _verify_voice_attestation_chain_v3(artifact: Mapping[str, Any]) -> dict[str,
             return _voice_attestation_check(
                 "chain_integrity",
                 False,
-                f"chain entry {index} embeds payload material in schema v3",
+                f"chain entry {index} embeds payload material in schema v{schema_version}",
             )
+        if schema_version >= 4:
+            wire_error = _voice_attestation_v4_wire_binding_error(item)
+            if wire_error is not None:
+                return _voice_attestation_check(
+                    "chain_integrity",
+                    False,
+                    f"chain entry {index} {wire_error}",
+                )
         if item.get("payload_materialization") != "hash_only":
             return _voice_attestation_check(
                 "chain_integrity",
@@ -20564,6 +21120,8 @@ def _verify_voice_attestation_chain(artifact: Mapping[str, Any]) -> dict[str, An
         return _verify_voice_attestation_chain_v1(artifact)
     if schema_version == 3:
         return _verify_voice_attestation_chain_v3(artifact)
+    if schema_version == 4:
+        return _verify_voice_attestation_chain_v4(artifact)
     return _voice_attestation_check(
         "chain_integrity",
         False,
