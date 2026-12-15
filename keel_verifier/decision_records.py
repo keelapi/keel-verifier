@@ -138,6 +138,8 @@ def _approval(entry, decision, related, key_for):
             return _answer(False, "Standing approval and individual review evidence conflict."), False
         evidence = standing_approval.coverage_view(payload, None)
         evidence["method"] = "standing_approval"
+        if payload.get("decision") != "allow":
+            return _answer(False, "The signed decision is not an allow. A standing approval does not apply to it.", evidence), True
         return _answer(True, evidence=evidence), True
     attrs = decision.get("resource_attributes_json") or {}
     citation = attrs.get("mcp_review_resume_v1") or {}
@@ -331,7 +333,10 @@ def _authority_answer(entry, payload, authority, depth, *, authority_keys, publi
         return _answer(False, "Grant proof differs from the signed decision.", evidence), None, False
     requested_action = chain["required_pack_inputs"]["requested_action"]
     if not _requested_action_matches_signed_decision(requested_action, payload):
-        return _answer(False, "Grant proof names an action other than the signed decision's.", evidence), None, False
+        reason = "Grant proof names an action other than the signed decision's."
+        if str(payload.get("action_name") or "").strip().lower() == "mcp.tool.call" and not payload.get("exact_action"):
+            reason = "Authority not checkable: this permit predates the signed exact action."
+        return _answer(False, reason, evidence), None, False
     document = {
         "permit": payload,
         "authority_chain": chain["authority_chain"],
