@@ -4740,9 +4740,12 @@ def _adjudicate_permit_authority_chain_v1(
                     evidence=["authority_edges.payload.budget_partition.allocated_usd_micros"],
                 )
 
+        child_depth = payload["creation_policy"]["remaining_depth"]
         if (
-            payload["creation_policy"]["remaining_depth"]
-            >= previous["creation_policy"]["remaining_depth"]
+            not isinstance(child_depth, int)
+            or isinstance(child_depth, bool)
+            or child_depth < 0
+            or child_depth >= previous["creation_policy"]["remaining_depth"]
         ):
             return _authority_chain_claim(
                 input_doc=input_doc,

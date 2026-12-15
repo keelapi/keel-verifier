@@ -20,6 +20,7 @@ from keel_verifier.verifier import (
     _verify_ed25519,
     _adjudicate_authority_edge_revocation_v1,
     _adjudicate_permit_authority_chain_v1,
+    _authority_canonical_action_verb,
     verify_decision_handoff,
     verify_decision_refusal,
     verify_dispatch_attempt,
@@ -271,6 +272,41 @@ def _initiator_answer(identity):
     )
 
 
+_ACTION_NAME_VERB_ALIASES = {
+    "agent.create_child": "agent.create_child",
+    "ai.generate": "ai_generate",
+    "payment.execute": "payment_execute",
+}
+
+
+def _requested_action_matches_signed_decision(requested_action, payload) -> bool:
+    """Bind the pack's requested action to the signed decision's action.
+
+    The pack carries the action the grant chain is checked against. It must
+    name the signed ``action_name``, and its verb must follow from that name
+    (or, for an MCP tool call, from the signed tool), never from the pack alone.
+    """
+    if not isinstance(requested_action, dict):
+        return False
+    kind = requested_action.get("kind")
+    action_name = str(payload.get("action_name") or "").strip().lower()
+    if not isinstance(kind, str) or requested_action.get("permit_action_name") != payload.get("action_name"):
+        return False
+    kind = _authority_canonical_action_verb(kind)
+    if action_name == "mcp.tool.call":
+        signed_tool = (payload.get("exact_action") or {}).get("tool")
+        return (
+            isinstance(signed_tool, str)
+            and requested_action.get("tool_name") == signed_tool
+            and kind in {"mcp.tool.call", "payment_execute"}
+        )
+    expected = {
+        _authority_canonical_action_verb(_ACTION_NAME_VERB_ALIASES.get(action_name, action_name)),
+        _authority_canonical_action_verb(action_name.replace(".", "_")),
+    }
+    return kind in expected
+
+
 def _authority_answer(entry, payload, authority, depth, *, authority_keys, public_key):
     proof = entry.get("authority_proof")
     evidence = {"authority": authority, "depth": depth}
@@ -293,12 +329,15 @@ def _authority_answer(entry, payload, authority, depth, *, authority_keys, publi
         or chain["authority_chain"]["payload"] != authority.get("chain")
     ):
         return _answer(False, "Grant proof differs from the signed decision.", evidence), None, False
+    requested_action = chain["required_pack_inputs"]["requested_action"]
+    if not _requested_action_matches_signed_decision(requested_action, payload):
+        return _answer(False, "Grant proof names an action other than the signed decision's.", evidence), None, False
     document = {
         "permit": payload,
         "authority_chain": chain["authority_chain"],
         "authority_edges": edges,
         "resolution_time": payload["issued_at"],
-        "requested_action": chain["required_pack_inputs"]["requested_action"],
+        "requested_action": requested_action,
         "action_class_map": authority_keys["action_class_map"],
         "edge_status_events": [event["signed_event"] for event in status_events],
     }
