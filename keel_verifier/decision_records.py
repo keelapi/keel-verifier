@@ -138,6 +138,8 @@ def _approval(entry, decision, related, key_for):
             return _answer(False, "Standing approval and individual review evidence conflict."), False
         evidence = standing_approval.coverage_view(payload, None)
         evidence["method"] = "standing_approval"
+        if payload.get("decision") != "allow":
+            return _answer(False, "The signed decision is not an allow. A standing approval does not apply to it.", evidence), True
         return _answer(True, evidence=evidence), True
     attrs = decision.get("resource_attributes_json") or {}
     citation = attrs.get("mcp_review_resume_v1") or {}

@@ -85,6 +85,7 @@ import rfc8785 as _rfc8785
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey as _Ed
 
 from keel_verifier.cli import _print_human, main as _cli_main
+from keel_verifier.decision_records import _approval
 from keel_verifier.verifier import VerifyResult
 
 
@@ -125,3 +126,12 @@ def test_cli_top_line_states_a_signed_deny_review_or_throttle_decision():
         _print_human(result, "x.json", stream)
         assert stream.getvalue().splitlines()[0] == expected, decision
 
+
+def test_standing_approval_is_not_satisfied_on_a_refusal():
+    payload = {"permit_id": "x", "project_id": "p", "decision": "deny", "reason": "platform_safety_floor.standing_approval_covered"}
+    answer, integrity = _approval({"approval": None}, {"canonical_payload": payload}, {}, lambda *_: None)
+    assert answer["verdict"] == "not_covered"
+    assert integrity is True
+    payload["decision"] = "allow"
+    answer, _ = _approval({"approval": None}, {"canonical_payload": payload}, {}, lambda *_: None)
+    assert answer["verdict"] == "verified"
