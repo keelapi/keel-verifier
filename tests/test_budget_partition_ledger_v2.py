@@ -118,7 +118,12 @@ def _trust_root(tmp_path: Path, private: Ed25519PrivateKey) -> Path:
     return path
 
 
-def _head(events: list[dict], private: Ed25519PrivateKey) -> dict:
+def _head(
+    events: list[dict],
+    private: Ed25519PrivateKey,
+    *,
+    freshness_challenge: str | None = None,
+) -> dict:
     unsigned = {
         "version": "keel.budget_partition_ledger_head.v2",
         "project_id": PROJECT_ID,
@@ -130,6 +135,8 @@ def _head(events: list[dict], private: Ed25519PrivateKey) -> dict:
         "signature_profile": "keel.ed25519.sha256_rfc8785.v1",
         "issuer_key_id": _key_id(private),
     }
+    if freshness_challenge is not None:
+        unsigned["freshness_challenge"] = freshness_challenge
     canonical_hash = _digest(unsigned)
     return {
         **unsigned,
@@ -193,9 +200,20 @@ def _sibling_document() -> tuple[dict, Ed25519PrivateKey]:
     }, private
 
 
-def _claim(document: dict, trust_root: Path):
+def _claim(
+    document: dict,
+    trust_root: Path,
+    *,
+    expected_freshness_challenge: str | None = None,
+    minimum_last_sequence: int | None = None,
+):
     adjudicate = getattr(verifier, "_adjudicate_budget_partition_ledger_v2")
-    claims = adjudicate(document, key_manifest_source=str(trust_root))
+    claims = adjudicate(
+        document,
+        key_manifest_source=str(trust_root),
+        expected_freshness_challenge=expected_freshness_challenge,
+        minimum_last_sequence=minimum_last_sequence,
+    )
     assert len(claims) == 1
     return claims[0].to_dict()
 
@@ -320,3 +338,144 @@ def test_signed_slices_require_matching_inspection_evidence(tmp_path):
     document, private = _sibling_document()
     with pytest.raises(ValueError):
         verify_allowance(document, {}, {}, str(_trust_root(tmp_path, private)))
+
+
+def test_f1_matching_export_challenge_proves_freshness(tmp_path: Path) -> None:
+    document, private = _sibling_document()
+    challenge = "f1_ledger_freshness_challenge_0123456789abcdef"
+    document["budget_partition_ledger_head"] = _head(
+        document["budget_allocation_events"],
+        private,
+        freshness_challenge=challenge,
+    )
+
+    claim = _claim(
+        document,
+        _trust_root(tmp_path, private),
+        expected_freshness_challenge=challenge,
+    )
+
+    assert claim["verdict"] == "supported"
+    assert claim["epistemic_state"]["freshness"] == "proven"
+
+
+def test_f2_different_export_challenge_is_rejected(tmp_path: Path) -> None:
+    document, private = _sibling_document()
+    document["budget_partition_ledger_head"] = _head(
+        document["budget_allocation_events"],
+        private,
+        freshness_challenge="f2_original_challenge_0123456789abcdef",
+    )
+
+    claim = _claim(
+        document,
+        _trust_root(tmp_path, private),
+        expected_freshness_challenge="f2_different_challenge_0123456789abcdef",
+    )
+
+    assert claim["verdict"] == "disproved"
+    assert (
+        claim["reason_code"]
+        == "BUDGET_PARTITION_LEDGER_V2_FRESHNESS_CHALLENGE_MISMATCH"
+    )
+
+
+def test_f2_expected_challenge_requires_a_signed_head(tmp_path: Path) -> None:
+    _document, private = _sibling_document()
+
+    claim = _claim(
+        {},
+        _trust_root(tmp_path, private),
+        expected_freshness_challenge="f2_missing_head_challenge_0123456789abcdef",
+    )
+
+    assert claim["verdict"] == "insufficient_evidence"
+    assert claim["reason_code"] == "BUDGET_PARTITION_LEDGER_V2_HEAD_MISSING"
+
+
+def test_f3_older_signed_export_rejects_a_new_challenge(tmp_path: Path) -> None:
+    old, private = _sibling_document()
+    old["budget_partition_ledger_head"] = _head(
+        old["budget_allocation_events"],
+        private,
+        freshness_challenge="f3_old_challenge_0123456789abcdef",
+    )
+    root, first, second = old["budget_allocation_events"]
+    spend_first = _event(
+        seq=4,
+        previous_hash=second["event_hash"],
+        allocation_id=first["allocation_id"],
+        parent_allocation_id=ROOT_ID,
+        parent_agent_id=ROOT_AGENT,
+        child_agent_id=first["conservation"]["child_agent_id"],
+        kind="spend",
+        money=1,
+        calls=1,
+        parent_money=0,
+        parent_calls=0,
+        child_money=59,
+        child_calls=5,
+    )
+    spend_second = _event(
+        seq=5,
+        previous_hash=spend_first["event_hash"],
+        allocation_id=second["allocation_id"],
+        parent_allocation_id=ROOT_ID,
+        parent_agent_id=ROOT_AGENT,
+        child_agent_id=second["conservation"]["child_agent_id"],
+        kind="spend",
+        money=1,
+        calls=1,
+        parent_money=0,
+        parent_calls=0,
+        child_money=39,
+        child_calls=3,
+    )
+    newer_events = [root, first, second, spend_first, spend_second]
+    newer_head = _head(
+        newer_events,
+        private,
+        freshness_challenge="f3_current_challenge_0123456789abcdef",
+    )
+    assert (
+        newer_head["last_seq"]
+        == old["budget_partition_ledger_head"]["last_seq"] + 2
+    )
+
+    claim = _claim(
+        old,
+        _trust_root(tmp_path, private),
+        expected_freshness_challenge="f3_current_challenge_0123456789abcdef",
+    )
+
+    assert claim["verdict"] == "disproved"
+    assert (
+        claim["reason_code"]
+        == "BUDGET_PARTITION_LEDGER_V2_FRESHNESS_CHALLENGE_MISMATCH"
+    )
+
+
+def test_f4_export_without_challenge_reports_not_checked(tmp_path: Path) -> None:
+    document, private = _sibling_document()
+
+    claim = _claim(document, _trust_root(tmp_path, private))
+
+    assert claim["verdict"] == "supported"
+    assert claim["epistemic_state"]["freshness"] == "not_checked"
+    assert claim["epistemic_state"]["freshness"] != "proven"
+
+
+def test_f5_minimum_last_sequence_floor(tmp_path: Path) -> None:
+    document, private = _sibling_document()
+    trust = _trust_root(tmp_path, private)
+
+    met = _claim(document, trust, minimum_last_sequence=3)
+    assert met["verdict"] == "supported"
+    assert met["epistemic_state"]["freshness"] == "floor_met"
+
+    below = _claim(document, trust, minimum_last_sequence=4)
+    assert below["verdict"] == "disproved"
+    assert (
+        below["reason_code"]
+        == "BUDGET_PARTITION_LEDGER_V2_FRESHNESS_FLOOR_NOT_MET"
+    )
