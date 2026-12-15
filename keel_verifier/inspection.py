@@ -727,3 +727,68 @@ def check_history(observation: dict, leases: dict, statuses: dict, chains: dict,
     overruns = [{"lease_id": lease_id, "observed_commits": count, "allocated_uses": leases[lease_id]["uses"]}
                 for lease_id, count in sorted(counts.items()) if count > leases[lease_id]["uses"]]
     return unbound, overruns
+
+
+def verify_allowance(ledger: dict, evidence: dict, trust: dict, manifest: str) -> dict:
+    """Join one closed site export to one signed parent and its direct slices."""
+    from .verifier import _adjudicate_budget_partition_ledger_v2
+
+    require(verify_inspection_export(evidence, trust)["verdict"] == "verified",
+            "invalid or incomplete offline evidence")
+    claims = _adjudicate_budget_partition_ledger_v2(ledger, key_manifest_source=manifest)
+    require(len(claims) == 1 and claims[0].to_dict()["verdict"] == "supported",
+            "allocation conservation was not verified")
+    project = trust["project"]
+    require(ledger["budget_partition_ledger_head"]["project_id"] == project, "ledger project mismatch")
+    bundle = evidence["payload"]
+    leases = {item["lease"]["payload"]["holder"]: item["lease"]["payload"] for item in bundle["leases"]}
+    require(bool(leases) and set(leases) == set(trust["allocations"]), "missing helper")
+    roots, slices, debits = [], {}, {}
+    for event in ledger["budget_allocation_events"]:
+        require(event["project_id"] == project, "event project mismatch")
+        part = event.get("conservation")
+        if part is None:
+            continue
+        move = part["movement"]
+        amount = (move["usd_micros"], move["calls"])
+        holder = part["child_agent_id"]
+        allocation = part["child_allocation_id"]
+        if move["kind"] == "root":
+            roots.append((allocation, amount))
+        elif move["kind"] == "allocate":
+            require(holder in leases and holder not in slices, "duplicate or unknown helper")
+            pin = leases[holder]["allocation"]
+            require(allocation == pin["allocation_id"] and part["parent_allocation_id"] == pin["parent_allocation_id"]
+                    and amount == (pin["cap_usd_micros"], pin["cap_calls"]), "helper slice mismatch")
+            slices[holder] = amount
+            remainder = part["parent_remainder"]
+        elif move["kind"] == "spend":
+            ref = event["idempotency_key"]
+            require(ref not in debits, "duplicate ledger debit")
+            debits[ref] = (holder, allocation, amount)
+        else:
+            raise ValueError("unexpected movement in closed site allowance")
+    require(len(roots) == 1 and set(slices) == set(leases), "incomplete allocation tree")
+    root_id, root = roots[0]
+    require(all(l["allocation"]["parent_allocation_id"] == root_id for l in leases.values()),
+            "not direct siblings")
+    allocated = tuple(map(sum, zip(*slices.values())))
+    free = (remainder["usd_micros"], remainder["calls"])
+    require(root == (trust["budget_usd_micros"], trust["budget"])
+            and free[1] == bundle["unallocated"]
+            and tuple(map(sum, zip(allocated, free))) == root, "parent totals disagree")
+    costs, refusals = [], 0
+    for report in bundle["reports"]:
+        row = report["payload"]
+        if row["decision"] == "allow":
+            holder = row["holder"]
+            cost = row["cost_usd_micros"]
+            require(debits.pop("inspection:" + digest(report), None)
+                    == (holder, leases[holder]["allocation"]["allocation_id"], (cost, 1)),
+                    "missing or changed offline debit")
+            costs.append(cost)
+        elif row["reason"] == "insufficient_ai_budget":
+            refusals += 1
+    require(not debits, "unmatched ledger debit")
+    return dict(root=root, slices=allocated, unallocated=free,
+                spent=(sum(costs), len(costs)), refusals=refusals)
