@@ -10,6 +10,9 @@ from keel_verifier.verifier import (
     verify_attestation_artifact,
     verify_checkpoint,
     verify_closure_record,
+    verify_decision_handoff,
+    verify_decision_refusal,
+    verify_dispatch_attempt,
     verify_delegation_denied_correctly,
     verify_export_walk_events,
 )
@@ -31,13 +34,16 @@ __all__ = [
     "verify_attestation_artifact",
     "verify_checkpoint",
     "verify_closure_record",
+    "verify_decision_handoff",
+    "verify_decision_refusal",
+    "verify_dispatch_attempt",
     "verify_delegation_denied_correctly",
     "verify_export_walk_events",
     "verify_work_chain_pack",
     "__version__",
 ]
 
-_SOURCE_TREE_VERSION = "3.46.0"
+_SOURCE_TREE_VERSION = "3.47.0"
 
 try:
     __version__ = _metadata_version("keel-verifier")

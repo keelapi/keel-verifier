@@ -1,0 +1,170 @@
+import base64
+from copy import deepcopy
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+import rfc8785
+
+from keel_verifier.decision_records import QUESTIONS, _authority_answer, _initiator_answer, verify_decision_record_pack
+from keel_verifier.verifier import _canonical_json_bytes, verify_dispatch_attempt
+from standing_approval_vectors import sign_payload, signing_key
+
+
+def _sign_record(record):
+    key, public = signing_key()
+    digest = "sha256:" + hashlib.sha256(rfc8785.dumps(record)).hexdigest()
+    return {
+        "record": record,
+        "digest": digest,
+        "signature": "ed25519:" + base64.b64encode(key.sign(digest.encode("ascii"))).decode("ascii"),
+    }, public
+
+
+def test_pack_reports_missing_evidence_and_rejects_nested_dispatch_tampering():
+    data = json.loads((Path(__file__).parent / "fixtures/decision_binding_v9.json").read_text())
+    decision = sign_payload(data["decision"]["canonical_payload"])
+    attrs = data["decision"]["resource_attributes_json"]
+    decision["resource_attributes_json"] = attrs
+    payload = decision["canonical_payload"]
+    attempt = data["dispatch_attempt"]["record"]
+    attempt["key_id"] = payload["binding_key_id"]
+    attempt["decision_digest"] = "sha256:" + decision["binding_canonical_hash"]
+    send, _ = _sign_record(attempt)
+    window = {
+        "kind": "keel.decision_record_pack.v1",
+        "key_id": payload["binding_key_id"],
+        "project_id": payload["project_id"],
+        "from": payload["issued_at"],
+        "to": payload["expires_at"],
+        "trust_roots": {"keys": []},
+        "related_decisions": {},
+        "records": [{
+            "id": payload["permit_id"],
+            "kind": "decision",
+            "coverage": "signed",
+            "decision": decision,
+            "fact_openings": {},
+            "opening_coverage": "withheld",
+            "approval": None,
+            "attempts": [{"send": send}],
+        }],
+    }
+    pack, public = _sign_record(window)
+    result = verify_decision_record_pack(pack, public_key=public)
+    assert result.ok, result.error
+    answers = result.artifact["records"][0]["answers"]
+    assert set(answers) == set(QUESTIONS)
+    assert answers["decided_first"]["verdict"] == "verified"
+    assert answers["authority"]["verdict"] == "not_covered"
+    assert answers["outcome"]["verdict"] == "not_covered"
+    assert not verify_decision_record_pack(pack, public_key=None).ok
+
+    altered = deepcopy(window)
+    altered["records"][0]["attempts"][0]["send"]["record"]["destination"] = "changed.example"
+    resigned, _ = _sign_record(altered)
+    assert not verify_decision_record_pack(resigned, public_key=public).ok
+
+
+@pytest.mark.parametrize(
+    ("case", "reason"),
+    [
+        ("valid", None),
+        ("forged", "authority_chain.edge_signature_invalid"),
+        ("expired", "authority_chain.expired_at_resolution"),
+        ("revoked", "authority_edge_revocation.edge_revoked_at_or_before_resolution"),
+        ("over_depth", "authority_chain.remaining_depth_not_strict"),
+    ],
+)
+def test_decision_pack_checks_grant_edges_against_independent_keys(case, reason):
+    from test_authority_chain_v1 import _signed_edge_status_event, _two_edge_authority_export
+
+    document, authority_keys = _two_edge_authority_export(
+        parent_resources={}, child_resources={},
+        parent_remaining_depth=0 if case == "over_depth" else 1,
+    )
+    edges = document["authority_edges"]
+    project_id = edges[0]["payload"]["project_id"]
+    authority_keys.update(project_id=project_id, action_class_map=document["action_class_map"])
+    if case == "forged":
+        edges[-1]["signature"] = edges[0]["signature"]
+    revocations = []
+    signer, public_key = signing_key()
+    if case == "revoked":
+        revocations.append({"signed_event": _signed_edge_status_event(
+            private_key=signer, account_id=project_id, edge_digest=edges[-1]["edge_digest"],
+            revoked_at="2026-06-02T12:00:00Z",
+        )})
+    payload = {
+        **document["permit"], "project_id": project_id, "action_name": "execute",
+        "issued_at": "2027-01-01T00:00:00Z" if case == "expired" else document["resolution_time"],
+    }
+    entry = {"authority_proof": {
+        "permit_id": payload["permit_id"],
+        "authority_chain_proofs": [
+            {
+                "claim": "permit.authority_chain.v1",
+                "authority_chain": document["authority_chain"],
+                "authority_edges": edges,
+                "required_pack_inputs": {"requested_action": {
+                    **document["requested_action"], "permit_action_name": "execute",
+                }},
+            },
+            {"claim": "authority.edge_revocation.v1", "edge_revoke_events": revocations},
+        ],
+    }}
+    authority = {"grant_digest": edges[-1]["edge_digest"], "chain": document["authority_chain"]["payload"]}
+    answer, _, integrity = _authority_answer(
+        entry, payload, authority, 1, authority_keys=authority_keys, public_key=public_key,
+    )
+    assert integrity is (reason is None), answer
+    assert answer.get("reason") == reason
+    unsigned_keys_answer, _, _ = _authority_answer(
+        entry, payload, authority, 1, authority_keys=None, public_key=public_key,
+    )
+    assert unsigned_keys_answer["verdict"] == "not_covered"
+
+
+def test_no_human_initiator_reports_service():
+    answer = _initiator_answer({
+        "owner_id": "owner", "owning_team_id": "team", "initiator_id": "child",
+        "human_initiator_status": "no_human_initiator", "service_initiator_id": "parent",
+    })
+    assert answer["verdict"] == "verified"
+    assert answer["reason"].startswith("No human initiator.")
+    assert answer["evidence"]["service_initiator_id"] == "parent"
+
+
+
+def test_reviewed_send_must_bind_a_prior_signed_approval():
+    fixture = Path(__file__).parent / "fixtures/decision_binding_v9.json"
+    data = json.loads(fixture.read_text())
+    payload = data["decision"]["canonical_payload"]
+    payload["decision"] = "challenge"
+    decision = sign_payload(payload)
+    decision["resource_attributes_json"] = data["decision"]["resource_attributes_json"]
+    key, public = signing_key()
+    approval = {
+        "event_type": "permit.challenge_approved",
+        "permit_id": payload["permit_id"],
+        "project_id": payload["project_id"],
+        "decision_at": payload["issued_at"],
+        "from_decision": "challenge",
+        "to_decision": "allow",
+    }
+    digest = hashlib.sha256(_canonical_json_bytes(approval)).hexdigest()
+    approval["signature"] = base64.b64encode(key.sign(digest.encode("ascii"))).decode("ascii")
+    record = data["dispatch_attempt"]["record"]
+    record["key_id"] = payload["binding_key_id"]
+    record["decision_digest"] = "sha256:" + decision["binding_canonical_hash"]
+    record["approval_digest"] = "sha256:" + digest
+    attempt, _ = _sign_record(record)
+    assert verify_dispatch_attempt(
+        attempt, decision=decision, public_key=public, approval={"signed_event": approval},
+    ).ok
+    assert not verify_dispatch_attempt(attempt, decision=decision, public_key=public).ok
+    approval["to_decision"] = "deny"
+    assert not verify_dispatch_attempt(
+        attempt, decision=decision, public_key=public, approval={"signed_event": approval},
+    ).ok
