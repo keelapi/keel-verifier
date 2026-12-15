@@ -5,7 +5,17 @@
 2. A delegated edge may not carry a negative remaining depth.
 """
 
-from keel_verifier.decision_records import _authority_answer
+import base64 as _b64
+import hashlib as _hashlib
+import io as _io
+import json as _json
+
+import rfc8785 as _rfc8785
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey as _Ed
+
+from keel_verifier.cli import _print_human, main as _cli_main
+from keel_verifier.decision_records import _approval, _authority_answer
+from keel_verifier.verifier import VerifyResult
 from keel_verifier.verifier import _authority_chain_payload_for_edges, _authority_sha256_hex, _authority_rfc8785_bytes
 from standing_approval_vectors import signing_key
 import test_authority_chain_v1 as t
@@ -75,19 +85,6 @@ def test_negative_remaining_depth_is_not_verified():
 
 
 # --- Follow-up review (Dec 14) -------------------------------------------------
-
-import base64 as _b64
-import hashlib as _hashlib
-import io as _io
-import json as _json
-
-import rfc8785 as _rfc8785
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey as _Ed
-
-from keel_verifier.cli import _print_human, main as _cli_main
-from keel_verifier.decision_records import _approval
-from keel_verifier.verifier import VerifyResult
-
 
 def _signed_refusal(tmp_path, reason_code):
     signer = _Ed.from_private_bytes(bytes([42]) * 32)
