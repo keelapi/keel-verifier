@@ -333,6 +333,7 @@ def _single_subject_claim(
     evidence: list[str] | None = None,
     required: bool = True,
     semantics: list[dict[str, Any]] | None = None,
+    epistemic_state: dict[str, str] | None = None,
 ) -> ClaimVerdict:
     return ClaimVerdict(
         name=name,
@@ -351,6 +352,7 @@ def _single_subject_claim(
         message=message,
         evidence=list(evidence or []),
         semantics=semantics,
+        epistemic_state=epistemic_state,
     )
 
 
@@ -1999,6 +2001,7 @@ def _budget_partition_ledger_v2_claim(
     verdict: str,
     reason_code: str,
     message: str,
+    freshness: str | None = None,
 ) -> list[ClaimVerdict]:
     return [
         _single_subject_claim(
@@ -2014,6 +2017,9 @@ def _budget_partition_ledger_v2_claim(
                 "trust_root",
             ],
             semantics=[],
+            epistemic_state=(
+                {"freshness": freshness} if freshness is not None else None
+            ),
         )
     ]
 
@@ -2038,10 +2044,21 @@ def _adjudicate_budget_partition_ledger_v2(
     export_document: Mapping[str, Any],
     *,
     key_manifest_source: str | None,
+    expected_freshness_challenge: str | None = None,
+    minimum_last_sequence: int | None = None,
 ) -> list[ClaimVerdict]:
     raw_events = export_document.get("budget_allocation_events")
     head = export_document.get("budget_partition_ledger_head")
     if not isinstance(raw_events, list) and not isinstance(head, Mapping):
+        if (
+            expected_freshness_challenge is not None
+            or minimum_last_sequence is not None
+        ):
+            return _budget_partition_ledger_v2_claim(
+                verdict="insufficient_evidence",
+                reason_code="BUDGET_PARTITION_LEDGER_V2_HEAD_MISSING",
+                message="signed allocation ledger head or event rows are missing",
+            )
         return []
     events = [dict(event) for event in raw_events or [] if isinstance(event, Mapping)]
     has_v2_event = any(
@@ -2188,6 +2205,42 @@ def _adjudicate_budget_partition_ledger_v2(
             reason_code="BUDGET_PARTITION_LEDGER_V2_SIGNED_HEAD_MISMATCH",
             message="allocation ledger rows do not match the signed chain head",
         )
+
+    if expected_freshness_challenge is not None and head.get(
+        "freshness_challenge"
+    ) != expected_freshness_challenge:
+        return _budget_partition_ledger_v2_claim(
+            verdict="disproved",
+            reason_code="BUDGET_PARTITION_LEDGER_V2_FRESHNESS_CHALLENGE_MISMATCH",
+            message="signed allocation ledger head does not match the expected freshness challenge",
+        )
+    if minimum_last_sequence is not None:
+        if (
+            isinstance(minimum_last_sequence, bool)
+            or not isinstance(minimum_last_sequence, int)
+            or minimum_last_sequence < 1
+        ):
+            return _budget_partition_ledger_v2_claim(
+                verdict="disproved",
+                reason_code="BUDGET_PARTITION_LEDGER_V2_FRESHNESS_FLOOR_INVALID",
+                message="minimum allocation ledger sequence must be a positive integer",
+            )
+        if declared_last < minimum_last_sequence:
+            return _budget_partition_ledger_v2_claim(
+                verdict="disproved",
+                reason_code="BUDGET_PARTITION_LEDGER_V2_FRESHNESS_FLOOR_NOT_MET",
+                message=(
+                    "signed allocation ledger head ends at sequence "
+                    f"{declared_last}, below required floor {minimum_last_sequence}"
+                ),
+            )
+    freshness = (
+        "proven"
+        if expected_freshness_challenge is not None
+        else "floor_met"
+        if minimum_last_sequence is not None
+        else "not_checked"
+    )
 
     allocations: dict[str, dict[str, Any]] = {}
     roots: dict[str, tuple[int, int]] = {}
@@ -2414,6 +2467,7 @@ def _adjudicate_budget_partition_ledger_v2(
             f"verified {partition_event_count} conserved partition events across "
             f"{len(roots)} root budget(s)"
         ),
+        freshness=freshness,
     )
 
 
@@ -17445,6 +17499,12 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
                 *_adjudicate_budget_partition_ledger_v2(
                     body,
                     key_manifest_source=_key_manifest_source_for_args(args),
+                    expected_freshness_challenge=getattr(
+                        args, "ledger_freshness_challenge", None
+                    ),
+                    minimum_last_sequence=getattr(
+                        args, "ledger_minimum_last_sequence", None
+                    ),
                 ),
             ]
         if exact_profile == "keel.mcp_review_journey/v1":
@@ -22508,6 +22568,21 @@ def main(argv: list[str] | None = None) -> int:
     p_export.add_argument(
         "--expected-public-key",
         help="ed25519:<base64> public key the export must be signed with.",
+    )
+    p_export.add_argument(
+        "--ledger-freshness-challenge",
+        help=(
+            "Fresh value sent with the export request; require the signed allocation "
+            "ledger head to carry this exact value."
+        ),
+    )
+    p_export.add_argument(
+        "--ledger-minimum-last-sequence",
+        type=int,
+        help=(
+            "Reject a signed allocation ledger head whose last sequence is below "
+            "this trusted floor."
+        ),
     )
     _add_key_manifest_args(p_export)
     p_export.set_defaults(func=cmd_export)
