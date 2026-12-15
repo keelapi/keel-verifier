@@ -311,3 +311,12 @@ def test_v1_adjudicator_is_unchanged() -> None:
     claim = source(deepcopy(document))[0].to_dict()
     assert claim["name"] == "budget.partition_ledger.v1"
     assert claim["verdict"] == "supported"
+
+
+def test_signed_slices_require_matching_inspection_evidence(tmp_path):
+    import pytest
+    from keel_verifier.inspection import verify_allowance
+
+    document, private = _sibling_document()
+    with pytest.raises(ValueError):
+        verify_allowance(document, {}, {}, str(_trust_root(tmp_path, private)))
