@@ -300,6 +300,7 @@ PROFILE_DRIVEN_CLAIMS = frozenset(
         "permit.mcp_governance_interpretation.v1",
         "permit.mcp_structural_hold_evidence.v1",
         "permit.mcp_dispatch_eligibility.v1",
+        "budget.partition_ledger.v2",
     }
 )
 

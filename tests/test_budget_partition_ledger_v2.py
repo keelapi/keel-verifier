@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import base64
 from copy import deepcopy
-from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
@@ -229,24 +228,24 @@ def test_c3_changed_amount_breaks_signed_chain(tmp_path: Path) -> None:
 
 def test_c4_child_cannot_exceed_parent_remainder(tmp_path: Path) -> None:
     document, private = _sibling_document()
-    root = document["budget_allocation_events"][0]
+    root, parent = document["budget_allocation_events"][:2]
     over = _event(
-        seq=2,
-        previous_hash=root["event_hash"],
+        seq=3,
+        previous_hash=parent["event_hash"],
         allocation_id="10000000-0000-0000-0000-000000000004",
-        parent_allocation_id=ROOT_ID,
-        parent_agent_id=ROOT_AGENT,
+        parent_allocation_id=parent["allocation_id"],
+        parent_agent_id=parent["conservation"]["child_agent_id"],
         child_agent_id="20000000-0000-0000-0000-000000000004",
         kind="allocate",
-        money=101,
-        calls=11,
-        parent_money=-1,
-        parent_calls=-1,
-        child_money=101,
-        child_calls=11,
+        money=61,
+        calls=7,
+        parent_money=0,
+        parent_calls=0,
+        child_money=61,
+        child_calls=7,
     )
-    document["budget_allocation_events"] = [root, over]
-    document["budget_partition_ledger_head"] = _head([root, over], private)
+    document["budget_allocation_events"] = [root, parent, over]
+    document["budget_partition_ledger_head"] = _head([root, parent, over], private)
     claim = _claim(document, _trust_root(tmp_path, private))
     assert claim["verdict"] == "disproved"
     assert claim["reason_code"] == "BUDGET_PARTITION_LEDGER_V2_PARENT_EXHAUSTED"
