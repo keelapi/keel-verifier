@@ -2002,7 +2002,16 @@ def _budget_partition_ledger_v2_claim(
     reason_code: str,
     message: str,
     freshness: str | None = None,
+    helper_count: str | None = None,
+    helper_count_summary: str | None = None,
 ) -> list[ClaimVerdict]:
+    epistemic_state: dict[str, str] = {}
+    if freshness is not None:
+        epistemic_state["freshness"] = freshness
+    if helper_count is not None:
+        epistemic_state["helper_count"] = helper_count
+    if helper_count_summary is not None:
+        epistemic_state["helper_count_summary"] = helper_count_summary
     return [
         _single_subject_claim(
             BUDGET_PARTITION_LEDGER_V2_CLAIM_NAME,
@@ -2017,9 +2026,7 @@ def _budget_partition_ledger_v2_claim(
                 "trust_root",
             ],
             semantics=[],
-            epistemic_state=(
-                {"freshness": freshness} if freshness is not None else None
-            ),
+            epistemic_state=epistemic_state or None,
         )
     ]
 
@@ -2038,6 +2045,23 @@ def _ledger_v2_limit_pair(value: Any) -> tuple[int, int] | None:
     if money is None or calls is None:
         return None
     return money, calls
+
+
+def _ledger_v2_helpers(value: Any) -> int | None:
+    if not isinstance(value, Mapping) or "helpers" not in value:
+        return None
+    return _ledger_v2_nonnegative_integer(value.get("helpers"))
+
+
+def _ledger_v2_event_records_helpers(conservation: Mapping[str, Any]) -> bool:
+    values = [
+        conservation.get("root_budget"),
+        conservation.get("movement"),
+        conservation.get("child_remainder"),
+    ]
+    if conservation.get("parent_allocation_id") is not None:
+        values.append(conservation.get("parent_remainder"))
+    return all(_ledger_v2_helpers(value) is not None for value in values)
 
 
 def _adjudicate_budget_partition_ledger_v2(
@@ -2242,8 +2266,25 @@ def _adjudicate_budget_partition_ledger_v2(
         else "not_checked"
     )
 
+    partition_payloads = [
+        event["conservation"]
+        for _seq, event in sequenced
+        if isinstance(event.get("conservation"), Mapping)
+        and event["conservation"].get("version")
+        == "keel.budget_partition_event.v2"
+    ]
+    helper_count_recorded = (
+        head.get("helper_count_complete") is True
+        and bool(partition_payloads)
+        and all(
+            _ledger_v2_event_records_helpers(payload)
+            for payload in partition_payloads
+        )
+    )
+
     allocations: dict[str, dict[str, Any]] = {}
     roots: dict[str, tuple[int, int]] = {}
+    root_helper_limits: dict[str, int] = {}
     spent: dict[str, list[int]] = {}
     partition_event_count = 0
     for seq, event in sequenced:
@@ -2290,6 +2331,19 @@ def _adjudicate_budget_partition_ledger_v2(
                 message=f"partition event {seq} has invalid movement amounts",
             )
         money, calls = moved
+        root_helpers = (
+            _ledger_v2_helpers(conservation.get("root_budget"))
+            if helper_count_recorded
+            else None
+        )
+        moved_helpers = (
+            _ledger_v2_helpers(movement) if helper_count_recorded else None
+        )
+        child_helpers = (
+            _ledger_v2_helpers(conservation.get("child_remainder"))
+            if helper_count_recorded
+            else None
+        )
         if kind == "root":
             if parent_id is not None or allocation_id != root_id or allocation_id in allocations:
                 return _budget_partition_ledger_v2_claim(
@@ -2303,13 +2357,28 @@ def _adjudicate_budget_partition_ledger_v2(
                     reason_code="BUDGET_PARTITION_LEDGER_V2_ROOT_TOTAL_INVALID",
                     message=f"partition root event {seq} does not establish its full budget",
                 )
+            if helper_count_recorded and not (
+                root_helpers is not None
+                and moved_helpers == root_helpers
+                and child_helpers == root_helpers
+            ):
+                return _budget_partition_ledger_v2_claim(
+                    verdict="disproved",
+                    reason_code="BUDGET_PARTITION_LEDGER_V2_HELPER_BALANCE_INVALID",
+                    message=f"partition root event {seq} has a false helper balance",
+                )
             roots[root_id] = root_budget
+            if root_helpers is not None:
+                root_helper_limits[root_id] = root_helpers
             spent[root_id] = [0, 0]
             allocations[allocation_id] = {
                 "root": root_id,
                 "parent": None,
                 "agent": conservation["child_agent_id"],
                 "remaining": [money, calls],
+                "helper_limit": root_helpers,
+                "helpers_remaining": root_helpers,
+                "helpers_used": 0,
                 "active": True,
             }
             continue
@@ -2326,6 +2395,15 @@ def _adjudicate_budget_partition_ledger_v2(
                 reason_code="BUDGET_PARTITION_LEDGER_V2_ROOT_MISMATCH",
                 message=f"partition event {seq} crosses root budgets",
             )
+        if (
+            helper_count_recorded
+            and root_helpers != root_helper_limits.get(root_id)
+        ):
+            return _budget_partition_ledger_v2_claim(
+                verdict="disproved",
+                reason_code="BUDGET_PARTITION_LEDGER_V2_ROOT_MISMATCH",
+                message=f"partition event {seq} changes the root helper limit",
+            )
         if conservation.get("parent_agent_id") != parent["agent"]:
             return _budget_partition_ledger_v2_claim(
                 verdict="disproved",
@@ -2339,6 +2417,11 @@ def _adjudicate_budget_partition_ledger_v2(
                 reason_code="BUDGET_PARTITION_LEDGER_V2_EVENT_INVALID",
                 message=f"partition event {seq} has no running parent remainder",
             )
+        parent_helpers = (
+            _ledger_v2_helpers(conservation.get("parent_remainder"))
+            if helper_count_recorded
+            else None
+        )
         if kind == "allocate":
             if allocation_id in allocations or not parent["active"]:
                 return _budget_partition_ledger_v2_claim(
@@ -2346,6 +2429,22 @@ def _adjudicate_budget_partition_ledger_v2(
                     reason_code="BUDGET_PARTITION_LEDGER_V2_EVENT_INVALID",
                     message=f"partition allocation event {seq} reuses an allocation",
                 )
+            if helper_count_recorded:
+                if moved_helpers != 1 or child_helpers is None or parent_helpers is None:
+                    return _budget_partition_ledger_v2_claim(
+                        verdict="disproved",
+                        reason_code="BUDGET_PARTITION_LEDGER_V2_HELPER_BALANCE_INVALID",
+                        message=f"partition allocation event {seq} has invalid helper amounts",
+                    )
+                if (
+                    parent["helpers_remaining"] < 1
+                    or child_helpers > parent["helper_limit"]
+                ):
+                    return _budget_partition_ledger_v2_claim(
+                        verdict="disproved",
+                        reason_code="BUDGET_PARTITION_LEDGER_V2_HELPER_LIMIT_EXCEEDED",
+                        message=f"partition event {seq} exceeds the parent helper limit",
+                    )
             if money > parent["remaining"][0] or calls > parent["remaining"][1]:
                 return _budget_partition_ledger_v2_claim(
                     verdict="disproved",
@@ -2354,17 +2453,29 @@ def _adjudicate_budget_partition_ledger_v2(
                 )
             parent["remaining"][0] -= money
             parent["remaining"][1] -= calls
+            if helper_count_recorded:
+                parent["helpers_remaining"] -= 1
+                parent["helpers_used"] += 1
             if tuple(parent["remaining"]) != parent_remainder or child_remainder != moved:
                 return _budget_partition_ledger_v2_claim(
                     verdict="disproved",
                     reason_code="BUDGET_PARTITION_LEDGER_V2_REMAINDER_INVALID",
                     message=f"partition allocation event {seq} has a false remainder",
                 )
+            if helper_count_recorded and parent_helpers != parent["helpers_remaining"]:
+                return _budget_partition_ledger_v2_claim(
+                    verdict="disproved",
+                    reason_code="BUDGET_PARTITION_LEDGER_V2_HELPER_BALANCE_INVALID",
+                    message=f"partition allocation event {seq} has a false helper remainder",
+                )
             allocations[allocation_id] = {
                 "root": root_id,
                 "parent": parent_id,
                 "agent": conservation["child_agent_id"],
                 "remaining": [money, calls],
+                "helper_limit": child_helpers,
+                "helpers_remaining": child_helpers,
+                "helpers_used": 0,
                 "active": True,
             }
         elif kind == "spend":
@@ -2385,6 +2496,16 @@ def _adjudicate_budget_partition_ledger_v2(
                     verdict="disproved",
                     reason_code="BUDGET_PARTITION_LEDGER_V2_SPEND_EXCEEDED",
                     message=f"partition spend event {seq} exceeds the child slice",
+                )
+            if helper_count_recorded and not (
+                moved_helpers == 0
+                and parent_helpers == parent["helpers_remaining"]
+                and child_helpers == child["helpers_remaining"]
+            ):
+                return _budget_partition_ledger_v2_claim(
+                    verdict="disproved",
+                    reason_code="BUDGET_PARTITION_LEDGER_V2_HELPER_BALANCE_INVALID",
+                    message=f"partition spend event {seq} changes a helper balance",
                 )
             child["remaining"][0] -= money
             child["remaining"][1] -= calls
@@ -2421,9 +2542,24 @@ def _adjudicate_budget_partition_ledger_v2(
                         "the child's unused remainder"
                     ),
                 )
+            if helper_count_recorded and not (
+                moved_helpers == 0
+                and parent_helpers == parent["helpers_remaining"]
+                and child_helpers == 0
+            ):
+                return _budget_partition_ledger_v2_claim(
+                    verdict="disproved",
+                    reason_code="BUDGET_PARTITION_LEDGER_V2_HELPER_BALANCE_INVALID",
+                    message=(
+                        f"partition release event {seq} must keep the parent helper "
+                        "slot charged"
+                    ),
+                )
             parent["remaining"][0] += money
             parent["remaining"][1] += calls
             child["remaining"] = [0, 0]
+            if helper_count_recorded:
+                child["helpers_remaining"] = 0
             child["active"] = False
             if tuple(parent["remaining"]) != parent_remainder or child_remainder != (0, 0):
                 return _budget_partition_ledger_v2_claim(
@@ -2468,6 +2604,13 @@ def _adjudicate_budget_partition_ledger_v2(
             f"{len(roots)} root budget(s)"
         ),
         freshness=freshness,
+        helper_count="recorded" if helper_count_recorded else "not_recorded",
+        helper_count_summary=(
+            f"{sum(row['helpers_used'] for row in allocations.values())} of "
+            f"{sum(row['helper_limit'] for row in allocations.values())} used"
+            if helper_count_recorded
+            else None
+        ),
     )
 
 

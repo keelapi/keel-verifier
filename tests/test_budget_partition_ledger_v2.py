@@ -151,6 +151,17 @@ def _head(
     }
     if freshness_challenge is not None:
         unsigned["freshness_challenge"] = freshness_challenge
+    partition_events = [
+        event
+        for event in events
+        if event.get("conservation", {}).get("version")
+        == "keel.budget_partition_event.v2"
+    ]
+    if partition_events and all(
+        "helpers" in event["conservation"].get("root_budget", {})
+        for event in partition_events
+    ):
+        unsigned["helper_count_complete"] = True
     canonical_hash = _digest(unsigned)
     return {
         **unsigned,
@@ -574,7 +585,26 @@ def test_g4_helper_tampering_is_rejected(tmp_path: Path, tamper: str) -> None:
 
 def test_g5_grandchild_cannot_exceed_its_parent_helper_limit(tmp_path: Path) -> None:
     document, private = _helper_document()
-    root, child = document["budget_allocation_events"][:2]
+    root = document["budget_allocation_events"][0]
+    child = _event(
+        seq=2,
+        previous_hash=root["event_hash"],
+        allocation_id="10000000-0000-0000-0000-000000000002",
+        parent_allocation_id=ROOT_ID,
+        parent_agent_id=ROOT_AGENT,
+        child_agent_id="20000000-0000-0000-0000-000000000002",
+        kind="allocate",
+        money=20,
+        calls=2,
+        parent_money=80,
+        parent_calls=8,
+        child_money=20,
+        child_calls=2,
+        root_helpers=3,
+        moved_helpers=1,
+        parent_helpers=2,
+        child_helpers=1,
+    )
     first_grandchild = _event(
         seq=3,
         previous_hash=child["event_hash"],
@@ -602,12 +632,12 @@ def test_g5_grandchild_cannot_exceed_its_parent_helper_limit(tmp_path: Path) -> 
         parent_agent_id=child["conservation"]["child_agent_id"],
         child_agent_id="20000000-0000-0000-0000-000000000011",
         kind="allocate",
-        money=1,
-        calls=1,
+        money=0,
+        calls=0,
         parent_money=0,
         parent_calls=0,
-        child_money=1,
-        child_calls=1,
+        child_money=0,
+        child_calls=0,
         root_helpers=3,
         moved_helpers=1,
         parent_helpers=0,
@@ -635,3 +665,86 @@ def test_g6_pre_change_export_reports_helper_count_not_recorded(
 
     assert claim["verdict"] == "supported"
     assert claim["epistemic_state"]["helper_count"] == "not_recorded"
+
+
+def test_g6_revoked_helper_slot_stays_charged(tmp_path: Path) -> None:
+    document, private = _helper_document()
+    root = document["budget_allocation_events"][0]
+    child = _event(
+        seq=2,
+        previous_hash=root["event_hash"],
+        allocation_id="10000000-0000-0000-0000-000000000002",
+        parent_allocation_id=ROOT_ID,
+        parent_agent_id=ROOT_AGENT,
+        child_agent_id="20000000-0000-0000-0000-000000000002",
+        kind="allocate",
+        money=20,
+        calls=2,
+        parent_money=80,
+        parent_calls=8,
+        child_money=20,
+        child_calls=2,
+        root_helpers=3,
+        moved_helpers=1,
+        parent_helpers=2,
+        child_helpers=1,
+    )
+    release = _event(
+        seq=3,
+        previous_hash=child["event_hash"],
+        allocation_id=child["allocation_id"],
+        parent_allocation_id=ROOT_ID,
+        parent_agent_id=ROOT_AGENT,
+        child_agent_id=child["conservation"]["child_agent_id"],
+        kind="release",
+        money=20,
+        calls=2,
+        parent_money=100,
+        parent_calls=10,
+        child_money=0,
+        child_calls=0,
+        root_helpers=3,
+        moved_helpers=0,
+        parent_helpers=2,
+        child_helpers=0,
+    )
+    events = [root, child, release]
+    document["budget_allocation_events"] = events
+    document["budget_partition_ledger_head"] = _head(events, private)
+
+    claim = _claim(document, _trust_root(tmp_path, private))
+
+    assert claim["verdict"] == "supported"
+    assert claim["epistemic_state"]["helper_count_summary"] == "1 of 4 used"
+
+    recredited = _event(
+        seq=3,
+        previous_hash=child["event_hash"],
+        allocation_id=child["allocation_id"],
+        parent_allocation_id=ROOT_ID,
+        parent_agent_id=ROOT_AGENT,
+        child_agent_id=child["conservation"]["child_agent_id"],
+        kind="release",
+        money=20,
+        calls=2,
+        parent_money=100,
+        parent_calls=10,
+        child_money=0,
+        child_calls=0,
+        root_helpers=3,
+        moved_helpers=0,
+        parent_helpers=3,
+        child_helpers=0,
+    )
+    document["budget_allocation_events"] = [root, child, recredited]
+    document["budget_partition_ledger_head"] = _head(
+        document["budget_allocation_events"], private
+    )
+
+    claim = _claim(document, _trust_root(tmp_path, private))
+
+    assert claim["verdict"] == "disproved"
+    assert (
+        claim["reason_code"]
+        == "BUDGET_PARTITION_LEDGER_V2_HELPER_BALANCE_INVALID"
+    )
