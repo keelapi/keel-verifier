@@ -40,6 +40,7 @@ from keel_verifier.verifier import (
 )
 from keel_verifier.permit_package import verify_package_inventory
 from keel_verifier.permit_presentation import render_work_chain_human
+from keel_verifier.human_artifact import outcome_class, outcome_labels
 from keel_verifier.report_render import build_human_artifact, render_human
 from keel_verifier.work_chain import verify_work_chain_pack
 
@@ -1305,6 +1306,23 @@ def _build_legacy_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _signed_outcome_suffix(artifact: dict) -> str:
+    """Name a signed refusal on the top line, so a valid signature never reads as authorization."""
+    if artifact.get("kind") == "decision_refusal":
+        return f" (signed refusal: {artifact.get('reason_code')}; grants no authority)"
+    permit = artifact.get("permit")
+    outcome = outcome_class(permit) if isinstance(permit, dict) else None
+    if outcome in {"deny", "throttle"}:
+        return f" (signed refusal: {outcome})"
+    if outcome == "keel_incomplete":
+        return f" (signed refusal: {outcome_labels()['status_labels']['keel_incomplete']})"
+    if outcome == "review":
+        return " (signed decision: review, not approved)"
+    if outcome == "other":
+        return f" (signed decision: {permit.get('decision')}, not an allow)"
+    return ""
+
+
 def _print_human(result: VerifyResult, export_path: str, stream) -> None:
     if result.artifact.get("kind") == "decision_record_pack":
         print(f"Decision record pack: {'verified' if result.ok else 'failed'}", file=stream)
@@ -1362,7 +1380,7 @@ def _print_human(result: VerifyResult, export_path: str, stream) -> None:
         return
 
     if result.ok:
-        p(f"VERIFIED: {export_path}")
+        p(f"VERIFIED{_signed_outcome_suffix(result.artifact)}: {export_path}")
     else:
         p(f"FAILED: {export_path}")
         if result.error:

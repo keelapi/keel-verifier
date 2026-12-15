@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The command line's top line names a signed refusal or a non-allow
+  decision, for example "VERIFIED (signed refusal: deny)", so a valid
+  signature never reads as an authorized action.
+
 ## 3.47.0 (unreleased candidate)
 
 ### v9 decision records
