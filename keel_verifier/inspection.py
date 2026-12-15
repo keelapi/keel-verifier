@@ -105,6 +105,18 @@ def verify_lease(bundle: dict, trust: dict) -> dict:
             and bool(lease["records"]) and set(lease["records"]) <= set(trust["records"])
             and bool(lease["sources"]) and set(lease["sources"]) <= set(trust["sources"]),
             "lease broadens the approved policy")
+    if "allocations" in trust or "allocation" in lease or "demo_prices_usd_micros" in lease:
+        allocation = lease.get("allocation")
+        prices = lease.get("demo_prices_usd_micros")
+        require(isinstance(allocation, dict) and allocation == trust["allocations"][lease["holder"]]
+                and allocation["allocation_id"] != allocation["parent_allocation_id"]
+                and type(allocation["cap_usd_micros"]) is int and allocation["cap_usd_micros"] > 0
+                and type(allocation["cap_calls"]) is int and allocation["cap_calls"] == lease["uses"]
+                and len(lease["records"]) == 1 and lease.get("offline_policy")
+                and isinstance(prices, dict) and prices and prices == trust["demo_prices_usd_micros"]
+                and all(type(price) is int and price > 0 for price in prices.values())
+                and ("ai.generate" not in lease["records"] or lease["offline_policy"]["model"] in prices),
+                "invalid offline allocation or price")
     if "issued_at" in lease:
         require(type(lease["issued_at"]) is int and earliest <= lease["issued_at"] < lease["expires"],
                 "invalid lease signing time")
@@ -479,6 +491,7 @@ def _verify_export(envelope: dict, trust: dict) -> dict:
                 decision["decision"] in {"allow", "deny", "review", "throttle", "status", "policy"},
                 "report sequence or decision")
         if sequence in chains[lease_id]:
+            require("allocation" not in lease, "duplicate allowance report")
             require(chains[lease_id][sequence] == report, "conflicting reports")
             continue
         chains[lease_id][sequence] = report
@@ -533,7 +546,21 @@ def _verify_export(envelope: dict, trust: dict) -> dict:
                 observed = decision["tpm_counter"]
                 require(type(observed) is int and observed > counter, "offline TPM counter regressed")
                 counter = observed
-                if charge or decision["reason"] in {"pending", "rate_exceeded", "policy_denied", "invalid_tool_arguments"}:
+                over_price = decision["reason"] == "insufficient_ai_budget"
+                if "allocation" in lease and (charge or over_price):
+                    price = (lease["demo_prices_usd_micros"][lease["offline_policy"]["model"]]
+                             if lease["records"] == ["ai.generate"] else 0)
+                    available = lease["allocation"]["cap_usd_micros"] - (lease["uses"] - remaining) * price
+                    require(remaining > 0 and (price > available) == over_price
+                            and "decision_context" in decision, "incorrect AI allowance decision")
+                    if charge:
+                        require(type(decision.get("cost_usd_micros")) is int
+                                and decision["cost_usd_micros"] == price, "incorrect model debit")
+                    else:
+                        require(decision["decision"] == "deny" and "cost_usd_micros" not in decision
+                                and verify_holder(decision["request"], lease) == decision["request_digest"],
+                                "invalid budget refusal")
+                if charge or over_price or decision["reason"] in {"pending", "rate_exceeded", "policy_denied", "invalid_tool_arguments"}:
                     lower, upper = _clock_bounds(decision, "offline decision")
                     require(lower is not None and upper is not None and lease["not_before"] <= lower
                             and upper < lease["expires"], "offline decision outside lease time")
@@ -544,6 +571,9 @@ def _verify_export(envelope: dict, trust: dict) -> dict:
                     if charge and expected == "review":
                         verify_review(decision["request"], lease, trust, decision["request_digest"])
                         expected = "allow"
+                    if over_price:
+                        require("allocation" in lease and expected == "allow", "false budget refusal")
+                        expected = "deny"
                     require(expected == decision["decision"]
                             and (rule is None or rule["index"] == decision.get("rule_index")),
                             "offline report disagrees with the signed policy")
