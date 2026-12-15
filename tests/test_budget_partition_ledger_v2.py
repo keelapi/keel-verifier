@@ -10,6 +10,7 @@ import uuid
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 import rfc8785
+import pytest
 
 from keel_verifier import verifier
 
@@ -40,6 +41,10 @@ def _event(
     parent_calls: int | None,
     child_money: int,
     child_calls: int,
+    root_helpers: int | None = None,
+    moved_helpers: int | None = None,
+    parent_helpers: int | None = None,
+    child_helpers: int | None = None,
 ) -> dict:
     row = {
         "id": str(uuid.UUID(int=seq)),
@@ -82,6 +87,15 @@ def _event(
             },
         },
     }
+    conservation = row["conservation"]
+    if root_helpers is not None:
+        conservation["root_budget"]["helpers"] = root_helpers
+    if moved_helpers is not None:
+        conservation["movement"]["helpers"] = moved_helpers
+    if parent_helpers is not None and conservation["parent_remainder"] is not None:
+        conservation["parent_remainder"]["helpers"] = parent_helpers
+    if child_helpers is not None:
+        conservation["child_remainder"]["helpers"] = child_helpers
     row["event_hash"] = _digest(row)
     return row
 
@@ -194,6 +208,54 @@ def _sibling_document() -> tuple[dict, Ed25519PrivateKey]:
         child_calls=4,
     )
     events = [root, first, second]
+    return {
+        "budget_allocation_events": events,
+        "budget_partition_ledger_head": _head(events, private),
+    }, private
+
+
+def _helper_document() -> tuple[dict, Ed25519PrivateKey]:
+    private = _private_key()
+    root = _event(
+        seq=1,
+        previous_hash=GENESIS,
+        allocation_id=ROOT_ID,
+        parent_allocation_id=None,
+        parent_agent_id=None,
+        child_agent_id=ROOT_AGENT,
+        kind="root",
+        money=100,
+        calls=10,
+        parent_money=None,
+        parent_calls=None,
+        child_money=100,
+        child_calls=10,
+        root_helpers=3,
+        moved_helpers=3,
+        child_helpers=3,
+    )
+    events = [root]
+    for index, (money, calls) in enumerate(((20, 2), (20, 2), (20, 2)), start=1):
+        event = _event(
+            seq=index + 1,
+            previous_hash=events[-1]["event_hash"],
+            allocation_id=f"10000000-0000-0000-0000-00000000000{index + 1}",
+            parent_allocation_id=ROOT_ID,
+            parent_agent_id=ROOT_AGENT,
+            child_agent_id=f"20000000-0000-0000-0000-00000000000{index + 1}",
+            kind="allocate",
+            money=money,
+            calls=calls,
+            parent_money=100 - (20 * index),
+            parent_calls=10 - (2 * index),
+            child_money=money,
+            child_calls=calls,
+            root_helpers=3,
+            moved_helpers=1,
+            parent_helpers=3 - index,
+            child_helpers=0,
+        )
+        events.append(event)
     return {
         "budget_allocation_events": events,
         "budget_partition_ledger_head": _head(events, private),
@@ -479,3 +541,97 @@ def test_f5_minimum_last_sequence_floor(tmp_path: Path) -> None:
         below["reason_code"]
         == "BUDGET_PARTITION_LEDGER_V2_FRESHNESS_FLOOR_NOT_MET"
     )
+
+
+def test_g1_three_helpers_verify_as_three_of_three_used(tmp_path: Path) -> None:
+    document, private = _helper_document()
+
+    claim = _claim(document, _trust_root(tmp_path, private))
+
+    assert claim["verdict"] == "supported"
+    assert claim["epistemic_state"]["helper_count"] == "recorded"
+    assert claim["epistemic_state"]["helper_count_summary"] == "3 of 3 used"
+
+
+@pytest.mark.parametrize("tamper", ["hide_helper", "raise_limit"])
+def test_g4_helper_tampering_is_rejected(tmp_path: Path, tamper: str) -> None:
+    document, private = _helper_document()
+    if tamper == "hide_helper":
+        del document["budget_allocation_events"][2]
+    else:
+        document["budget_allocation_events"][0]["conservation"]["root_budget"][
+            "helpers"
+        ] = 4
+
+    claim = _claim(document, _trust_root(tmp_path, private))
+
+    assert claim["verdict"] == "disproved"
+    assert claim["reason_code"] in {
+        "BUDGET_PARTITION_LEDGER_V2_SEQUENCE_MISSING",
+        "BUDGET_PARTITION_LEDGER_V2_SIGNED_HEAD_MISMATCH",
+    }
+
+
+def test_g5_grandchild_cannot_exceed_its_parent_helper_limit(tmp_path: Path) -> None:
+    document, private = _helper_document()
+    root, child = document["budget_allocation_events"][:2]
+    first_grandchild = _event(
+        seq=3,
+        previous_hash=child["event_hash"],
+        allocation_id="10000000-0000-0000-0000-000000000010",
+        parent_allocation_id=child["allocation_id"],
+        parent_agent_id=child["conservation"]["child_agent_id"],
+        child_agent_id="20000000-0000-0000-0000-000000000010",
+        kind="allocate",
+        money=20,
+        calls=2,
+        parent_money=0,
+        parent_calls=0,
+        child_money=20,
+        child_calls=2,
+        root_helpers=3,
+        moved_helpers=1,
+        parent_helpers=0,
+        child_helpers=0,
+    )
+    second_grandchild = _event(
+        seq=4,
+        previous_hash=first_grandchild["event_hash"],
+        allocation_id="10000000-0000-0000-0000-000000000011",
+        parent_allocation_id=child["allocation_id"],
+        parent_agent_id=child["conservation"]["child_agent_id"],
+        child_agent_id="20000000-0000-0000-0000-000000000011",
+        kind="allocate",
+        money=1,
+        calls=1,
+        parent_money=0,
+        parent_calls=0,
+        child_money=1,
+        child_calls=1,
+        root_helpers=3,
+        moved_helpers=1,
+        parent_helpers=0,
+        child_helpers=0,
+    )
+    events = [root, child, first_grandchild, second_grandchild]
+    document["budget_allocation_events"] = events
+    document["budget_partition_ledger_head"] = _head(events, private)
+
+    claim = _claim(document, _trust_root(tmp_path, private))
+
+    assert claim["verdict"] == "disproved"
+    assert (
+        claim["reason_code"]
+        == "BUDGET_PARTITION_LEDGER_V2_HELPER_LIMIT_EXCEEDED"
+    )
+
+
+def test_g6_pre_change_export_reports_helper_count_not_recorded(
+    tmp_path: Path,
+) -> None:
+    document, private = _sibling_document()
+
+    claim = _claim(document, _trust_root(tmp_path, private))
+
+    assert claim["verdict"] == "supported"
+    assert claim["epistemic_state"]["helper_count"] == "not_recorded"
