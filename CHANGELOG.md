@@ -1,6 +1,16 @@
 # Changelog
 
-## 3.46.0 (unreleased candidate)
+## 3.47.0 (unreleased candidate)
+
+### v9 decision records
+
+- Verifies v9 signed decision records (allow, deny, review, throttle), signed
+  refusal records (which grant no authority), signed dispatch attempts and
+  payment probes, decision handoffs, and portable decision-record packs.
+- A pack's grant check uses the signed decision's action, and a delegated
+  grant edge may not carry a negative remaining depth.
+
+## 3.46.0
 
 ### Human outcome labels: throttle, Keel-side failure and provider failure
 

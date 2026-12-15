@@ -97,7 +97,7 @@ def test_decision_pack_checks_grant_edges_against_independent_keys(case, reason)
             revoked_at="2026-06-02T12:00:00Z",
         )})
     payload = {
-        **document["permit"], "project_id": project_id,
+        **document["permit"], "project_id": project_id, "action_name": "execute",
         "issued_at": "2027-01-01T00:00:00Z" if case == "expired" else document["resolution_time"],
     }
     entry = {"authority_proof": {
@@ -107,7 +107,9 @@ def test_decision_pack_checks_grant_edges_against_independent_keys(case, reason)
                 "claim": "permit.authority_chain.v1",
                 "authority_chain": document["authority_chain"],
                 "authority_edges": edges,
-                "required_pack_inputs": {"requested_action": document["requested_action"]},
+                "required_pack_inputs": {"requested_action": {
+                    **document["requested_action"], "permit_action_name": "execute",
+                }},
             },
             {"claim": "authority.edge_revocation.v1", "edge_revoke_events": revocations},
         ],
