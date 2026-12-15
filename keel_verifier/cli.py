@@ -40,6 +40,7 @@ from keel_verifier.verifier import (
 )
 from keel_verifier.permit_package import verify_package_inventory
 from keel_verifier.permit_presentation import render_work_chain_human
+from keel_verifier.human_artifact import outcome_class, outcome_labels
 from keel_verifier.report_render import build_human_artifact, render_human
 from keel_verifier.work_chain import verify_work_chain_pack
 
@@ -1299,6 +1300,7 @@ def _build_legacy_parser() -> argparse.ArgumentParser:
     parser.add_argument("--json", action="store_true", dest="as_json")
     parser.add_argument("--no-tsa", action="store_true", help="Skip RFC 3161 TSA receipt verification.")
     parser.add_argument("--public-key", metavar="ed25519:BASE64")
+    parser.add_argument("--authority-keys", type=Path, help="Independently obtained authority edge public keys (JSON).")
     parser.add_argument(
         "--public-key-url",
         metavar="URL",
@@ -1325,7 +1327,34 @@ def _build_legacy_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _signed_outcome_suffix(artifact: dict) -> str:
+    """Name a signed refusal on the top line, so a valid signature never reads as authorization."""
+    if artifact.get("kind") == "decision_refusal":
+        return f" (signed refusal: {artifact.get('reason_code')}; grants no authority)"
+    permit = artifact.get("permit")
+    outcome = outcome_class(permit) if isinstance(permit, dict) else None
+    if outcome in {"deny", "throttle"}:
+        return f" (signed refusal: {outcome})"
+    if outcome == "keel_incomplete":
+        return f" (signed refusal: {outcome_labels()['status_labels']['keel_incomplete']})"
+    if outcome == "review":
+        return " (signed decision: review, not approved)"
+    if outcome == "other":
+        return f" (signed decision: {permit.get('decision')}, not an allow)"
+    return ""
+
+
 def _print_human(result: VerifyResult, export_path: str, stream) -> None:
+    if result.artifact.get("kind") == "decision_record_pack":
+        print(f"Decision record pack: {'verified' if result.ok else 'failed'}", file=stream)
+        if result.error:
+            print(result.error, file=stream)
+        for record in result.artifact.get("records", []):
+            print(f"  {record['id']} ({record['coverage']})", file=stream)
+            for question, answer in record["answers"].items():
+                reason = f" — {answer['reason']}" if answer.get("reason") else ""
+                print(f"    {question}: {answer['verdict']}{reason}", file=stream)
+        return
     def p(s: str = "") -> None:
         print(s, file=stream)
 
@@ -1372,7 +1401,7 @@ def _print_human(result: VerifyResult, export_path: str, stream) -> None:
         return
 
     if result.ok:
-        p(f"VERIFIED: {export_path}")
+        p(f"VERIFIED{_signed_outcome_suffix(result.artifact)}: {export_path}")
     else:
         p(f"FAILED: {export_path}")
         if result.error:
@@ -1431,9 +1460,14 @@ def _main_legacy(argv: list[str]) -> int:
         )
         return 2
 
+    try:
+        authority_keys = json.loads(args.authority_keys.read_text(encoding="utf-8")) if args.authority_keys else None
+    except (OSError, ValueError) as exc:
+        parser.error(f"Invalid authority keys file: {exc}")
     result = verify(
         args.export_file,
         public_key=args.public_key,
+        authority_keys=authority_keys,
         public_key_url=args.public_key_url,
         self_attested=args.self_attested,
         check_tsa=not args.no_tsa,

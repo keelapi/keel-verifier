@@ -31,10 +31,10 @@ from typing import Any
 import rfc8785
 
 SUPPORTED_BINDING_VERSIONS = frozenset(
-    {"v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8"}
+    {"v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9"}
 )
 CLOSURE_RFC8785_BINDING_VERSION = "closure_v3"
-RFC8785_BINDING_VERSIONS = frozenset({"v5", "v6", "v7", "v8"})
+RFC8785_BINDING_VERSIONS = frozenset({"v5", "v6", "v7", "v8", "v9"})
 _RFC8785_SIGNED_SURFACE_VERSIONS = frozenset(
     {*RFC8785_BINDING_VERSIONS, CLOSURE_RFC8785_BINDING_VERSION}
 )
@@ -165,6 +165,8 @@ def binding_request_canonical_version_for_binding(
     RFC 8785-family binding means v5 and anything older means v1.
     """
 
+    if str(binding_version or "").strip() == "v9":
+        return FIDELITY_BINDING_REQUEST_CANONICAL_VERSION
     return (
         RFC8785_BINDING_REQUEST_CANONICAL_VERSION
         if str(binding_version or "").strip() in RFC8785_BINDING_VERSIONS
@@ -193,6 +195,8 @@ def binding_request_canonical_versions_for_binding(
     binding always with v1.
     """
 
+    if str(binding_version or "").strip() == "v9":
+        return frozenset({FIDELITY_BINDING_REQUEST_CANONICAL_VERSION})
     if str(binding_version or "").strip() in RFC8785_BINDING_VERSIONS:
         return RFC8785_BINDING_REQUEST_CANONICAL_VERSIONS
     return frozenset({LEGACY_BINDING_REQUEST_CANONICAL_VERSION})
@@ -757,6 +761,42 @@ def canonical_binding_payload_v8(
     return payload
 
 
+EXACT_ACTION_FIELDS = frozenset({
+    "tool", "tool_version", "schema_digest", "target", "arguments_commitment",
+})
+
+
+def exact_action_is_well_formed(exact_action: Any) -> bool:
+    return not (
+        not isinstance(exact_action, Mapping)
+        or set(exact_action) != EXACT_ACTION_FIELDS
+        or not isinstance(exact_action["tool"], str)
+        or not exact_action["tool"].strip()
+        or any(
+            value is not None and (not isinstance(value, str) or not value.strip())
+            for value in exact_action.values()
+        )
+        or any(
+            exact_action[field] is not None and not _TERMS_DIGEST_RE.fullmatch(exact_action[field])
+            for field in ("schema_digest", "arguments_commitment")
+        )
+    )
+
+
+def canonical_binding_payload_v9(
+    *,
+    exact_action: Mapping[str, Any],
+    **v7_fields: Any,
+) -> dict[str, Any]:
+    """Bind the action envelope to the existing subject and authority fields."""
+    if not exact_action_is_well_formed(exact_action):
+        raise ValueError("v9 permit binding has a malformed exact_action envelope.")
+    payload = canonical_binding_payload_v7(**v7_fields)
+    payload["binding_version"] = "v9"
+    payload["exact_action"] = dict(exact_action)
+    return payload
+
+
 CANONICAL_PAYLOAD_BUILDERS = {
     "v1": canonical_binding_payload_v1,
     "v2": canonical_binding_payload_v2,
@@ -766,6 +806,7 @@ CANONICAL_PAYLOAD_BUILDERS = {
     "v6": canonical_binding_payload_v6,
     "v7": canonical_binding_payload_v7,
     "v8": canonical_binding_payload_v8,
+    "v9": canonical_binding_payload_v9,
 }
 
 
@@ -973,6 +1014,7 @@ __all__ = [
     "canonical_binding_payload_v6",
     "canonical_binding_payload_v7",
     "canonical_binding_payload_v8",
+    "canonical_binding_payload_v9",
     "canonical_delegation_policy_payload",
     "canonical_provider_wire_body",
     "canonical_provider_wire_body_hash",

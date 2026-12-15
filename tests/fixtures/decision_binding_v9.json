@@ -1,0 +1,76 @@
+{
+  "decision": {
+    "artifact_type": "permit_decision_binding",
+    "artifact_version": "permit.decision.v1",
+    "binding_canonical_hash": "af4c1d479859d3b7746c25c1c4506a4ae1b676f71a26174e43ae1ea6c1c85acc",
+    "binding_issued_at": "2026-11-13T10:00:00+00:00",
+    "binding_signature": "ed25519:Elu7hm1GgKezO4VSLkEMK1qxsegbpasKm33ZhfCxyxTjysyEcAN2B4ayC4G7783UtWJDXumZXpvCAVEP8FzgBw==",
+    "canonical_payload": {
+      "account_id": "50000000-0000-4000-8000-000000000001",
+      "action_name": "identity.group_access.grant",
+      "authority_chain_digest": null,
+      "authority_delta": null,
+      "binding_key_id": "5bf6e3f72a2ea8d9",
+      "binding_project_anchor_hash": null,
+      "binding_session_event_hash": null,
+      "binding_session_id": null,
+      "binding_version": "v9",
+      "constraints": null,
+      "decision": "allow",
+      "delegation_policy_hash": null,
+      "exact_action": {
+        "arguments_commitment": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+        "schema_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+        "target": "test-okta/managed-group",
+        "tool": "okta.groups.assign_user",
+        "tool_version": "1"
+      },
+      "expires_at": "2026-11-13T10:05:00+00:00",
+      "final_request_hash": null,
+      "inherits_from": null,
+      "is_dry_run": false,
+      "issued_at": "2026-11-13T10:00:00+00:00",
+      "model": "okta",
+      "operation": "identity.group_access.grant",
+      "org_id": null,
+      "parent_permit_id": null,
+      "permit_chain_role": "session_root",
+      "permit_id": "10000000-0000-4000-8000-0000000005a8",
+      "policy_id": "policy_okta_grants",
+      "policy_snapshot_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "policy_version": "2026-11-13",
+      "project_id": "00000000-0000-0000-0000-000000000041",
+      "provider": "mcp",
+      "quota_reservation_id": null,
+      "reason": "policy.rule_allowed",
+      "request_fingerprint": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "resource_attributes_canonical_hash": "b745abe0e3f5a2c338dfd09a4fbd7e7dc3a98f08bc9150a5d366a2662721f307",
+      "routing": null,
+      "spend_scope_hash": null,
+      "subject_id": "40000000-0000-4000-8000-000000000007",
+      "subject_type": "agent"
+    },
+    "resource_attributes_json": {
+      "connector_identity": "okta",
+      "operation": "identity.group_access.grant"
+    }
+  },
+  "dispatch_attempt": {
+    "digest": "sha256:0316f0b78327d8095c50ae31ea117e7d8973a1de617b2f053456e28d1b5f1baa",
+    "record": {
+      "attempt_id": "3177a94b-d96a-4369-98cc-fde421471a03",
+      "consumed_before_send": true,
+      "decision_digest": "sha256:af4c1d479859d3b7746c25c1c4506a4ae1b676f71a26174e43ae1ea6c1c85acc",
+      "destination": "https://developer-tenant.example.test/api/v1/groups",
+      "key_id": "5bf6e3f72a2ea8d9",
+      "kind": "keel.dispatch_attempt.v1",
+      "permit_id": "10000000-0000-4000-8000-0000000005a8",
+      "project_id": "00000000-0000-0000-0000-000000000041",
+      "request_digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888",
+      "sequence": 1,
+      "signed_at": "2026-11-13T10:01:00+00:00"
+    },
+    "signature": "ed25519:LI8FYxDhtX/oETB+a8cTha2s047hlAWtDhprBpZAudiEKAnK+ImkeLLMHpbyB8Ths/0Ot/pSlJg//lzQV1cRCQ=="
+  },
+  "public_key": "ed25519:8M7FEjiyiTE0rmCQIFh7cIO0p8MuYgvhzG/6RXW5S/8="
+}
