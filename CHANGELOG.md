@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.48.0 (unreleased candidate)
 
 - The command line's top line names a signed refusal or a non-allow
   decision, for example "VERIFIED (signed refusal: deny)", so a valid
