@@ -333,7 +333,10 @@ def _authority_answer(entry, payload, authority, depth, *, authority_keys, publi
         return _answer(False, "Grant proof differs from the signed decision.", evidence), None, False
     requested_action = chain["required_pack_inputs"]["requested_action"]
     if not _requested_action_matches_signed_decision(requested_action, payload):
-        return _answer(False, "Grant proof names an action other than the signed decision's.", evidence), None, False
+        reason = "Grant proof names an action other than the signed decision's."
+        if str(payload.get("action_name") or "").strip().lower() == "mcp.tool.call" and not payload.get("exact_action"):
+            reason = "Authority not checkable: this permit predates the signed exact action."
+        return _answer(False, reason, evidence), None, False
     document = {
         "permit": payload,
         "authority_chain": chain["authority_chain"],

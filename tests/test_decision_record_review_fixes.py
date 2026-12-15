@@ -135,3 +135,11 @@ def test_standing_approval_is_not_satisfied_on_a_refusal():
     payload["decision"] = "allow"
     answer, _ = _approval({"approval": None}, {"canonical_payload": payload}, {}, lambda *_: None)
     assert answer["verdict"] == "verified"
+
+
+def test_mcp_permit_without_signed_exact_action_is_labelled_not_checkable():
+    answer = _answer(depth_root=1, depth_leaf=0, action_name="mcp.tool.call",
+                     requested_action={"kind": "mcp.tool.call", "permit_action_name": "mcp.tool.call",
+                                       "tool_name": "files.read"})
+    assert answer["verdict"] == "not_covered"
+    assert answer["reason"] == "Authority not checkable: this permit predates the signed exact action."

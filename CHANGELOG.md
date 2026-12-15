@@ -7,6 +7,9 @@
   signature never reads as an authorized action.
 - A decision-record pack no longer reports a standing approval as a
   satisfied approval when the signed decision is a deny, review or throttle.
+- An MCP tool-call decision signed before the exact action was signed now
+  reads "Authority not checkable: this permit predates the signed exact
+  action" instead of an action mismatch. Pack pass/fail is unchanged.
 
 ## 3.47.0 (unreleased candidate)
 
