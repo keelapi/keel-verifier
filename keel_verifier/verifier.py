@@ -2072,6 +2072,7 @@ def _adjudicate_budget_partition_ledger_v2(
     key_manifest_source: str | None,
     expected_freshness_challenge: str | None = None,
     minimum_last_sequence: int | None = None,
+    require_bundle_project: bool = False,
 ) -> list[ClaimVerdict]:
     raw_events = export_document.get("budget_allocation_events")
     head = export_document.get("budget_partition_ledger_head")
@@ -2159,6 +2160,7 @@ def _adjudicate_budget_partition_ledger_v2(
             )
     project = head.get("project_id")
     if (not isinstance(project, str) or not project
+            or (require_bundle_project and "project_id" not in export_document)
             or export_document.get("project_id", project) != project
             or any(row.get("project_id") != project for row in events)):
         return _budget_partition_ledger_v2_claim(
@@ -17682,6 +17684,7 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
                 *_adjudicate_budget_partition_ledger_v1(body),
                 *_adjudicate_budget_partition_ledger_v2(
                     body,
+                    require_bundle_project=True,
                     key_manifest_source=_key_manifest_source_for_args(args),
                     expected_freshness_challenge=getattr(
                         args, "ledger_freshness_challenge", None
@@ -17790,7 +17793,9 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
             ledger = next((c for c in claims if c.name in requested), None)
             if ledger is None:
                 ledger = _adjudicate_budget_partition_ledger_v2(
-                    {}, key_manifest_source=None, minimum_last_sequence=1,
+                    {}, key_manifest_source=None,
+                    expected_freshness_challenge=getattr(args, "ledger_freshness_challenge", None),
+                    minimum_last_sequence=getattr(args, "ledger_minimum_last_sequence", None),
                 )[0]
                 claims.append(ledger)
             if ledger.aggregate_verdict != "supported" and not error:

@@ -778,7 +778,7 @@ def test_ledger_input_boundaries(tmp_path, case):
     assert claim["verdict"] == ("insufficient_evidence" if case == "missing" else "disproved")
 
 
-@pytest.mark.parametrize("case", ["pass", "mismatch", "missing", "floor", "edit", "truncate"])
+@pytest.mark.parametrize("case", ["pass", "mismatch", "missing", "floor", "edit", "truncate", "missing_project", "wrong_project"])
 def test_export_cli_requested_ledger(tmp_path, capsys, case):
     from keel_verifier.cli import main
     from test_self_attesting_bundle import _bundle, _ledger_body, _signing_material, _write, _artifact_ref
@@ -795,7 +795,9 @@ def test_export_cli_requested_ledger(tmp_path, capsys, case):
         rows.pop()
     body = dict(_ledger_body(), **doc)
     body.pop("artifact_ref")
-    body["project_id"] = PROJECT_ID
+    body["project_id"] = ROOT_ID if case == "wrong_project" else PROJECT_ID
+    if case == "missing_project":
+        body.pop("project_id")
     body["artifact_ref"] = _artifact_ref(artifact_type="compliance_export", artifact_id=body["export_id"], body=body)
     key, public, kid = _signing_material()
     path = _write(tmp_path / "export.json", _bundle(body, key, public, kid))
