@@ -278,6 +278,9 @@ IntegrityBatchHash = Callable[[list[dict[str, str]]], str]
 AuthorityEnvelopeComparator = Callable[..., Any]
 
 
+# Directly adjudicated by signed ledger replay without a recipe or legacy pin.
+BUILTIN_CLAIMS = frozenset({"budget.partition_ledger.v2"})
+
 # Claims whose semantics are resolved from the exact evidence pack's
 # digest-pinned universal recipe rather than the permanent legacy allowlist.
 # Keep these separate from CLAIM_SEMANTICS: adding them there would silently
@@ -312,7 +315,6 @@ CLAIM_SEMANTICS: dict[str, tuple[str, ...]] = {
         QUOTA_RESERVATION_LINKAGE_ID,
         EVIDENCE_BUNDLE_SELF_ATTESTING_ID,
     ),
-    "budget.partition_ledger.v2": (),  # Built-in replay, no external recipe.
     "budget.partition_ledger.v1": (
         BUDGET_PARTITION_LEDGER_ID,
         EVIDENCE_BUNDLE_SELF_ATTESTING_ID,

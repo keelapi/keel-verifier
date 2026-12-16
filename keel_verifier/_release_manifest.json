@@ -517,7 +517,7 @@
     "keel_verifier/schemas/__init__.py": "4ba50e793b1a1fbb3b7c71df394d94fd4856f6745add3da4964d14123882f58f",
     "keel_verifier/schemas/artifact_ref.py": "fa4602aff953d4b7543fc6ffee04f8e81d6ca78ae43c29931db769b21e5b5347",
     "keel_verifier/self_check.py": "b9e98799b80947b11745e8a74a6d64161c0c4732b80a973ed0cefea95c06ab53",
-    "keel_verifier/semantics.py": "44cef35435ee9ef8d7d873d14c4182b1616e47b4dc6de8d4094d3192ee042d02",
+    "keel_verifier/semantics.py": "7086af1b84862c056113c8aa8b28ba87e4781e594428c45f52b241edae850dde",
     "keel_verifier/standing_approval.py": "89a007ce776e12f512c0fc1c67cc9af5fcc00112771e76afb75317f442409508",
     "keel_verifier/step_up.py": "5191a240550500675ec83c26b19415179cd25590f0499157c6b6dcf41d37b626",
     "keel_verifier/verdicts.py": "23e30a055374f7ef1de29e4b5c3fa2cbd4ce90d1beb1897245a66b8277386171",
