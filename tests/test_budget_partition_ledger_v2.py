@@ -748,3 +748,65 @@ def test_g6_revoked_helper_slot_stays_charged(tmp_path: Path) -> None:
         claim["reason_code"]
         == "BUDGET_PARTITION_LEDGER_V2_HELPER_BALANCE_INVALID"
     )
+
+
+@pytest.mark.parametrize("case", ["project", "first", "row", "integer", "float", "short", "long", "missing"])
+def test_ledger_input_boundaries(tmp_path, case):
+    doc, private = _sibling_document()
+    head = doc["budget_partition_ledger_head"]
+    rows = doc["budget_allocation_events"]
+    expected = None
+    if case == "project":
+        doc["project_id"] = ROOT_ID
+    elif case == "first":
+        head["first_seq"] = True
+        digest = _digest({k: v for k, v in head.items() if k not in ("signature", "canonical_hash")})
+        head.update(canonical_hash=digest, signature="ed25519:" + base64.b64encode(private.sign(digest.encode())).decode())
+    elif case == "row":
+        rows.append(None)
+    elif case == "integer":
+        head["extra"] = 2**64
+    elif case == "float":
+        rows[0]["amount"] = float("inf")
+    elif case == "missing":
+        doc = {"budget_allocation_events": []}
+        expected = "a" * 16
+    else:
+        expected = "a" * (15 if case == "short" else 257)
+        doc["budget_partition_ledger_head"] = _head(rows, private, freshness_challenge=expected)
+    claim = _claim(doc, _trust_root(tmp_path, private), expected_freshness_challenge=expected)
+    assert claim["verdict"] == ("insufficient_evidence" if case == "missing" else "disproved")
+
+
+@pytest.mark.parametrize("case", ["pass", "mismatch", "missing", "floor", "edit", "truncate"])
+def test_export_cli_requested_ledger(tmp_path, capsys, case):
+    from keel_verifier.cli import main
+    from test_self_attesting_bundle import _bundle, _ledger_body, _signing_material, _write, _artifact_ref
+
+    doc, private = _sibling_document()
+    rows = doc["budget_allocation_events"]
+    challenge = "x" * 16
+    doc["budget_partition_ledger_head"] = _head(rows, private, freshness_challenge=challenge)
+    if case == "missing":
+        doc = {"budget_allocation_events": []}
+    elif case == "edit":
+        rows[0]["amount"] += 1
+    elif case == "truncate":
+        rows.pop()
+    body = dict(_ledger_body(), **doc)
+    body.pop("artifact_ref")
+    body["project_id"] = PROJECT_ID
+    body["artifact_ref"] = _artifact_ref(artifact_type="compliance_export", artifact_id=body["export_id"], body=body)
+    key, public, kid = _signing_material()
+    path = _write(tmp_path / "export.json", _bundle(body, key, public, kid))
+    trust = _trust_root(tmp_path, private)
+    manifest = json.loads(trust.read_text())
+    manifest["keys"].append(dict(manifest["keys"][0], key_id=kid, public_key="ed25519:" + public, purpose="export_signing"))
+    _write(trust, manifest)
+    flags = ["--ledger-minimum-last-sequence", "4"] if case == "floor" else [
+        "--ledger-freshness-challenge", "y" * 16 if case == "mismatch" else challenge]
+    code = main(["export", str(path), "--key-manifest", str(trust), *flags])
+    output = capsys.readouterr()
+    assert code == (0 if case == "pass" else 1), output
+    if case != "pass":
+        assert "BUDGET_PARTITION_LEDGER_V2_" in output.out + output.err

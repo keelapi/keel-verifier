@@ -1,6 +1,11 @@
 # Changelog
 
-## 3.48.0 (unreleased candidate)
+## 3.49.0 (unreleased candidate)
+
+- Verify signed partition ledgers and label online decision context as an issuer statement.
+- Fail export verification when a requested freshness challenge or sequence floor cannot be established.
+
+## 3.48.0
 
 - The command line's top line names a signed refusal or a non-allow
   decision, for example "VERIFIED (signed refusal: deny)", so a valid
@@ -11,7 +16,7 @@
   reads "Authority not checkable: this permit predates the signed exact
   action" instead of an action mismatch. Pack pass/fail is unchanged.
 
-## 3.47.0 (unreleased candidate)
+## 3.47.0
 
 ### v9 decision records
 
@@ -63,7 +68,7 @@ registry entry changes.
   verifier for a throttle, Keel-side failure or failed/rolled-back provider
   receipt will now report a `state_label`/`summary.text` mismatch.
 
-## 3.45.0 (unreleased candidate)
+## 3.45.0
 
 ### Generate Text v2: exact model-call Permits without a certified adapter
 

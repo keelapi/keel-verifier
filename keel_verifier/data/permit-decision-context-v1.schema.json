@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/keelapi/keel-permit/schemas/permit-decision-context-v1.schema.json",
+  "$id": "https://github.com/keelapi/keel-permit/blob/main/schemas/permit-decision-context-v1.schema.json",
   "title": "Permit decision context",
   "oneOf": [
     {

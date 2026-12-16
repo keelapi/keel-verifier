@@ -300,7 +300,7 @@ PROFILE_DRIVEN_CLAIMS = frozenset(
         "permit.mcp_governance_interpretation.v1",
         "permit.mcp_structural_hold_evidence.v1",
         "permit.mcp_dispatch_eligibility.v1",
-        "budget.partition_ledger.v2",
+
     }
 )
 
@@ -312,6 +312,7 @@ CLAIM_SEMANTICS: dict[str, tuple[str, ...]] = {
         QUOTA_RESERVATION_LINKAGE_ID,
         EVIDENCE_BUNDLE_SELF_ATTESTING_ID,
     ),
+    "budget.partition_ledger.v2": (),  # Built-in replay, no external recipe.
     "budget.partition_ledger.v1": (
         BUDGET_PARTITION_LEDGER_ID,
         EVIDENCE_BUNDLE_SELF_ATTESTING_ID,

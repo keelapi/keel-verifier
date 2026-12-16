@@ -459,3 +459,14 @@ def test_inventory_claims_have_required_fields() -> None:
         assert not missing, (
             f"Inventory claim {claim.get('name', '<unnamed>')!r} missing: {sorted(missing)}"
         )
+
+
+def test_partition_claim_release_contract():
+    name = "budget.partition_ledger.v2"
+    assert name not in PROFILE_DRIVEN_CLAIMS
+    limits = " ".join(load_claim_registry().claim(name).does_not_establish)
+    assert "helper_count_complete=true" in limits and "nothing later" in limits
+    changes = (REPO_ROOT / "CHANGELOG.md").read_text()
+    assert "## 3.49.0" in changes
+    for released in ("3.47.0", "3.48.0"):
+        assert f"{released} (unreleased candidate)" not in changes

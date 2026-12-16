@@ -2075,25 +2075,22 @@ def _adjudicate_budget_partition_ledger_v2(
 ) -> list[ClaimVerdict]:
     raw_events = export_document.get("budget_allocation_events")
     head = export_document.get("budget_partition_ledger_head")
-    if not isinstance(raw_events, list) and not isinstance(head, Mapping):
-        if (
-            expected_freshness_challenge is not None
-            or minimum_last_sequence is not None
-        ):
-            return _budget_partition_ledger_v2_claim(
-                verdict="insufficient_evidence",
-                reason_code="BUDGET_PARTITION_LEDGER_V2_HEAD_MISSING",
-                message="signed allocation ledger head or event rows are missing",
-            )
-        return []
-    events = [dict(event) for event in raw_events or [] if isinstance(event, Mapping)]
+    requested = expected_freshness_challenge is not None or minimum_last_sequence is not None
+    if not isinstance(raw_events, list):
+        raw_events = []
+    events = [dict(event) for event in raw_events if isinstance(event, Mapping)]
     has_v2_event = any(
         isinstance(event.get("conservation"), Mapping)
         and event["conservation"].get("version") == "keel.budget_partition_event.v2"
         for event in events
     )
-    if not has_v2_event and not isinstance(head, Mapping):
+    if not requested and not has_v2_event and not isinstance(head, Mapping):
         return []
+    if len(events) != len(raw_events) and isinstance(head, Mapping):
+        return _budget_partition_ledger_v2_claim(
+            verdict="disproved", reason_code="BUDGET_PARTITION_LEDGER_V2_ROW_INVALID",
+            message="allocation ledger rows must be objects",
+        )
     if not events or not isinstance(head, Mapping):
         return _budget_partition_ledger_v2_claim(
             verdict="insufficient_evidence",
@@ -2154,6 +2151,20 @@ def _adjudicate_budget_partition_ledger_v2(
             message="signed allocation ledger head count does not match its rows",
         )
 
+    for challenge in (expected_freshness_challenge, head.get("freshness_challenge")):
+        if challenge is not None and (not isinstance(challenge, str) or not 16 <= len(challenge) <= 256):
+            return _budget_partition_ledger_v2_claim(
+                verdict="disproved", reason_code="BUDGET_PARTITION_LEDGER_V2_CHALLENGE_INVALID",
+                message="freshness challenge must be 16 to 256 characters",
+            )
+    project = head.get("project_id")
+    if (not isinstance(project, str) or not project
+            or export_document.get("project_id", project) != project
+            or any(row.get("project_id") != project for row in events)):
+        return _budget_partition_ledger_v2_claim(
+            verdict="disproved", reason_code="BUDGET_PARTITION_LEDGER_V2_PROJECT_MISMATCH",
+            message="ledger project differs from export or event project",
+        )
     if head.get("version") != "keel.budget_partition_ledger_head.v2":
         return _budget_partition_ledger_v2_claim(
             verdict="disproved",
@@ -2162,7 +2173,7 @@ def _adjudicate_budget_partition_ledger_v2(
         )
     if (
         head.get("signature_profile") != "keel.ed25519.sha256_rfc8785.v1"
-        or head.get("first_seq") != 1
+        or _ledger_v2_nonnegative_integer(head.get("first_seq")) != 1
     ):
         return _budget_partition_ledger_v2_claim(
             verdict="disproved",
@@ -2182,7 +2193,13 @@ def _adjudicate_budget_partition_ledger_v2(
     unsigned_head = dict(head)
     unsigned_head.pop("signature", None)
     unsigned_head.pop("canonical_hash", None)
-    expected_canonical_hash = _content_hash(rfc8785.dumps(unsigned_head))
+    try:
+        expected_canonical_hash = _content_hash(rfc8785.dumps(unsigned_head))
+    except rfc8785.CanonicalizationError:
+        return _budget_partition_ledger_v2_claim(
+            verdict="disproved", reason_code="BUDGET_PARTITION_LEDGER_V2_CANONICALIZATION_INVALID",
+            message="ledger values cannot be canonicalized",
+        )
     if canonical_hash != expected_canonical_hash or signed_at is None:
         return _budget_partition_ledger_v2_claim(
             verdict="disproved",
@@ -2217,7 +2234,13 @@ def _adjudicate_budget_partition_ledger_v2(
             chain_mismatch = True
         payload = dict(event)
         declared_event_hash = payload.pop("event_hash", None)
-        actual_event_hash = _content_hash(rfc8785.dumps(payload))
+        try:
+            actual_event_hash = _content_hash(rfc8785.dumps(payload))
+        except rfc8785.CanonicalizationError:
+            return _budget_partition_ledger_v2_claim(
+                verdict="disproved", reason_code="BUDGET_PARTITION_LEDGER_V2_CANONICALIZATION_INVALID",
+                message="ledger values cannot be canonicalized",
+            )
         if declared_event_hash != actual_event_hash:
             chain_mismatch = True
         if isinstance(declared_event_hash, str):
@@ -8939,7 +8962,7 @@ def _adjudicate_permit_decision_v1(
     if context is not None:
         from .decision_context import present_context
 
-        binding_message += ". " + present_context(context)
+        binding_message += ". Issuer statement: " + present_context(context)
     # Managed MCP classification basis (keel.mcp_classification_basis.v1),
     # signed inside the Permit constraints. Strict per-artifact version
     # interpretation: an unknown version is refused, never reinterpreted.
@@ -17309,6 +17332,11 @@ def _core_permit_report(args, bundle, artifact):
     )
 
 
+def _ledger_requested(args: argparse.Namespace) -> bool:
+    return (getattr(args, "ledger_freshness_challenge", None) is not None
+            or getattr(args, "ledger_minimum_last_sequence", None) is not None)
+
+
 def verify_export_structured(args: argparse.Namespace) -> VerificationReport:
     with _signed_key_manifest_trust_root(getattr(args, "trust_root", None)):
         return _verify_export_structured(args)
@@ -17756,7 +17784,19 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
                 artifact["evidence_verdict"], artifact["reason_code"] = _evidence_failure(
                     claims, artifact
                 )
+        requested = set()
+        if _ledger_requested(args):
+            requested.add(BUDGET_PARTITION_LEDGER_V2_CLAIM_NAME)
+            ledger = next((c for c in claims if c.name in requested), None)
+            if ledger is None:
+                ledger = _adjudicate_budget_partition_ledger_v2(
+                    {}, key_manifest_source=None, minimum_last_sequence=1,
+                )[0]
+                claims.append(ledger)
+            if ledger.aggregate_verdict != "supported" and not error:
+                error = f"{ledger.subjects[0].reason_code}: {ledger.subjects[0].message}"
         return _export_report(
+            requested_claims=requested,
             ok=ok,
             exit_code=0 if ok else 1,
             artifact=artifact,
@@ -18942,6 +18982,11 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
             )
 
     explicitly_requested_claims: set[str] = set()
+    if _ledger_requested(args):
+        return _export_report(
+            ok=False, exit_code=1, artifact=artifact, claims=claims,
+            error="BUDGET_PARTITION_LEDGER_V2_HEAD_MISSING: ledger checks require an evidence bundle",
+        )
     if should_walk_events:
         explicitly_requested_claims.add("governance_chain.local_continuity.v1")
     if should_verify_closure:
@@ -19322,8 +19367,10 @@ def _cmd_export(args: argparse.Namespace) -> int:
         print(json.dumps(report.to_dict(), indent=2, sort_keys=True))
         return report.exit_code
 
-    if not getattr(args, "as_raw", False):
+    if _ledger_requested(args) or not getattr(args, "as_raw", False):
         report = verify_export_structured(args)
+        if _ledger_requested(args) and report.error:
+            print(report.error, file=sys.stderr)
         if (
             report.ok
             and "artifact_ref" not in report.artifact

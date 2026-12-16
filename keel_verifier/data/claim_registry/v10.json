@@ -22,7 +22,9 @@
       "required_evidence": "Hash-chained allocation events, a valid Ed25519-signed chain head and complete running remainders for every partition transition.",
       "does_not_establish": [
         "that an external provider executed or billed the recorded work",
-        "that unrecorded execution paths do not exist outside the allocation boundary"
+        "that unrecorded execution paths do not exist outside the allocation boundary",
+        "freshness beyond the newest record Keel could export when it answered that challenge, nothing later",
+        "a helper count unless helper_count_complete=true in the signed head. A slot never returns after revoke or expiry"
       ],
       "verdict_enum": [
         "supported",

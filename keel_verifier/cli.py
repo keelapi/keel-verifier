@@ -144,6 +144,10 @@ def _cmd_export_cli(parser: argparse.ArgumentParser, args: argparse.Namespace) -
         parser.error("--core-only and --openings require a single-file Permit")
     if args.core_only and (args.self_attested or args.walk_events or args.verify_closure):
         parser.error("--core-only requires independent decision trust and cannot verify outer-only claims")
+    if args.ledger_freshness_challenge is not None or args.ledger_minimum_last_sequence is not None:
+        if (args.manifest or args.core_only or str(args.export_file).lower().endswith(".keelpermit")
+                or _looks_like_work_chain(str(args.export_file))):
+            parser.error("ledger checks require a single evidence bundle")
     if not args.manifest and _looks_like_work_chain(str(args.export_file)):
         return _cmd_export_work_chain(parser, args)
     if _trust_flag_count(args, include_public_key_url=False) > 1:
@@ -799,6 +803,21 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         dest="as_raw",
         help="Render the legacy technical verifier output instead of the AI Permit report.",
+    )
+    p_export.add_argument(
+        "--ledger-freshness-challenge",
+        help=(
+            "Fresh value sent with the export request; require the signed allocation "
+            "ledger head to carry this exact value."
+        ),
+    )
+    p_export.add_argument(
+        "--ledger-minimum-last-sequence",
+        type=int,
+        help=(
+            "Reject a signed allocation ledger head whose last sequence is below "
+            "this trusted floor."
+        ),
     )
     p_export.add_argument(
         "--walk-events",

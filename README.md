@@ -640,3 +640,13 @@ Maintained by Keel API, Inc.
 ## License
 
 MIT. See `LICENSE`.
+
+### Signed partition ledger checks
+
+Use `keel-verify export bundle.json --key-manifest keys.json --ledger-freshness-challenge VALUE`
+with the same fresh 16–256 character value sent to Keel. Freshness covers the
+newest record Keel could export when it answered that challenge, nothing later.
+Use `--ledger-minimum-last-sequence N` for a trusted positive lower bound.
+Either request requires a supported ledger claim. A floor alone cannot prove freshness.
+Helper counts require a signed head with `helper_count_complete=true`.
+A slot never returns after revoke or expiry. Stop 2 is local, flagged and test-only.
