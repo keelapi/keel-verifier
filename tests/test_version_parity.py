@@ -468,6 +468,6 @@ def test_partition_claim_release_contract():
     limits = " ".join(load_claim_registry().claim(name).does_not_establish)
     assert "helper_count_complete=true" in limits and "nothing later" in limits
     changes = (REPO_ROOT / "CHANGELOG.md").read_text()
-    assert "## 3.49.0" in changes
-    for released in ("3.47.0", "3.48.0"):
+    assert "## 3.49.1" in changes
+    for released in ("3.47.0", "3.48.0", "3.49.0", "3.49.1"):
         assert f"{released} (unreleased candidate)" not in changes

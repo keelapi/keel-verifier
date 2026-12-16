@@ -1,6 +1,10 @@
 # Changelog
 
-## 3.49.0 (unreleased candidate)
+## 3.49.1
+
+- Refresh the release-pinned DigiCert CRL snapshots in the TSA trust bundle. Earlier snapshots are kept unchanged, and the refresh deadline moves from 2026-12-23 to 2026-12-30.
+
+## 3.49.0
 
 - Verify signed partition ledgers and label online decision context as an issuer statement.
 - Fail export verification when a requested freshness challenge or sequence floor cannot be established.
