@@ -770,7 +770,7 @@ def verify_allowance(ledger: dict, evidence: dict, trust: dict, manifest: str) -
             raise ValueError("unexpected movement in closed site allowance")
     require(len(roots) == 1 and set(slices) == set(leases), "incomplete allocation tree")
     root_id, root = roots[0]
-    require(all(l["allocation"]["parent_allocation_id"] == root_id for l in leases.values()),
+    require(all(lease["allocation"]["parent_allocation_id"] == root_id for lease in leases.values()),
             "not direct siblings")
     allocated = tuple(map(sum, zip(*slices.values())))
     free = (remainder["usd_micros"], remainder["calls"])

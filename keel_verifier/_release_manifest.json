@@ -499,7 +499,7 @@
     "keel_verifier/decision_records.py": "295f39fe1b4312ebc4430f46e866070ca1cffeb825812c680cc1b4a4fa555e8b",
     "keel_verifier/doctor.py": "22afc7d6916ed5803a0e580a918138a949c32fc52aff896c2a43a684caa8bf88",
     "keel_verifier/human_artifact.py": "350da5fac1d355875a7570cdc07d385046653549e6608935b791ba0ff233647c",
-    "keel_verifier/inspection.py": "ea530546e40d9946d5ae98c821a9d9f1194681f3c216dc89625dee3626d42ab5",
+    "keel_verifier/inspection.py": "4f44c493b56eac75dda785c01a55ecd3bf8716aa55560bf9706db35449e4446d",
     "keel_verifier/inspection_offline.py": "08b8d5b7a3c4732deb7b02c649d153e638124599ad479faf209568327dbf40b3",
     "keel_verifier/install_diagnostics.py": "b7559943f7c8d2c184326b8a5399dbf5881bd3c74929567969409a6e7db386ee",
     "keel_verifier/keys/keel_checkpoint.pub.json": "4b22dcfd53e591dba8a6d6546099c50f1019e8f714234316fb8bbeae560bbd8a",
