@@ -278,6 +278,9 @@ IntegrityBatchHash = Callable[[list[dict[str, str]]], str]
 AuthorityEnvelopeComparator = Callable[..., Any]
 
 
+# Directly adjudicated by signed ledger replay without a recipe or legacy pin.
+BUILTIN_CLAIMS = frozenset({"budget.partition_ledger.v2"})
+
 # Claims whose semantics are resolved from the exact evidence pack's
 # digest-pinned universal recipe rather than the permanent legacy allowlist.
 # Keep these separate from CLAIM_SEMANTICS: adding them there would silently
@@ -300,6 +303,7 @@ PROFILE_DRIVEN_CLAIMS = frozenset(
         "permit.mcp_governance_interpretation.v1",
         "permit.mcp_structural_hold_evidence.v1",
         "permit.mcp_dispatch_eligibility.v1",
+
     }
 )
 

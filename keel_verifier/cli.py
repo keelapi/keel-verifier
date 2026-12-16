@@ -57,6 +57,7 @@ LEGACY_COMMANDS = {
     "work-chain",
     "native-action-pack",
     "step-up-evidence",
+    "inspection",
 }
 
 
@@ -143,6 +144,10 @@ def _cmd_export_cli(parser: argparse.ArgumentParser, args: argparse.Namespace) -
         parser.error("--core-only and --openings require a single-file Permit")
     if args.core_only and (args.self_attested or args.walk_events or args.verify_closure):
         parser.error("--core-only requires independent decision trust and cannot verify outer-only claims")
+    if args.ledger_freshness_challenge is not None or args.ledger_minimum_last_sequence is not None:
+        if (args.manifest or args.core_only or str(args.export_file).lower().endswith(".keelpermit")
+                or _looks_like_work_chain(str(args.export_file))):
+            parser.error("ledger checks require a single evidence bundle")
     if not args.manifest and _looks_like_work_chain(str(args.export_file)):
         return _cmd_export_work_chain(parser, args)
     if _trust_flag_count(args, include_public_key_url=False) > 1:
@@ -733,6 +738,19 @@ def _cmd_render(args: argparse.Namespace) -> int:
     return 0
 
 
+def _inspection_command(args: argparse.Namespace) -> int:
+    from keel_verifier.inspection import verify_inspection_export
+
+    try:
+        bundle = json.loads(Path(args.bundle).read_bytes())
+        trust = json.loads(Path(args.trust).read_bytes())
+        result = verify_inspection_export(bundle, trust)
+    except (OSError, ValueError) as exc:
+        result = {"verdict": "invalid", "reason": str(exc)}
+    print(json.dumps(result, indent=2, sort_keys=True))
+    return {"verified": 0, "invalid": 1, "incomplete": 2}[result["verdict"]]
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="keel-verify",
@@ -744,6 +762,13 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action="version", version=f"keel_verifier {__version__}")
     sub = parser.add_subparsers(dest="cmd")
+
+    p_inspection = sub.add_parser(
+        "inspection", help="Verify experimental synthetic inspection records offline."
+    )
+    p_inspection.add_argument("bundle", help="Signed inspection export JSON")
+    p_inspection.add_argument("--trust", required=True, help="Independently pinned fixture keys and scope")
+    p_inspection.set_defaults(func=_inspection_command)
 
     p_export = sub.add_parser("export", help="Verify a signed compliance export.")
     p_export.add_argument("export_file_pos", nargs="?", metavar="EXPORT_FILE")
@@ -778,6 +803,21 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         dest="as_raw",
         help="Render the legacy technical verifier output instead of the AI Permit report.",
+    )
+    p_export.add_argument(
+        "--ledger-freshness-challenge",
+        help=(
+            "Fresh value sent with the export request; require the signed allocation "
+            "ledger head to carry this exact value."
+        ),
+    )
+    p_export.add_argument(
+        "--ledger-minimum-last-sequence",
+        type=int,
+        help=(
+            "Reject a signed allocation ledger head whose last sequence is below "
+            "this trusted floor."
+        ),
     )
     p_export.add_argument(
         "--walk-events",

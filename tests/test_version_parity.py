@@ -12,6 +12,7 @@ import pytest
 
 import keel_verifier
 from keel_verifier.semantics import (
+    BUILTIN_CLAIMS,
     CLAIM_SEMANTICS,
     PROFILE_DRIVEN_CLAIMS,
     RELEASED_ARTIFACT_HASHES,
@@ -420,7 +421,7 @@ def test_inventory_pinned_semantics_match_allowlist_hashes() -> None:
 def test_every_code_claim_is_implemented_in_inventory() -> None:
     inv = _load_inventory()
     implemented = _claim_names_with_status(inv, "implemented")
-    code_claims = set(CLAIM_SEMANTICS) | set(PROFILE_DRIVEN_CLAIMS)
+    code_claims = set(CLAIM_SEMANTICS) | set(PROFILE_DRIVEN_CLAIMS) | BUILTIN_CLAIMS
     missing = code_claims - implemented
     assert not missing, (
         "CLAIM_SEMANTICS contains claims that the inventory does not mark "
@@ -431,7 +432,7 @@ def test_every_code_claim_is_implemented_in_inventory() -> None:
 def test_every_implemented_claim_has_code_implementation() -> None:
     inv = _load_inventory()
     implemented = _claim_names_with_status(inv, "implemented")
-    code_claims = set(CLAIM_SEMANTICS) | set(PROFILE_DRIVEN_CLAIMS)
+    code_claims = set(CLAIM_SEMANTICS) | set(PROFILE_DRIVEN_CLAIMS) | BUILTIN_CLAIMS
     extra = implemented - code_claims
     assert not extra, (
         "Inventory marks these claims 'implemented' but they have no "
@@ -442,7 +443,7 @@ def test_every_implemented_claim_has_code_implementation() -> None:
 def test_planned_claims_have_no_code_implementation() -> None:
     inv = _load_inventory()
     planned = _claim_names_with_status(inv, "planned")
-    code_claims = set(CLAIM_SEMANTICS) | set(PROFILE_DRIVEN_CLAIMS)
+    code_claims = set(CLAIM_SEMANTICS) | set(PROFILE_DRIVEN_CLAIMS) | BUILTIN_CLAIMS
     leaks = planned & code_claims
     assert not leaks, (
         "Inventory marks these claims 'planned' but they have a CLAIM_SEMANTICS "
@@ -459,3 +460,14 @@ def test_inventory_claims_have_required_fields() -> None:
         assert not missing, (
             f"Inventory claim {claim.get('name', '<unnamed>')!r} missing: {sorted(missing)}"
         )
+
+
+def test_partition_claim_release_contract():
+    name = "budget.partition_ledger.v2"
+    assert name not in PROFILE_DRIVEN_CLAIMS
+    limits = " ".join(load_claim_registry().claim(name).does_not_establish)
+    assert "helper_count_complete=true" in limits and "nothing later" in limits
+    changes = (REPO_ROOT / "CHANGELOG.md").read_text()
+    assert "## 3.49.0" in changes
+    for released in ("3.47.0", "3.48.0"):
+        assert f"{released} (unreleased candidate)" not in changes

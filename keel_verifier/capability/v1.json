@@ -2,7 +2,7 @@
   "capability_schema_version": "1.0",
   "verifier": {
     "name": "keel-verifier",
-    "version": "3.48.0",
+    "version": "3.49.0",
     "pypi": "https://pypi.org/project/keel-verifier/",
     "source": "https://github.com/keelapi/keel-verifier",
     "license": "MIT"
@@ -80,6 +80,19 @@
         "keel.budget.partition_ledger.v1",
         "keel.evidence_bundle.self_attesting.v1"
       ],
+      "verdicts": [
+        "supported",
+        "disproved",
+        "insufficient_evidence",
+        "unverifiable_scope"
+      ]
+    },
+    {
+      "name": "budget.partition_ledger.v2",
+      "status": "implemented",
+      "description": "Verifies an Ed25519-signed, gap-free allocation-event chain and replays conserved money and call limits through descendants, spend and unused release.",
+      "depends_on_semantics": [],
+      "semantics_resolution": "verifier implementation; a permit specification is not yet released",
       "verdicts": [
         "supported",
         "disproved",
@@ -1692,5 +1705,5 @@
       "status": "allowlisted"
     }
   ],
-  "version": "3.48.0"
+  "version": "3.49.0"
 }

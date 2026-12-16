@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/keelapi/keel-permit/blob/main/claim_registry/v10.json",
+  "title": "Verifier Claim Registry - v10",
+  "version": "verifier-claims.v10",
+  "description": "Offline verification of signed budget-allocation conservation ledgers.",
+  "extends": {
+    "artifact_id": "keel.verifier_claim_registry.v9",
+    "version": "verifier-claims.v9",
+    "sha256": "0e10cc5a8f43d714bac76b723566b93a477c5ad11f3827f1dfb06d697e6d9894"
+  },
+  "verdict_enum": [
+    "supported",
+    "disproved",
+    "insufficient_evidence",
+    "unverifiable_scope"
+  ],
+  "claims": [
+    {
+      "name": "budget.partition_ledger.v2",
+      "assertion": "A signed, gap-free allocation ledger conserves money and call limits through child allocation, spending and release transitions.",
+      "required_evidence": "Hash-chained allocation events, a valid Ed25519-signed chain head and complete running remainders for every partition transition.",
+      "does_not_establish": [
+        "that an external provider executed or billed the recorded work",
+        "that unrecorded execution paths do not exist outside the allocation boundary",
+        "freshness beyond the newest record Keel could export when it answered that challenge, nothing later",
+        "a helper count unless helper_count_complete=true in the signed head. A slot never returns after revoke or expiry"
+      ],
+      "verdict_enum": [
+        "supported",
+        "disproved",
+        "insufficient_evidence",
+        "unverifiable_scope"
+      ]
+    }
+  ]
+}
