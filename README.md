@@ -682,6 +682,12 @@ instead. It prints three claims:
   reports the missing entries or an unknown tail.
   Under a pinned lease, every allow must carry its tool's pinned `destination` and
   `schema_digest`; otherwise the journal is disproved (`OFFLINE_JOURNAL_PIN_MISMATCH`).
+  After a key rotation, Keel signs a revocation for an older lease with its current
+  key. Such a revocation names that key in its signed `issuer_key_id`; the key must be
+  in the supplied key manifest and active at the revocation's `issued` time. A
+  revocation without `issuer_key_id` is checked against the lease's own issuer key.
+  Otherwise the journal is disproved (`OFFLINE_JOURNAL_REVOCATION_INVALID`). The lease
+  itself verifies only against its own key.
   For each lease, and in total under `revocation_timing`, it reports where each
   allow's signed time interval falls against the revocation's issue time:
   `before_revocation` (the interval ends before it), `at_or_after_revocation` (it

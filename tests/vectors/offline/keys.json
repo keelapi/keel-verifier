@@ -15,6 +15,11 @@
       "public_key": "SAdaWX5yGhVuLgeZ3lzAxTJNxufq8c3UYlCGjsUyFd0=",
       "seed_byte": 49
     },
+    "issuer_next": {
+      "key_id": "6473da00b0eff640",
+      "public_key": "LISK2GZO5lHkiWwTqEqJopZKyl63eouIHmDe1cgbTp0=",
+      "seed_byte": 55
+    },
     "monitor": {
       "key_id": "d90357debe6235c4",
       "public_key": "ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk=",

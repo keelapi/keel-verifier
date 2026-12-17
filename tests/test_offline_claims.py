@@ -1056,6 +1056,44 @@ def test_pin_vectors(case, tmp_path):
     assert got == case["expected"]
 
 
+@pytest.mark.parametrize("case", json.loads((VECTORS / "rotation.json").read_text())["cases"],
+                         ids=lambda case: case["name"])
+def test_rotation_vectors(case, tmp_path):
+    manifest = json.loads((VECTORS / "rotation.json").read_text())["issuer_manifest"]
+    source = tmp_path / "keel-keys.json"
+    source.write_text(json.dumps(manifest), encoding="utf-8")
+    result = offline.verify_offline_export(case["export"], issuer_keys=manifest["keys"],
+                                           key_manifest_source=str(source))
+    got = {}
+    for claim in result["claims"]:
+        [subject] = claim["subjects"]
+        got[claim["name"]] = [subject["verdict"], subject["reason_code"]]
+    assert got == case["expected"]
+
+
+def test_lease_still_verifies_only_against_its_own_key():
+    # A lease signed by the rotated-in key while naming the retired one does not verify.
+    bundle = fx.lease_bundle(signer="issuer_next")
+    keys = fx.rotated_manifest(offline_vectors.ROTATED_AT)["keys"]
+    assert offline.verify_lease_v2(bundle, keys)["verdict"] == "disproved"
+
+
+def test_refusing_a_rotated_in_revocation_is_hidden(tmp_path):
+    bundle = fx.lease_bundle()
+    lease = bundle["lease"]["payload"]
+    journal = fx.Journal(lease)
+    revoke = fx.revocation(lease, issued=offline_vectors.ROTATED_AT + 1_000, signer="issuer_next",
+                           named="issuer_next")
+    journal._append({"decision": "deny", "reason": "invalid_revocation", "refused_revocation": revoke,
+                     "lower_time": fx.NOT_BEFORE + 40_000, "upper_time": fx.NOT_BEFORE + 40_500})
+    keys = fx.rotated_manifest(offline_vectors.ROTATED_AT)["keys"]
+    with pytest.raises(offline.Finding) as caught:
+        offline.check_journal(lease, fx.public("issuer"), journal.entries, [], keys)
+    assert caught.value.code == "OFFLINE_JOURNAL_REVOCATION_HIDDEN"
+    # Without the manifest the named key cannot be resolved, so the refusal stands.
+    offline.check_journal(lease, fx.public("issuer"), journal.entries, [])
+
+
 def test_pinned_lease_reports_tools_pinned():
     pinned = offline.verify_lease_v2(fx.lease_bundle(), _keys())
     unpinned = offline.verify_lease_v2(fx.lease_bundle(fx.lease_payload(pinned=False)), _keys())

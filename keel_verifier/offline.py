@@ -523,8 +523,21 @@ def _holder_proof(request: Mapping[str, Any], lease: Mapping[str, Any]) -> str:
     return value
 
 
-def _revocation(envelope: Any, lease: Mapping[str, Any], issuer_key: str) -> dict[str, Any]:
-    revoke = signed_payload(dict(envelope), issuer_key, REVOCATION)
+def _revocation(envelope: Any, lease: Mapping[str, Any], issuer_key: str,
+                issuer_keys: Iterable[Mapping[str, Any]] = ()) -> dict[str, Any]:
+    # After a key rotation Keel signs a revocation for an older lease with its current key. Such a
+    # revocation names that key in its signed issuer_key_id: the key must be a pinned Keel key that was
+    # active when the revocation was issued. A revocation that names no key is checked against the
+    # lease's own issuer key, as before.
+    payload = envelope.get("payload") if isinstance(envelope, Mapping) else None
+    if isinstance(payload, Mapping) and "issuer_key_id" in payload:
+        issued = payload.get("issued")
+        key = _issuer_key(issuer_keys, payload["issuer_key_id"], issued) if _int(issued, minimum=1) else None
+        if key is None:
+            raise ValueError("revocation names no pinned Keel key active when it was issued")
+    else:
+        key = issuer_key
+    revoke = signed_payload(dict(envelope), key, REVOCATION)
     if not (revoke["project"] == lease["project"] and revoke["lease_id"] == lease["id"]
             and revoke["target"] in {"write", "status"} and _int(revoke["epoch"], minimum=1)
             and _int(revoke["issued"], minimum=1)):
@@ -559,14 +572,19 @@ def _lease_decisions(lease: Mapping[str, Any], reports: list[Mapping[str, Any]])
 
 
 def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mapping[str, Any]],
-                  revocations: list[Any]) -> dict[str, Any]:
-    """Walk one lease's journal. Raises ``Finding`` for a verdict other than supported."""
+                  revocations: list[Any], issuer_keys: Iterable[Mapping[str, Any]] = ()) -> dict[str, Any]:
+    """Walk one lease's journal. Raises ``Finding`` for a verdict other than supported.
+
+    ``issuer_keys`` are Keel's pinned Permit keys, for revocations signed after a key rotation.
+    """
+
+    issuer_keys = list(issuer_keys)
 
     chain = _lease_decisions(lease, reports)
     issued = []
     for envelope in revocations:
         try:
-            issued.append(_revocation(envelope, lease, issuer_key))
+            issued.append(_revocation(envelope, lease, issuer_key, issuer_keys))
         except (*_MALFORMED, InvalidSignature):
             raise _disproved("OFFLINE_JOURNAL_REVOCATION_INVALID",
                              "a listed revocation is not a Keel revocation for this lease") from None
@@ -667,7 +685,7 @@ def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mappi
                 _check(kind == "deny" and reason == "invalid_revocation", "OFFLINE_JOURNAL_REVOCATION_HIDDEN",
                        f"entry {sequence} misreports a refused revocation")
                 try:
-                    _revocation(decision["refused_revocation"], lease, issuer_key)
+                    _revocation(decision["refused_revocation"], lease, issuer_key, issuer_keys)
                 except (*_MALFORMED, InvalidSignature):
                     pass
                 else:
@@ -677,7 +695,7 @@ def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mappi
                 unchecked.append(sequence)
         elif kind == "policy" and decision.get("reason") == "revocation_installed" and "revocation" in decision:
             try:
-                revoke = _revocation(decision["revocation"], lease, issuer_key)
+                revoke = _revocation(decision["revocation"], lease, issuer_key, issuer_keys)
             except (*_MALFORMED, InvalidSignature):
                 raise _disproved("OFFLINE_JOURNAL_REVOCATION_INVALID",
                                  f"entry {sequence} installs a revocation Keel did not sign") from None
@@ -1155,7 +1173,7 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
         try:
             if not isinstance(revocations, list):
                 raise _disproved("OFFLINE_JOURNAL_REVOCATION_INVALID", "revocations must be a list")
-            walk = check_journal(lease, result["issuer_key"], own, revocations)
+            walk = check_journal(lease, result["issuer_key"], own, revocations, keys)
         except Finding as finding:
             disputed.extend(own)
             journal_subjects.append(_subject(lease_id, finding.verdict, finding.code, finding.message,

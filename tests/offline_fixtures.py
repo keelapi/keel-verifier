@@ -35,7 +35,8 @@ LEASE_ID = "7a1d0c2e-0000-4000-8000-0000000000f1"
 NOT_BEFORE = 1_797_400_000_000
 EXPIRES = NOT_BEFORE + 28_800_000  # the 8 h default lifetime (D4)
 GENESIS = "sha256:" + "0" * 64
-SEEDS = {"issuer": 0x31, "enforcer": 0x32, "holder": 0x33, "service": 0x34, "monitor": 0x35, "other": 0x36}
+SEEDS = {"issuer": 0x31, "enforcer": 0x32, "holder": 0x33, "service": 0x34, "monitor": 0x35, "other": 0x36,
+         "issuer_next": 0x37}
 
 TOOL_SCHEMAS = {
     "database.rows.read": {
@@ -118,6 +119,14 @@ def manifest(name: str = "issuer", **window: Any) -> dict[str, Any]:
                       "valid_to": window.get("valid_to"), "status": "active"}]}
 
 
+def rotated_manifest(at: int) -> dict[str, Any]:
+    """Keel rotated its Permit key at ``at``: ``issuer`` was active until then, ``issuer_next`` from then on."""
+
+    retired = manifest("issuer", valid_to=iso(at))["keys"]
+    current = manifest("issuer_next", valid_from=iso(at))["keys"]
+    return {"keys": retired + current}
+
+
 def write_manifest(directory: Path, name: str = "issuer", **window: Any) -> Path:
     path = directory / "keel-keys.json"
     path.write_text(json.dumps(manifest(name, **window)), encoding="utf-8")
@@ -190,9 +199,15 @@ def request(lease: dict[str, Any], record: str, arguments: Any, *, request_id: s
     return {**body, "proof": sign("holder", proof)}
 
 
-def revocation(lease: dict[str, Any], *, issued: int, target: str = "write") -> dict[str, Any]:
-    return sign("issuer", {"type": inspection.REVOCATION, "project": lease["project"], "lease_id": lease["id"],
-                           "target": target, "epoch": lease["epoch"], "issued": issued})
+def revocation(lease: dict[str, Any], *, issued: int, target: str = "write", signer: str = "issuer",
+               named: str | None = None) -> dict[str, Any]:
+    """Keel's revocation. ``named`` writes ``issuer_key_id`` (the key a revocation after rotation names)."""
+
+    payload = {"type": inspection.REVOCATION, "project": lease["project"], "lease_id": lease["id"],
+               "target": target, "epoch": lease["epoch"], "issued": issued}
+    if named is not None:
+        payload["issuer_key_id"] = key_id(named)
+    return sign(signer, payload)
 
 
 class Journal:
@@ -251,8 +266,10 @@ class Journal:
             fields["rule_index"] = rule_index
         return self._append({**fields, "decision": kind, "reason": reason, "lower_time": at, "upper_time": at + 500})
 
-    def install_revocation(self, *, at: int, issued: int | None = None) -> dict[str, Any]:
-        revoke = revocation(self.lease, issued=issued if issued is not None else at - 1_000)
+    def install_revocation(self, *, at: int, issued: int | None = None, signer: str = "issuer",
+                           named: str | None = None) -> dict[str, Any]:
+        revoke = revocation(self.lease, issued=issued if issued is not None else at - 1_000, signer=signer,
+                            named=named)
         self.revocations.append(revoke)
         return self._append({"decision": "policy", "reason": "revocation_installed", "revocation": revoke,
                              "lower_time": at, "upper_time": at + 500})
@@ -351,15 +368,15 @@ class Ledger:
     def settle(self, envelope: dict[str, Any]) -> dict[str, Any]:
         return self.spend("inspection:" + inspection.digest(envelope), envelope["payload"]["cost_usd_micros"])
 
-    def document(self, rows: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    def document(self, rows: list[dict[str, Any]] | None = None, signer: str = "issuer") -> dict[str, Any]:
         rows = self.rows if rows is None else rechain(rows)
         unsigned = {"version": "keel.budget_partition_ledger_head.v2", "project_id": PROJECT, "first_seq": 1,
                     "last_seq": rows[-1]["seq"], "event_count": len(rows), "head_hash": rows[-1]["event_hash"],
                     "signed_at": iso(NOT_BEFORE + 172_800_000), "signature_profile": "keel.ed25519.sha256_rfc8785.v1",
-                    "issuer_key_id": key_id("issuer")}
+                    "issuer_key_id": key_id(signer)}
         canonical_hash = _digest(unsigned)
         head = {**unsigned, "canonical_hash": canonical_hash,
-                "signature": "ed25519:" + base64.b64encode(private("issuer").sign(canonical_hash.encode())).decode()}
+                "signature": "ed25519:" + base64.b64encode(private(signer).sign(canonical_hash.encode())).decode()}
         return {"budget_allocation_events": deepcopy(rows), "budget_partition_ledger_head": head}
 
 
@@ -377,12 +394,12 @@ def rechain(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def export(bundles: list[dict[str, Any]], journals: list[Journal], ledger: Ledger,
-           rows: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+           rows: list[dict[str, Any]] | None = None, ledger_signer: str = "issuer") -> dict[str, Any]:
     leases = [{"bundle": bundle, "revocations": journal.revocations}
               for bundle, journal in zip(bundles, journals)]
     return {"project_id": PROJECT, "offline_leases": leases,
             "offline_decisions": [entry for journal in journals for entry in journal.entries],
-            **ledger.document(rows)}
+            **ledger.document(rows, ledger_signer)}
 
 
 def closed_scenario(*, anchor: str = "tpm") -> tuple[dict, Journal, Ledger]:

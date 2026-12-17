@@ -460,6 +460,66 @@ def pins() -> dict:
     }
 
 
+ROTATED_AT = T + 30_000
+
+
+def _rotation_case(name: str, note: str, expected: dict, *, signer: str, named: str | None,
+                   issued: int = T + 39_000) -> dict:
+    """A closed lease issued under ``issuer``; Keel rotated to ``issuer_next`` at ROTATED_AT, then revoked it."""
+
+    bundle = fx.lease_bundle()
+    lease = bundle["lease"]["payload"]
+    journal = fx.Journal(lease)
+    ledger = fx.Ledger()
+    ledger.hold("reserve", lease["id"], 0, 5)
+    ledger.settle(journal.allow("database.rows.read", {"table": "orders", "row_limit": 10}, at=T + 10_000))
+    ledger.settle(journal.allow("ticket.create", {"title": "restock"}, at=T + 20_000))
+    journal.install_revocation(at=T + 40_000, issued=issued, signer=signer, named=named)
+    ledger.hold("release", lease["id"], 0, 3)
+    return {"name": name, "note": note,
+            "export": fx.export([bundle], [journal], ledger, ledger_signer="issuer_next"),
+            "expected": expected}
+
+
+def rotation() -> dict:
+    """Revocations Keel signs after rotating its Permit key."""
+
+    def verdicts(journal: list[str], accounting: list[str]) -> dict:
+        return {"offline.lease.v1": ["supported", "OFFLINE_LEASE_SIGNED"], "offline.journal.v1": journal,
+                "offline.accounting.v1": accounting}
+
+    supported = verdicts(["supported", "OFFLINE_JOURNAL_CLOSED"], ["supported", "OFFLINE_ACCOUNTING_MATCHED"])
+    invalid = verdicts(["disproved", "OFFLINE_JOURNAL_REVOCATION_INVALID"],
+                       ["insufficient_evidence", "OFFLINE_ACCOUNTING_JOURNAL_UNVERIFIED"])
+    return {
+        "note": "The lease is signed by issuer, whose manifest entry ends at rotated_at; issuer_next is active "
+                "from rotated_at. A revocation whose signed payload has issuer_key_id is checked against that "
+                "manifest key, which must be active at the revocation's issued time. A revocation without "
+                "issuer_key_id is checked against the lease's own issuer key only. The lease always verifies "
+                "against its own key. The ledger head is signed by issuer_next.",
+        "rotated_at": ROTATED_AT,
+        "issuer_manifest": fx.rotated_manifest(ROTATED_AT),
+        "cases": [
+            _rotation_case("rotated_in_key", "issued after rotation, signed by issuer_next and naming it",
+                           supported, signer="issuer_next", named="issuer_next"),
+            _rotation_case("lease_key_named_before_rotation", "issued before rotation, signed by issuer and naming it",
+                           supported, signer="issuer", named="issuer", issued=ROTATED_AT - 1_000),
+            _rotation_case("lease_key_unnamed", "no issuer_key_id, signed by the lease's key (the earlier form)",
+                           supported, signer="issuer", named=None),
+            _rotation_case("unknown_key", "signed by a key that is not in the manifest, and naming it",
+                           invalid, signer="other", named="other"),
+            _rotation_case("rotated_in_key_not_yet_active", "issued before rotation, signed by issuer_next",
+                           invalid, signer="issuer_next", named="issuer_next", issued=ROTATED_AT - 1_000),
+            _rotation_case("lease_key_after_its_window", "issued after rotation, signed by the retired issuer key",
+                           invalid, signer="issuer", named="issuer"),
+            _rotation_case("rotated_in_key_unnamed", "signed by issuer_next without naming it",
+                           invalid, signer="issuer_next", named=None),
+            _rotation_case("names_one_key_signed_by_another", "names issuer_next, signed by issuer",
+                           invalid, signer="issuer", named="issuer_next"),
+        ],
+    }
+
+
 def keys() -> dict:
     return {"note": "Test keys only. Each private key is the seed byte repeated 32 times.",
             "keys": {name: {"seed_byte": seed, "public_key": fx.public(name), "key_id": fx.key_id(name)}
@@ -474,7 +534,7 @@ def build() -> dict[str, bytes]:
     files = {"keys.json": render(keys()), "leases.json": render(leases()),
              "requests.json": render(requests()), "decisions.json": render(decisions()),
              "accounting.json": render(accounting()), "revocation_timing.json": render(revocation_timing()),
-             "pins.json": render(pins())}
+             "pins.json": render(pins()), "rotation.json": render(rotation())}
     files["digests.json"] = render({
         "description": "Shared offline enforcement vectors. Pin this file's digest; it pins the others.",
         "files": {name: hashlib.sha256(data).hexdigest() for name, data in sorted(files.items())},

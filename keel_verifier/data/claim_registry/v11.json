@@ -37,8 +37,8 @@
     },
     {
       "name": "offline.journal.v1",
-      "assertion": "For each lease, the site journal is an unbroken, ordered chain signed by the enforcer key the lease names; each entry names the lease's site and anchor; each allow, and each review or throttle, follows from the lease's policy when replayed, and an entry this claim cannot replay keeps it from being supported; no request is admitted twice; under a pinned lease every allow carries its tool's pinned destination and schema digest; counters rise under a TPM anchor; times are in order and allowed calls fall inside the lease; and the journal ends with the installed revocation.",
-      "required_evidence": "Signed inspection.decision.v1 entries for each verified lease, and the Keel revocations they install.",
+      "assertion": "For each lease, the site journal is an unbroken, ordered chain signed by the enforcer key the lease names; each entry names the lease's site and anchor; each allow, and each review or throttle, follows from the lease's policy when replayed, and an entry this claim cannot replay keeps it from being supported; no request is admitted twice; under a pinned lease every allow carries its tool's pinned destination and schema digest; counters rise under a TPM anchor; times are in order and allowed calls fall inside the lease; and the journal ends with the installed revocation. A revocation that names issuer_key_id in its signed payload is checked against that pinned Keel key, which must have been active at the revocation's issued time; one that names no key is checked against the lease's own issuer key.",
+      "required_evidence": "Signed inspection.decision.v1 entries for each verified lease, the Keel revocations they install, and Keel's key manifest for revocations signed after a key rotation.",
       "does_not_establish": [
         "that the site was honest: a journal shows what the enforcer key signed",
         "that any call's effect happened, or that no call went around the enforcer",
