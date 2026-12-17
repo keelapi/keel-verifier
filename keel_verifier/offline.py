@@ -514,7 +514,7 @@ def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mappi
     spent = 0
     closed_at = None
     unchecked: list[int] = []
-    after_revocation = 0
+    timing = dict.fromkeys(REVOCATION_TIMING, 0)
     sequence = 0
     while sequence + 1 in chain:
         sequence += 1
@@ -577,8 +577,8 @@ def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mappi
                    "OFFLINE_JOURNAL_REQUEST_REPEATED", f"entry {sequence} admits request {request.get('id')!r} again")
             allowed_requests.add(request["id"])
             allowed_upper.append(upper)
-            if revoked_since is not None and lower >= revoked_since:
-                after_revocation += 1
+            if revoked_since is not None:
+                timing[_revocation_timing(lower, upper, revoked_since)] += 1
         elif kind in {"deny", "throttle", "review"}:
             reason = decision["reason"]
             if kind != "deny" and reason not in POLICY_REASONS:
@@ -629,8 +629,30 @@ def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mappi
         "closed_at": closed_at,
         "unchecked": unchecked,
         "allows": sum(row["payload"]["decision"] == "allow" for row in chain.values()),
-        "decided_after_revocation": after_revocation,
+        "revocation_issued": revoked_since,
+        "revocation_timing": timing,
+        # Deprecated alias of at_or_after_revocation, kept for readers of the first output.
+        "decided_after_revocation": timing["at_or_after_revocation"],
     }
+
+
+REVOCATION_TIMING = ("before_revocation", "at_or_after_revocation", "overlaps_revocation", "time_unavailable")
+
+
+def _revocation_timing(lower: Any, upper: Any, revoked: int) -> str:
+    """Where an allow's signed time interval falls against the revocation's issue time.
+
+    The enforcer signs an interval, not an instant: an allow whose interval contains the
+    issue time may have been decided before or after it, and is counted as overlapping.
+    """
+
+    if not (_int(lower) and _int(upper)):
+        return "time_unavailable"
+    if upper < revoked:
+        return "before_revocation"
+    if lower >= revoked:
+        return "at_or_after_revocation"
+    return "overlaps_revocation"
 
 
 def journal_verdict(walk: Mapping[str, Any]) -> tuple[str, str, str]:
@@ -985,7 +1007,8 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
         return {"claims": [_claim(name, [], evidence, verdict=empty[0], code=empty[1], message=empty[2]).to_dict()
                            for name, evidence in ((LEASE_CLAIM, lease_evidence), (JOURNAL_CLAIM, journal_evidence),
                                                   (ACCOUNTING_CLAIM, accounting_evidence))],
-                "leases": [], "totals": {}}
+                "leases": [], "totals": {},
+                "revocation_timing": {"leases": [], "totals": dict.fromkeys(REVOCATION_TIMING, 0)}}
 
     ledger_claims = _adjudicate_budget_partition_ledger_v2(body, key_manifest_source=key_manifest_source)
     ledger = ledger_claims[0].to_dict() if ledger_claims else {
@@ -997,7 +1020,9 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
     project = (body.get("budget_partition_ledger_head") or {}).get("project_id")
 
     lease_subjects, journal_subjects, accounting_subjects, details = [], [], [], []
-    labels = {"tpm": 0, "file": 0, "decided_after_revocation": 0}
+    labels = {"tpm": 0, "file": 0}
+    timing_totals = dict.fromkeys(REVOCATION_TIMING, 0)
+    timing_leases: list[dict[str, Any]] = []
     leases: list[tuple[Mapping[str, Any], str, dict]] = []
     seen: set[str] = set()
     disputed: list = []
@@ -1078,7 +1103,10 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
                                                 "the journal did not verify, so its charges cannot be joined",
                                                 accounting_evidence))
             continue
-        labels["decided_after_revocation"] += walk["decided_after_revocation"]
+        for name, count in walk["revocation_timing"].items():
+            timing_totals[name] += count
+        timing_leases.append({"lease_id": lease_id, "revocation_issued": walk["revocation_issued"],
+                              "allows": walk["allows"], **walk["revocation_timing"]})
         journal_subjects.append(_subject(lease_id, *journal_verdict(walk), journal_evidence))
         leases.append((lease, lease_id, walk))
 
@@ -1154,14 +1182,17 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
             "outstanding": "never_counted_as_available",
         }
     journal_state = {"anchor_tpm": str(labels["tpm"]), "anchor_file": str(labels["file"]),
-                     "decided_after_revocation": str(labels["decided_after_revocation"]),
+                     **{name: str(count) for name, count in timing_totals.items()},
+                     # Deprecated alias of at_or_after_revocation.
+                     "decided_after_revocation": str(timing_totals["at_or_after_revocation"]),
                      "no_receipt": "not_checked"}
     claims = [
         _claim(LEASE_CLAIM, lease_subjects, lease_evidence),
         _claim(JOURNAL_CLAIM, journal_subjects, journal_evidence, journal_state),
         _claim(ACCOUNTING_CLAIM, accounting_subjects, accounting_evidence, accounting_state or None),
     ]
-    return {"claims": [claim.to_dict() for claim in claims], "ledger": ledger, "leases": details, "totals": totals}
+    return {"claims": [claim.to_dict() for claim in claims], "ledger": ledger, "leases": details, "totals": totals,
+            "revocation_timing": {"leases": timing_leases, "totals": timing_totals}}
 
 
 def _check_slice(lease: Mapping[str, Any], events: list[Mapping[str, Any]]) -> None:

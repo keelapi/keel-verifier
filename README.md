@@ -669,6 +669,12 @@ instead. It prints three claims:
   the lease names, and each policy decision replays from the lease's policy. It is
   supported only when the journal ends with the installed revocation; otherwise it
   reports the missing entries or an unknown tail.
+  For each lease, and in total under `revocation_timing`, it reports where each
+  allow's signed time interval falls against the revocation's issue time:
+  `before_revocation` (the interval ends before it), `at_or_after_revocation` (it
+  starts at or after it), `overlaps_revocation` (it contains it, so the order is not
+  known) and `time_unavailable`. This is reporting only; it changes no verdict.
+  `decided_after_revocation` is a deprecated alias of `at_or_after_revocation`.
 - `offline.accounting.v1`: with `budget.partition_ledger.v2` supported, each allowed
   entry matches one signed ledger charge. It reports settled, outstanding and
   charged-without-journal amounts. Outstanding is never counted as available. Only a

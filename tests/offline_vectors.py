@@ -296,6 +296,57 @@ def accounting() -> dict:
     }
 
 
+def _timing_case(name: str, note: str, allows_at: list[int], issued: int | None, expected: dict) -> dict:
+    """Allows at the given times (each signed as [at, at + 500]), then a revocation issued at ``issued``."""
+
+    bundle = fx.lease_bundle()
+    lease = bundle["lease"]["payload"]
+    journal = fx.Journal(lease)
+    ledger = fx.Ledger()
+    ledger.hold("reserve", lease["id"], 0, 5)
+    calls = [("database.rows.read", {"table": "orders", "row_limit": 10}), ("ticket.create", {"title": "restock"})]
+    for index, at in enumerate(allows_at):
+        record, arguments = calls[index % 2]
+        ledger.settle(journal.allow(record, arguments, at=at))
+    if issued is not None:
+        journal.install_revocation(at=T + 40_000, issued=issued)
+        ledger.hold("release", lease["id"], 0, 5 - len(allows_at))
+    return {"name": name, "note": note, "export": fx.export([bundle], [journal], ledger),
+            "expected": {"revocation_issued": issued, **expected}}
+
+
+def revocation_timing() -> dict:
+    """Where each allow's signed interval falls against the revocation's issue time (reporting only)."""
+
+    def counts(before=0, at_or_after=0, overlaps=0):
+        return {"before_revocation": before, "at_or_after_revocation": at_or_after,
+                "overlaps_revocation": overlaps, "time_unavailable": 0}
+
+    issued = T + 20_000
+    return {
+        "note": "Each allow is signed with lower_time = at and upper_time = at + 500. before: upper < issued; "
+                "at_or_after: lower >= issued; overlaps: lower < issued <= upper. decided_after_revocation "
+                "is a deprecated alias of at_or_after_revocation.",
+        "issuer_manifest": fx.manifest(),
+        "cases": [
+            _timing_case("all_before", "both intervals end before the issue time", [T + 10_000, T + 12_000],
+                         issued, counts(before=2)),
+            _timing_case("upper_one_before", "upper is 1 ms before the issue time", [issued - 501], issued,
+                         counts(before=1)),
+            _timing_case("upper_equals_issue_time", "upper equals the issue time: overlaps", [issued - 500],
+                         issued, counts(overlaps=1)),
+            _timing_case("interval_contains_issue_time", "the interval straddles the issue time",
+                         [issued - 250], issued, counts(overlaps=1)),
+            _timing_case("lower_equals_issue_time", "lower equals the issue time: at or after", [issued],
+                         issued, counts(at_or_after=1)),
+            _timing_case("mixed", "one before, one overlapping, one after",
+                         [T + 10_000, issued - 100, T + 30_000], issued, counts(before=1, at_or_after=1, overlaps=1)),
+            _timing_case("no_revocation", "no revocation: nothing to compare, all counts 0",
+                         [T + 10_000], None, counts()),
+        ],
+    }
+
+
 def keys() -> dict:
     return {"note": "Test keys only. Each private key is the seed byte repeated 32 times.",
             "keys": {name: {"seed_byte": seed, "public_key": fx.public(name), "key_id": fx.key_id(name)}
@@ -309,7 +360,7 @@ def render(value) -> bytes:
 def build() -> dict[str, bytes]:
     files = {"keys.json": render(keys()), "leases.json": render(leases()),
              "requests.json": render(requests()), "decisions.json": render(decisions()),
-             "accounting.json": render(accounting())}
+             "accounting.json": render(accounting()), "revocation_timing.json": render(revocation_timing())}
     files["digests.json"] = render({
         "description": "Shared offline enforcement vectors. Pin this file's digest; it pins the others.",
         "files": {name: hashlib.sha256(data).hexdigest() for name, data in sorted(files.items())},

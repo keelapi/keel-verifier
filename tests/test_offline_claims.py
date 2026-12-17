@@ -1007,3 +1007,36 @@ def test_close_marker_is_covered_by_the_signed_chain(tmp_path):
     result = _verify(document, tmp_path)
     assert result["ledger"]["verdict"] == "disproved"
     assert _claims(result)["offline.accounting.v1"]["verdict"] == "disproved"
+
+
+# --- Allows against the revocation's issue time (reporting only) -------------
+
+
+@pytest.mark.parametrize("case", json.loads((VECTORS / "revocation_timing.json").read_text())["cases"],
+                         ids=lambda case: case["name"])
+def test_revocation_timing_vectors(case, tmp_path):
+    result = _verify(case["export"], tmp_path)
+    [row] = result["revocation_timing"]["leases"]
+    expected = case["expected"]
+    assert {key: row[key] for key in expected} == expected
+    assert result["revocation_timing"]["totals"] == {key: expected[key] for key in offline.REVOCATION_TIMING}
+    state = _claims(result)["offline.journal.v1"]["epistemic_state"]
+    assert state["decided_after_revocation"] == state["at_or_after_revocation"] == str(expected["at_or_after_revocation"])
+    if expected["revocation_issued"] is not None:
+        assert sum(expected[key] for key in offline.REVOCATION_TIMING) == row["allows"]
+
+
+def test_overlapping_allows_do_not_change_the_verdicts(tmp_path):
+    # An allow whose interval contains the issue time was reported as not after the revocation (0).
+    # It is now counted as overlapping; the verdicts are unchanged.
+    case = next(case for case in json.loads((VECTORS / "revocation_timing.json").read_text())["cases"]
+                if case["name"] == "interval_contains_issue_time")
+    result = _verify(case["export"], tmp_path)
+    assert {claim["name"]: claim["verdict"] for claim in result["claims"]} == dict.fromkeys(offline.CLAIMS, "supported")
+    assert result["revocation_timing"]["totals"]["overlaps_revocation"] == 1
+    assert _claims(result)["offline.journal.v1"]["epistemic_state"]["decided_after_revocation"] == "0"
+
+
+def test_revocation_timing_without_a_time():
+    assert offline._revocation_timing(None, T, T) == "time_unavailable"
+    assert offline._revocation_timing(T, None, T) == "time_unavailable"
