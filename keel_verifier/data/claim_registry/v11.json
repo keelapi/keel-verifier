@@ -18,12 +18,13 @@
   "claims": [
     {
       "name": "offline.lease.v1",
-      "assertion": "Each offline lease was signed by a Keel key valid when it was issued, is tied to the grant it names, carries the policy its digest names, and its limits fit the budget slice it names in the signed ledger.",
+      "assertion": "Each offline lease was signed by a Keel key valid when it was issued, is tied to the grant it names, carries the policy its digest names, is a calls-only lease that prices every tool at an explicit 0, and its limits fit the budget slice it names in the signed ledger.",
       "required_evidence": "inspection.lease.v2 bundles with the holder's grant and status grant, Keel's public keys, and the signed allocation ledger.",
       "does_not_establish": [
         "that the policy digest matches the organization's source policy document, which the export does not carry",
         "that a grant signed by a customer-held key is genuine; such a lease stays insufficient_evidence",
-        "that the lease was not revoked; revocation reaches a site only when it next hears from Keel or the lease expires"
+        "that the lease was not revoked; revocation reaches a site only when it next hears from Keel or the lease expires",
+        "anything about a lease that holds money; priced leases stay insufficient_evidence"
       ],
       "verdict_enum": [
         "supported",
@@ -52,7 +53,7 @@
     },
     {
       "name": "offline.accounting.v1",
-      "assertion": "With budget.partition_ledger.v2 supported, each allowed journal entry matches one signed ledger spend keyed inspection:<digest> on the lease's slice for its cost and one call, no such charge lacks a journal entry, and the lease's hold, release and close-unreported entries match the lease. Settled, outstanding and charged-without-journal amounts are reported; outstanding is never counted as available.",
+      "assertion": "With budget.partition_ledger.v2 supported, each allowed journal entry matches one signed ledger spend keyed inspection:<digest> on the lease's slice for its cost and one call, no such charge lacks a journal entry, and the lease's hold, release and close-unreported entries match the lease. Only a lease whose signed anchor is tpm may free unused calls; a file-anchored lease is charged its remainder. Settled, outstanding and charged-without-journal amounts are reported; outstanding is never counted as available.",
       "required_evidence": "The verified journals, the signed allocation ledger with its reserve, release and partition_spend entries, and a supported budget.partition_ledger.v2 verdict.",
       "does_not_establish": [
         "what an open lease spent that the site has not reported yet; that amount is outstanding, not available",

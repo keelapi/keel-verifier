@@ -111,9 +111,21 @@ def leases() -> dict:
     rehearsal = fx.lease_payload()
     rehearsal["type"] = inspection.LEASE
     widened = fx.lease_payload()
-    widened["hold"] = {"usd_micros": 50_000, "calls": 6}
+    widened["hold"] = {"usd_micros": 0, "calls": 6}
     widened["uses"] = 6
     customer_edge = fx.grant(signer="other")
+    # D9: calls only. A missing price is invalid; it is never read as 0.
+    missing_price = fx.lease_payload()
+    del missing_price["prices_usd_micros"]["ticket.create"]
+    null_price = fx.lease_payload()
+    null_price["prices_usd_micros"]["ticket.create"] = None
+    nonzero_price = fx.lease_payload()
+    nonzero_price["prices_usd_micros"]["ticket.create"] = 100
+    priced = fx.lease_payload(hold_money=1_000)
+    priced["prices_usd_micros"]["ticket.create"] = 100
+    # D4: 24 h is the longest lease. The fixture lease uses the 8 h default.
+    longest = fx.lease_payload()
+    longest["expires"] = fx.NOT_BEFORE + 86_400_000
     return {
         "issuer_keys": fx.manifest()["keys"],
         "cases": [
@@ -131,6 +143,17 @@ def leases() -> dict:
              "bundle": fx.lease_bundle(fx.lease_payload(edge=customer_edge), edge=customer_edge),
              "expected": {"verdict": "insufficient_evidence",
                           "reason_code": "OFFLINE_LEASE_GRANT_SIGNER_UNVERIFIED"}},
+            {"name": "calls_only_price_missing", "bundle": fx.lease_bundle(missing_price),
+             "expected": {"verdict": "disproved", "reason_code": "OFFLINE_LEASE_INVALID"}},
+            {"name": "calls_only_price_null", "bundle": fx.lease_bundle(null_price),
+             "expected": {"verdict": "disproved", "reason_code": "OFFLINE_LEASE_INVALID"}},
+            {"name": "calls_only_price_not_zero", "bundle": fx.lease_bundle(nonzero_price),
+             "expected": {"verdict": "disproved", "reason_code": "OFFLINE_LEASE_PRICE_NOT_ZERO"}},
+            {"name": "priced_mode_not_checked", "bundle": fx.lease_bundle(priced),
+             "expected": {"verdict": "insufficient_evidence",
+                          "reason_code": "OFFLINE_LEASE_PRICED_MODE_UNSUPPORTED"}},
+            {"name": "longest_lifetime_24h", "bundle": fx.lease_bundle(longest),
+             "expected": {"verdict": "supported", "reason_code": "OFFLINE_LEASE_SIGNED"}},
         ],
     }
 

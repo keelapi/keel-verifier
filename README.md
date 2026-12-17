@@ -660,14 +660,17 @@ instead. It prints three claims:
 
 - `offline.lease.v1`: each lease was signed by a Keel key valid when it was issued,
   is tied to the grant it names, carries the policy its digest names, and fits the
-  budget slice it names.
+  budget slice it names. Leases are calls only: every tool is priced at an explicit
+  0, and a missing price is never read as 0.
 - `offline.journal.v1`: each journal is an unbroken chain signed by the enforcer key
   the lease names, and each policy decision replays from the lease's policy. It is
   supported only when the journal ends with the installed revocation; otherwise it
   reports the missing entries or an unknown tail.
 - `offline.accounting.v1`: with `budget.partition_ledger.v2` supported, each allowed
   entry matches one signed ledger charge. It reports settled, outstanding and
-  charged-without-journal amounts. Outstanding is never counted as available.
+  charged-without-journal amounts. Outstanding is never counted as available. Only a
+  lease whose signed `anchor` is `tpm` may free its unused calls at close. A
+  `file` lease is charged its remainder, and a release of its calls is disproved.
 
 A journal shows what the site's enforcer key signed. It does not show that the
 site was honest, or that a call's effect happened. Exit code 0 means every claim is

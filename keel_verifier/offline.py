@@ -238,6 +238,9 @@ def _verify_lease_v2(bundle: Mapping[str, Any], keys: list, result: dict) -> Non
     _check_lease_shape(lease)
     _verify_status(bundle["status"], lease, key)
     _verify_grant(bundle["edge"], lease, keys)
+    if lease["hold"]["usd_micros"] > 0:
+        raise _insufficient("OFFLINE_LEASE_PRICED_MODE_UNSUPPORTED",
+                            "lease holds money; this verifier checks calls-only leases (D9)")
 
 
 def _check_lease_shape(lease: Mapping[str, Any]) -> None:
@@ -296,9 +299,14 @@ def _check_lease_shape(lease: Mapping[str, Any]) -> None:
     _check(hold["calls"] <= allocation["cap_calls"] and hold["usd_micros"] <= allocation["cap_usd_micros"],
            "OFFLINE_LEASE_SLICE_EXCEEDED", "hold is larger than the slice it names")
     prices = lease["prices_usd_micros"]
+    # A missing price is invalid. It is never read as zero (D9).
     _check(isinstance(prices, Mapping) and set(prices) == set(records)
            and all(_int(price) for price in prices.values()), bad,
            "prices must give a whole, non-negative price for each tool")
+    # Calls-only mode (D9): the money hold is an explicit 0 and so is every price.
+    if hold["usd_micros"] == 0:
+        _check(all(price == 0 for price in prices.values()), "OFFLINE_LEASE_PRICE_NOT_ZERO",
+               "a calls-only lease must price every tool at an explicit 0")
     if "parent_lease_id" in lease:
         _check(_text(lease["parent_lease_id"]) and lease["parent_lease_id"] != lease["id"], bad,
                "parent_lease_id must name a different lease")
@@ -660,13 +668,20 @@ def account_lease(lease: Mapping[str, Any], walk: Mapping[str, Any], spends: dic
     released = _hold_amounts(rows["release"], allocation)
     _check(released is not None, "OFFLINE_ACCOUNTING_RELEASE_MISMATCH",
            f"ledger release for lease {lease['id']} is on another slice or malformed")
+    # D14: only a lease whose signed anchor is tpm may free unused calls. A file-mode close charges them.
+    _check(lease["anchor"] == "tpm" or released[1] == 0, "OFFLINE_ACCOUNTING_FILE_MODE_RELEASE",
+           f"ledger frees calls of lease {lease['id']}, whose signed anchor is file")
+    journal_closed = journal_verdict(walk)[0] == "supported"
     detail: dict[str, Any] = {
         "lease_id": lease["id"], "anchor": lease["anchor"], "hold": _pair(hold["usd_micros"], hold["calls"]),
         "settled": _pair(settled_money, settled_calls), "outstanding": _pair(),
         "charged_without_journal": _pair(), "released": _pair(*released), "history_after_close": 0,
     }
     if unreported is not None:
-        detail["state"] = "closed_unreported"
+        # A file-mode lease whose journal closed is charged its remainder the way close-unreported is (D14).
+        file_close = lease["anchor"] == "file" and journal_closed and not uncharged
+        detail["state"] = "closed_remainder_charged" if file_close else "closed_unreported"
+        # Calls-only (D9): every price is 0, so the money bound is 0. The min() is kept for a priced mode.
         bound_money = min(left_money, left_calls * max(lease["prices_usd_micros"].values()))
         _check(unreported["allocation_id"] == allocation and unreported["agent"] == lease["holder"]
                and unreported["amount"] == (bound_money, left_calls), "OFFLINE_ACCOUNTING_UNREPORTED_MISMATCH",
@@ -678,7 +693,7 @@ def account_lease(lease: Mapping[str, Any], walk: Mapping[str, Any], spends: dic
         detail["history_after_close"] = len(uncharged)
     elif rows["release"]:
         detail["state"] = "closed"
-        _check(journal_verdict(walk)[0] == "supported", "OFFLINE_ACCOUNTING_RELEASED_WITHOUT_CLOSE",
+        _check(journal_closed, "OFFLINE_ACCOUNTING_RELEASED_WITHOUT_CLOSE",
                f"ledger releases lease {lease['id']} without a closed journal")
         _check(released == (left_money, left_calls), "OFFLINE_ACCOUNTING_RELEASE_MISMATCH",
                f"ledger release for lease {lease['id']} is not the unspent hold")
@@ -696,6 +711,9 @@ def account_lease(lease: Mapping[str, Any], walk: Mapping[str, Any], spends: dic
     detail["slice_signed_remainder"] = _pair(*slice_left)
     # Outstanding is what the site could have spent and Keel has not seen. It is never available.
     detail["available_outside_lease"] = _pair(*(left - held for left, held in zip(slice_left, outstanding)))
+    if hold["usd_micros"] > 0:
+        raise _insufficient("OFFLINE_ACCOUNTING_PRICED_MODE_UNSUPPORTED",
+                            f"lease {lease['id']} holds money; only calls-only accounting is checked (D9)")
     return detail
 
 

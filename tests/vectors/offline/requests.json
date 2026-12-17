@@ -94,14 +94,14 @@
     "approved_by": "7a1d0c2e-0000-4000-8000-0000000000c1",
     "audience": "site-a-tools",
     "audit_required": true,
-    "edge_digest": "0286e2bd967108677937705c64015608fbbf2c53f47ca7d1e23b021d36e43528",
+    "edge_digest": "fc30b65c530eecb8513610c9d1c889f7273bea49789f662691df07ff03561447",
     "enforcer": "7a1d0c2e-0000-4000-8000-0000000000d1",
     "enforcer_key": "XiEsCYDks5/AlyETSqAhCTdO39JgwNPQPLUByNZUV6k=",
     "epoch": 1,
-    "expires": 1797486400000,
+    "expires": 1797428800000,
     "hold": {
       "calls": 5,
-      "usd_micros": 50000
+      "usd_micros": 0
     },
     "holder": "7a1d0c2e-0000-4000-8000-0000000000b2",
     "holder_key": "F8t5+ytBIPKx7GXkGY1uCLKOgT/rAeSkAIObheGAgM4=",
@@ -209,7 +209,7 @@
     "policy_source_version": null,
     "prices_usd_micros": {
       "database.rows.read": 0,
-      "ticket.create": 100
+      "ticket.create": 0
     },
     "project": "7a1d0c2e-0000-4000-8000-000000000001",
     "records": [

@@ -30,7 +30,7 @@ ENFORCER = "7a1d0c2e-0000-4000-8000-0000000000d1"
 ENVELOPE = "7a1d0c2e-0000-4000-8000-0000000000e1"
 LEASE_ID = "7a1d0c2e-0000-4000-8000-0000000000f1"
 NOT_BEFORE = 1_797_400_000_000
-EXPIRES = NOT_BEFORE + 86_400_000
+EXPIRES = NOT_BEFORE + 28_800_000  # the 8 h default lifetime (D4)
 GENESIS = "sha256:" + "0" * 64
 SEEDS = {"issuer": 0x31, "enforcer": 0x32, "holder": 0x33, "service": 0x34, "monitor": 0x35, "other": 0x36}
 
@@ -63,7 +63,7 @@ RULES = [
     {"index": 3, "action": "review",
      "condition": {"field": "action.attributes.trusted_facts.table", "op": "eq", "value": "payroll"}},
 ]
-PRICES = {"database.rows.read": 0, "ticket.create": 100}
+PRICES = {"database.rows.read": 0, "ticket.create": 0}  # calls only (D9)
 POLICY_DIGEST = hashlib.sha256(b"source policy document for the offline vectors").hexdigest()
 
 
@@ -125,7 +125,7 @@ def grant(*, signer: str = "issuer") -> dict[str, Any]:
     return envelope
 
 
-def lease_payload(*, uses: int = 5, hold_money: int = 50_000, anchor: str = "tpm",
+def lease_payload(*, uses: int = 5, hold_money: int = 0, anchor: str = "tpm",
                   lease_id: str = LEASE_ID, rules: list | None = None, edge: dict | None = None) -> dict[str, Any]:
     edge = edge or grant()
     return {
@@ -321,7 +321,7 @@ def closed_scenario(*, anchor: str = "tpm") -> tuple[dict, Journal, Ledger]:
     lease = bundle["lease"]["payload"]
     journal = Journal(lease)
     ledger = Ledger()
-    ledger.hold("reserve", lease["id"], 50_000, 5)
+    ledger.hold("reserve", lease["id"], 0, 5)
     first = journal.allow("database.rows.read", {"table": "orders", "row_limit": 10}, at=NOT_BEFORE + 10_000)
     journal.refuse("deny", "policy_denied", "database.rows.read", {"table": "orders", "row_limit": 80},
                    at=NOT_BEFORE + 20_000, rule_index=1)
@@ -329,5 +329,8 @@ def closed_scenario(*, anchor: str = "tpm") -> tuple[dict, Journal, Ledger]:
     journal.install_revocation(at=NOT_BEFORE + 40_000)
     ledger.settle(first)
     ledger.settle(second)
-    ledger.hold("release", lease["id"], 50_000 - 100, 3)
+    if anchor == "tpm":
+        ledger.hold("release", lease["id"], 0, 3)
+    else:  # D14: a file-mode close charges what was not used
+        ledger.spend(f"offline-lease:{lease['id']}:unreported", 0, 3)
     return bundle, journal, ledger

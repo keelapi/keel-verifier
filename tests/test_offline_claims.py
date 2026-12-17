@@ -36,7 +36,7 @@ def _open_scenario(allows=2):
     lease = bundle["lease"]["payload"]
     journal = fx.Journal(lease)
     ledger = fx.Ledger()
-    ledger.hold("reserve", lease["id"], 50_000, 5)
+    ledger.hold("reserve", lease["id"], 0, 5)
     calls = [("database.rows.read", {"table": "orders", "row_limit": 10}), ("ticket.create", {"title": "restock"})]
     for index in range(allows):
         record, arguments = calls[index % 2]
@@ -106,6 +106,35 @@ def test_lease_slice_must_match_signed_ledger(tmp_path):
     assert (claim["verdict"], claim["reason_code"]) == ("disproved", "OFFLINE_LEASE_SLICE_MISMATCH")
 
 
+def test_calls_only_lease_needs_an_explicit_zero_price():
+    # D9: a missing or null price is invalid, never read as 0. A calls-only lease prices every tool at 0.
+    for price, code in ((None, "OFFLINE_LEASE_INVALID"), ("missing", "OFFLINE_LEASE_INVALID"),
+                        (100, "OFFLINE_LEASE_PRICE_NOT_ZERO")):
+        payload = fx.lease_payload()
+        if price == "missing":
+            del payload["prices_usd_micros"]["ticket.create"]
+        else:
+            payload["prices_usd_micros"]["ticket.create"] = price
+        result = offline.verify_lease_v2(fx.lease_bundle(payload), _keys())
+        assert (result["verdict"], result["reason_code"]) == ("disproved", code), (price, result)
+    assert set(fx.lease_payload()["prices_usd_micros"].values()) == {0}
+
+
+def test_priced_lease_is_not_checked_at_launch(tmp_path):
+    payload = fx.lease_payload(hold_money=1_000)
+    payload["prices_usd_micros"]["ticket.create"] = 100
+    result = offline.verify_lease_v2(fx.lease_bundle(payload), _keys())
+    assert (result["verdict"], result["reason_code"]) == ("insufficient_evidence",
+                                                          "OFFLINE_LEASE_PRICED_MODE_UNSUPPORTED")
+
+
+def test_lease_lifetimes_follow_d4():
+    payload = fx.lease_payload()
+    assert payload["expires"] - payload["not_before"] == 8 * 3_600_000
+    payload["expires"] = payload["not_before"] + 24 * 3_600_000
+    assert offline.verify_lease_v2(fx.lease_bundle(payload), _keys())["verdict"] == "supported"
+
+
 # --- offline.journal.v1 -------------------------------------------------------
 
 
@@ -144,7 +173,7 @@ def test_decision_not_given_by_policy_disproved(tmp_path):
     lease = bundle["lease"]["payload"]
     journal = fx.Journal(lease)
     ledger = fx.Ledger()
-    ledger.hold("reserve", lease["id"], 50_000, 5)
+    ledger.hold("reserve", lease["id"], 0, 5)
     # The policy denies more than 50 rows; this entry says it allowed 80.
     ledger.settle(journal.allow("database.rows.read", {"table": "orders", "row_limit": 80}, at=T + 10_000))
     claims = _claims(_verify(fx.export([bundle], [journal], ledger), tmp_path))
@@ -189,7 +218,7 @@ def test_journal_breaks_are_disproved(tmp_path, tamper, code):
     elif tamper == "outside":
         journal.allow(*read, at=fx.EXPIRES - 100)
     elif tamper == "cost":
-        journal.allow("ticket.create", {"title": "x"}, at=T + 20_000, cost=0)
+        journal.allow("ticket.create", {"title": "x"}, at=T + 20_000, cost=1)
     elif tamper == "after_close":
         journal.install_revocation(at=T + 20_000)
         journal.allow(*read, at=T + 30_000)
@@ -208,11 +237,11 @@ def test_file_anchor_skips_counter_and_labels_are_reported(tmp_path):
         payload["predecessor"] = offline.digest(journal.entries[index - 1]) if index else ""
         journal.entries[index] = fx.sign("enforcer", payload)
     ledger = fx.Ledger()
-    ledger.hold("reserve", fx.LEASE_ID, 50_000, 5)
+    ledger.hold("reserve", fx.LEASE_ID, 0, 5)
     for entry in journal.entries:
         if entry["payload"]["decision"] == "allow":
             ledger.settle(entry)
-    ledger.hold("release", fx.LEASE_ID, 49_900, 3)
+    ledger.spend(f"offline-lease:{fx.LEASE_ID}:unreported", 0, 3)
     claims = _claims(_verify(fx.export([bundle], [journal], ledger), tmp_path))
     assert {name: claim["verdict"] for name, claim in claims.items()} == dict.fromkeys(offline.CLAIMS, "supported")
     state = claims["offline.journal.v1"]["epistemic_state"]
@@ -226,10 +255,10 @@ def test_decision_after_keel_revoked_is_charged_and_counted(tmp_path):
     lease = bundle["lease"]["payload"]
     journal = fx.Journal(lease)
     ledger = fx.Ledger()
-    ledger.hold("reserve", lease["id"], 50_000, 5)
+    ledger.hold("reserve", lease["id"], 0, 5)
     ledger.settle(journal.allow("database.rows.read", {"table": "orders", "row_limit": 10}, at=T + 30_000))
     journal.install_revocation(at=T + 40_000, issued=T + 20_000)
-    ledger.hold("release", lease["id"], 50_000, 4)
+    ledger.hold("release", lease["id"], 0, 4)
     claims = _claims(_verify(fx.export([bundle], [journal], ledger), tmp_path))
     assert claims["offline.journal.v1"]["verdict"] == "supported"
     assert claims["offline.journal.v1"]["epistemic_state"]["decided_after_revocation"] == "1"
@@ -245,17 +274,17 @@ def test_closed_lease_supports_all_three_claims(tmp_path):
     assert {claim["name"]: claim["verdict"] for claim in result["claims"]} == dict.fromkeys(offline.CLAIMS, "supported")
     detail, = result["leases"]
     assert detail["state"] == "closed"
-    assert detail["settled"] == {"usd_micros": 100, "calls": 2}
-    assert detail["released"] == {"usd_micros": 49_900, "calls": 3}
+    assert detail["settled"] == {"usd_micros": 0, "calls": 2}
+    assert detail["released"] == {"usd_micros": 0, "calls": 3}
     assert result["totals"]["outstanding"] == {"usd_micros": 0, "calls": 0}
 
 
 def test_accounting_missing_charge_disproved(tmp_path):
     bundle, journal, _ = fx.closed_scenario()
     ledger = fx.Ledger()
-    ledger.hold("reserve", fx.LEASE_ID, 50_000, 5)
+    ledger.hold("reserve", fx.LEASE_ID, 0, 5)
     ledger.settle(journal.entries[0])  # the second allowed entry (sequence 3) is never charged
-    ledger.hold("release", fx.LEASE_ID, 49_900, 3)
+    ledger.hold("release", fx.LEASE_ID, 0, 3)
     claim = _claims(_verify(fx.export([bundle], [journal], ledger), tmp_path))["offline.accounting.v1"]
     assert (claim["verdict"], claim["reason_code"]) == ("disproved", "OFFLINE_ACCOUNTING_MISSING_CHARGE")
     assert "[3]" in claim["message"]
@@ -281,16 +310,16 @@ def test_accounting_mismatches_are_disproved(tmp_path, tamper, code):
     bundle, journal, _ = fx.closed_scenario()
     first, second = (entry for entry in journal.entries if entry["payload"]["decision"] == "allow")
     ledger = fx.Ledger()
-    ledger.hold("reserve", fx.LEASE_ID, 50_000, 4 if tamper == "hold" else 5)
+    ledger.hold("reserve", fx.LEASE_ID, 0, 4 if tamper == "hold" else 5)
     ledger.settle(first)
     if tamper == "charge_amount":
-        ledger.spend("inspection:" + offline.digest(second), 0)
+        ledger.spend("inspection:" + offline.digest(second), 1)  # charges money for a calls-only entry
     else:
         ledger.settle(second)
     if tamper == "released_open":
         journal.entries.pop()
         journal.revocations.clear()
-    ledger.hold("release", fx.LEASE_ID, 49_900, 2 if tamper == "release" else 3)
+    ledger.hold("release", fx.LEASE_ID, 0, 2 if tamper == "release" else 3)
     if tamper == "unknown_lease":
         ledger.hold("reserve", "7a1d0c2e-0000-4000-8000-00000000dead", 0, 0)
     claim = _claims(_verify(fx.export([bundle], [journal], ledger), tmp_path))["offline.accounting.v1"]
@@ -304,12 +333,12 @@ def test_open_lease_reports_outstanding_never_available(tmp_path):
     assert claim["verdict"] == "supported"
     detail, = result["leases"]
     assert detail["state"] == "open"
-    assert detail["settled"] == {"usd_micros": 100, "calls": 2}
-    assert detail["outstanding"] == {"usd_micros": 49_900, "calls": 3}
-    # The signed ledger still shows the slice's unspent remainder. All of it is held by the lease.
-    assert detail["slice_signed_remainder"] == {"usd_micros": 49_900, "calls": 3}
-    assert detail["available_outside_lease"] == {"usd_micros": 0, "calls": 0}
-    assert result["totals"]["outstanding"] == {"usd_micros": 49_900, "calls": 3}
+    assert detail["settled"] == {"usd_micros": 0, "calls": 2}
+    assert detail["outstanding"] == {"usd_micros": 0, "calls": 3}
+    # The signed ledger still shows the slice's unspent remainder. All its calls are held by the lease.
+    assert detail["slice_signed_remainder"] == {"usd_micros": 50_000, "calls": 3}
+    assert detail["available_outside_lease"] == {"usd_micros": 50_000, "calls": 0}
+    assert result["totals"]["outstanding"] == {"usd_micros": 0, "calls": 3}
     assert claim["epistemic_state"]["outstanding"] == "never_counted_as_available"
     assert claim["epistemic_state"]["outstanding_calls"] == "3"
     assert "available" not in result["totals"]
@@ -318,11 +347,11 @@ def test_open_lease_reports_outstanding_never_available(tmp_path):
 def test_closed_unreported_shows_charge_without_journal(tmp_path):
     bundle, journal, _ = _open_scenario(allows=1)
     ledger = fx.Ledger()
-    ledger.hold("reserve", fx.LEASE_ID, 50_000, 5)
+    ledger.hold("reserve", fx.LEASE_ID, 0, 5)
     ledger.settle(journal.entries[0])
-    # An admin closed the lease after it expired: the remaining 4 calls, at most 100 each, are charged.
-    ledger.spend(f"offline-lease:{fx.LEASE_ID}:unreported", 400, 4)
-    ledger.hold("release", fx.LEASE_ID, 49_600, 0)
+    # An admin closed the lease after it expired: the remaining 4 calls are charged, at a price of 0 (D9).
+    ledger.spend(f"offline-lease:{fx.LEASE_ID}:unreported", 0, 4)
+    ledger.hold("release", fx.LEASE_ID, 0, 0)
     # The rest of the journal turns up later. It is history and charges nothing more.
     journal.allow("ticket.create", {"title": "late"}, at=T + 50_000)
     result = _verify(fx.export([bundle], [journal], ledger), tmp_path)
@@ -331,18 +360,74 @@ def test_closed_unreported_shows_charge_without_journal(tmp_path):
     detail, = result["leases"]
     assert detail["state"] == "closed_unreported"
     assert detail["settled"] == {"usd_micros": 0, "calls": 1}
-    assert detail["charged_without_journal"] == {"usd_micros": 400, "calls": 4}
+    assert detail["charged_without_journal"] == {"usd_micros": 0, "calls": 4}
     assert detail["outstanding"] == {"usd_micros": 0, "calls": 0}
     assert detail["history_after_close"] == 1
     assert claim["epistemic_state"]["charged_without_journal_calls"] == "4"
 
     short = fx.Ledger()
-    short.hold("reserve", fx.LEASE_ID, 50_000, 5)
+    short.hold("reserve", fx.LEASE_ID, 0, 5)
     short.settle(journal.entries[0])
-    short.spend(f"offline-lease:{fx.LEASE_ID}:unreported", 400, 3)
-    short.hold("release", fx.LEASE_ID, 49_600, 0)
+    short.spend(f"offline-lease:{fx.LEASE_ID}:unreported", 0, 3)
+    short.hold("release", fx.LEASE_ID, 0, 0)
     claim = _claims(_verify(fx.export([bundle], [journal], short), tmp_path))["offline.accounting.v1"]
     assert (claim["verdict"], claim["reason_code"]) == ("disproved", "OFFLINE_ACCOUNTING_UNREPORTED_MISMATCH")
+
+
+def test_calls_only_hold_writes_explicit_zero_money_row(tmp_path):
+    bundle, journal, _ = fx.closed_scenario()
+    ledger = fx.Ledger()
+    ledger.hold("reserve", fx.LEASE_ID, 0, 5)
+    for entry in journal.entries:
+        if entry["payload"]["decision"] == "allow":
+            ledger.settle(entry)
+    ledger.hold("release", fx.LEASE_ID, 0, 3)
+    money_row = next(row for row in ledger.rows if row["transition"] == "reserve" and row["unit"] == "usd_micros")
+    assert money_row["amount"] == 0
+    assert _claims(_verify(fx.export([bundle], [journal], ledger), tmp_path))[
+        "offline.accounting.v1"]["verdict"] == "supported"
+    without = [row for row in ledger.rows if row is not money_row]
+    claim = _claims(_verify(fx.export([bundle], [journal], ledger, without), tmp_path))["offline.accounting.v1"]
+    assert (claim["verdict"], claim["reason_code"]) == ("disproved", "OFFLINE_ACCOUNTING_HOLD_MISMATCH")
+
+
+def test_close_unreported_charges_zero_money_in_calls_only(tmp_path):
+    bundle, journal, _ = _open_scenario(allows=1)
+    ledger = fx.Ledger()
+    ledger.hold("reserve", fx.LEASE_ID, 0, 5)
+    ledger.settle(journal.entries[0])
+    ledger.spend(f"offline-lease:{fx.LEASE_ID}:unreported", 1, 4)  # money charged for a calls-only lease
+    claim = _claims(_verify(fx.export([bundle], [journal], ledger), tmp_path))["offline.accounting.v1"]
+    assert (claim["verdict"], claim["reason_code"]) == ("disproved", "OFFLINE_ACCOUNTING_UNREPORTED_MISMATCH")
+
+
+def test_file_mode_close_charges_the_remainder(tmp_path):
+    # D14: a file-mode lease frees nothing at close; its unused calls are charged like close-unreported.
+    bundle, journal, ledger = fx.closed_scenario(anchor="file")
+    assert bundle["lease"]["payload"]["anchor"] == "file"
+    result = _verify(fx.export([bundle], [journal], ledger), tmp_path)
+    assert {claim["name"]: claim["verdict"] for claim in result["claims"]} == dict.fromkeys(offline.CLAIMS, "supported")
+    detail, = result["leases"]
+    assert detail["state"] == "closed_remainder_charged"
+    assert detail["settled"] == {"usd_micros": 0, "calls": 2}
+    assert detail["charged_without_journal"] == {"usd_micros": 0, "calls": 3}
+    assert detail["released"] == {"usd_micros": 0, "calls": 0}
+    assert detail["outstanding"] == {"usd_micros": 0, "calls": 0}
+
+
+def test_file_mode_release_of_calls_disproved(tmp_path):
+    bundle, journal, _ = fx.closed_scenario(anchor="file")
+    _, _, released = fx.closed_scenario(anchor="tpm")  # the same ledger, closed by freeing 3 calls
+    assert any(row["transition"] == "release" and row["unit"] == "calls" and row["amount"] == 3
+               for row in released.rows)
+    claim = _claims(_verify(fx.export([bundle], [journal], released), tmp_path))["offline.accounting.v1"]
+    assert (claim["verdict"], claim["reason_code"]) == ("disproved", "OFFLINE_ACCOUNTING_FILE_MODE_RELEASE")
+
+
+def test_tpm_mode_close_may_free_the_remainder(tmp_path):
+    bundle, journal, ledger = fx.closed_scenario(anchor="tpm")
+    detail, = _verify(fx.export([bundle], [journal], ledger), tmp_path)["leases"]
+    assert detail["state"] == "closed" and detail["released"] == {"usd_micros": 0, "calls": 3}
 
 
 def test_accounting_requires_supported_ledger(tmp_path):
