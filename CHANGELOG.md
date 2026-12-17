@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Add `keel-verifier offline <export.json>` and three claims for offline enforcement: `offline.lease.v1` (an `inspection.lease.v2` lease is signed by a Keel key valid when it was issued, tied to its grant and policy, and fits its budget slice), `offline.journal.v1` (the site journal is an unbroken chain signed by the lease's enforcer key, its policy decisions replay from the lease, and it ends with the installed revocation) and `offline.accounting.v1` (each allowed entry is charged once in the signed budget ledger; reports settled, outstanding and charged-without-journal amounts, and never counts outstanding as available). Trust comes from Keel's public keys.
+- The claim registry moves to `verifier-claims.v11`, which extends v10 by digest.
+- Shared offline vectors live in `tests/vectors/offline/`, pinned by `digests.json`.
+- No existing verdict changes. The experimental `inspection` command and the two budget ledger claims are unchanged; ledger `reserve` and `release` entries remain outside the signed replay.
+
 ## 3.49.1
 
 - Refresh the release-pinned DigiCert CRL snapshots in the TSA trust bundle. Earlier snapshots are kept unchanged, and the refresh deadline moves from 2026-12-23 to 2026-12-30.

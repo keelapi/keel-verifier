@@ -650,3 +650,25 @@ Use `--ledger-minimum-last-sequence N` for a trusted positive lower bound.
 Either request requires a supported ledger claim. A floor alone cannot prove freshness.
 Helper counts require a signed head with `helper_count_complete=true`.
 A slot never returns after revoke or expiry. Stop 2 is local, flagged and test-only.
+
+### Offline enforcement checks
+
+`keel-verify offline export.json --key-manifest keys.json` checks offline leases
+(`inspection.lease.v2`), the site journals signed under them, and their charges in
+the signed budget ledger. `--expected-public-key ed25519:<base64>` trusts one Keel key
+instead. It prints three claims:
+
+- `offline.lease.v1`: each lease was signed by a Keel key valid when it was issued,
+  is tied to the grant it names, carries the policy its digest names, and fits the
+  budget slice it names.
+- `offline.journal.v1`: each journal is an unbroken chain signed by the enforcer key
+  the lease names, and each policy decision replays from the lease's policy. It is
+  supported only when the journal ends with the installed revocation; otherwise it
+  reports the missing entries or an unknown tail.
+- `offline.accounting.v1`: with `budget.partition_ledger.v2` supported, each allowed
+  entry matches one signed ledger charge. It reports settled, outstanding and
+  charged-without-journal amounts. Outstanding is never counted as available.
+
+A journal shows what the site's enforcer key signed. It does not show that the
+site was honest, or that a call's effect happened. Exit code 0 means every claim is
+supported, 1 that one is disproved, 2 that evidence is insufficient.

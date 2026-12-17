@@ -58,6 +58,7 @@ LEGACY_COMMANDS = {
     "native-action-pack",
     "step-up-evidence",
     "inspection",
+    "offline",
 }
 
 
@@ -751,6 +752,41 @@ def _inspection_command(args: argparse.Namespace) -> int:
     return {"verified": 0, "invalid": 1, "incomplete": 2}[result["verdict"]]
 
 
+def _offline_command(args: argparse.Namespace) -> int:
+    from keel_verifier.offline import (
+        issuer_keys_from_manifest,
+        issuer_keys_from_public_key,
+        verify_offline_export,
+    )
+
+    try:
+        _public_key_alias(args)
+        if sum(bool(value) for value in (args.expected_public_key, args.key_manifest, args.key_manifest_url)) > 1:
+            raise ValueError("pass only one of --expected-public-key, --key-manifest, --key-manifest-url")
+        document = json.loads(Path(args.export).read_bytes())
+        if not isinstance(document, dict):
+            raise ValueError("offline export must be a JSON object")
+        with tempfile.TemporaryDirectory() as scratch:
+            if args.expected_public_key:
+                keys = issuer_keys_from_public_key(args.expected_public_key)
+                source = str(Path(scratch) / "expected-public-key.json")
+                Path(source).write_text(json.dumps({"keys": keys}), encoding="utf-8")
+            else:
+                source = _key_manifest_source_for_args(args)
+                if source is None:
+                    raise ValueError("no Keel public key available")
+                keys = issuer_keys_from_manifest(source)
+            result = verify_offline_export(document, issuer_keys=keys, key_manifest_source=source)
+    except (OSError, ValueError, argparse.ArgumentTypeError) as exc:
+        print(json.dumps({"error": str(exc)}, indent=2, sort_keys=True))
+        return 1
+    print(json.dumps(result, indent=2, sort_keys=True))
+    verdicts = {claim["verdict"] for claim in result["claims"]}
+    if "disproved" in verdicts:
+        return 1
+    return 0 if verdicts == {"supported"} else 2
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="keel-verify",
@@ -769,6 +805,19 @@ def _build_parser() -> argparse.ArgumentParser:
     p_inspection.add_argument("bundle", help="Signed inspection export JSON")
     p_inspection.add_argument("--trust", required=True, help="Independently pinned fixture keys and scope")
     p_inspection.set_defaults(func=_inspection_command)
+
+    p_offline = sub.add_parser(
+        "offline",
+        help="Verify offline leases, site journals and their ledger charges (offline.* claims).",
+    )
+    p_offline.add_argument("export", help="Export JSON with offline_leases, offline_decisions and the signed ledger")
+    p_offline.add_argument(
+        "--expected-public-key",
+        help="ed25519:<base64> Keel Permit signing key the leases and ledger head must be signed with.",
+    )
+    p_offline.add_argument("--public-key", help="Alias for --expected-public-key.")
+    _add_key_manifest_args(p_offline)
+    p_offline.set_defaults(func=_offline_command)
 
     p_export = sub.add_parser("export", help="Verify a signed compliance export.")
     p_export.add_argument("export_file_pos", nargs="?", metavar="EXPORT_FILE")

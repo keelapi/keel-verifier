@@ -1,0 +1,35 @@
+{
+  "keys": {
+    "enforcer": {
+      "key_id": "eeec86207f875ff6",
+      "public_key": "XiEsCYDks5/AlyETSqAhCTdO39JgwNPQPLUByNZUV6k=",
+      "seed_byte": 50
+    },
+    "holder": {
+      "key_id": "6c8f8607dbe87077",
+      "public_key": "F8t5+ytBIPKx7GXkGY1uCLKOgT/rAeSkAIObheGAgM4=",
+      "seed_byte": 51
+    },
+    "issuer": {
+      "key_id": "24aa2a5589edcb57",
+      "public_key": "SAdaWX5yGhVuLgeZ3lzAxTJNxufq8c3UYlCGjsUyFd0=",
+      "seed_byte": 49
+    },
+    "monitor": {
+      "key_id": "d90357debe6235c4",
+      "public_key": "ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk=",
+      "seed_byte": 53
+    },
+    "other": {
+      "key_id": "1c861707fb1ffd76",
+      "public_key": "aPS2AX0Ph2pVyAqCuDiKVKrSZNNnJp4t6L4HnJNbX5Y=",
+      "seed_byte": 54
+    },
+    "service": {
+      "key_id": "0cc42263abfb7546",
+      "public_key": "6yzxO/euOl9hQWih+wknLTl3HsS4UjcngV5GbK+O4WM=",
+      "seed_byte": 52
+    }
+  },
+  "note": "Test keys only. Each private key is the seed byte repeated 32 times."
+}

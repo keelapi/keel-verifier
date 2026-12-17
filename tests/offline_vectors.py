@@ -1,0 +1,181 @@
+"""Build the shared offline vectors in ``tests/vectors/offline/``.
+
+keel-sidecar's Go tests read a copy pinned by the digests in ``digests.json``.
+The expected decisions and facts below are written by hand from the replay rules
+the Go enforcer follows; they are not computed by the Python code under test.
+
+Regenerate with: ``python tests/offline_vectors.py`` from the repository root.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+if str(ROOT / "tests") not in sys.path:
+    sys.path.insert(0, str(ROOT / "tests"))
+
+import offline_fixtures as fx  # noqa: E402
+from keel_verifier import inspection  # noqa: E402
+
+VECTOR_DIR = ROOT / "tests" / "vectors" / "offline"
+T = fx.NOT_BEFORE
+
+
+def _facts(tool: str, **values) -> dict:
+    return {"tool_name": tool, **values}
+
+
+def _case(name, record, arguments, expected_decision, rule_index, reason, facts, *, policy="standard",
+          lower=T + 10_000, prior=(), content=None, note=None):
+    case = {"name": name, "policy": policy, "record": record, "lower_time": lower,
+            "prior_allowed_upper_times": list(prior),
+            "expected": {"decision": expected_decision, "rule_index": rule_index, "reason": reason,
+                         "facts": facts}}
+    if content is not None:
+        case["content_b64"] = content
+    else:
+        case["arguments"] = arguments
+    if note:
+        case["note"] = note
+    return case
+
+
+def decisions() -> dict:
+    read, ticket = "database.rows.read", "ticket.create"
+    return {
+        "profile": "product",
+        "policy_version": fx.POLICY_VERSION,
+        "rate_rule": "a throttle rule counts earlier allowed entries whose upper_time >= lower_time - window_ms; "
+                     "a rule with window_ms <= 0 or limit <= 0 always throttles",
+        "policies": {
+            "standard": fx.offline_policy(),
+            "empty_all": fx.offline_policy([{"index": 0, "action": "allow", "condition": {"all": []}}]),
+            "null_fact": fx.offline_policy([
+                {"index": 0, "action": "allow", "condition": {"field": "action.name", "op": "eq", "value": ticket}},
+                {"index": 1, "action": "deny",
+                 "condition": {"field": "action.attributes.trusted_facts.table", "op": "eq", "value": None}},
+            ]),
+            "zero_window": fx.offline_policy([
+                {"index": 0, "action": "allow", "condition": {"field": "action.name", "op": "eq", "value": ticket}},
+                {"index": 1, "action": "throttle", "window_ms": 0, "limit": 5, "condition": None},
+            ]),
+        },
+        "cases": [
+            _case("read_within_limit_allowed", read, {"table": "orders", "row_limit": 10}, "allow", 0, None,
+                  _facts(read, table="orders", row_limit=10)),
+            _case("read_over_row_limit_denied", read, {"table": "orders", "row_limit": 80}, "deny", 1,
+                  "policy_denied", _facts(read, table="orders", row_limit=80)),
+            _case("read_payroll_waits_for_review", read, {"table": "payroll", "row_limit": 5}, "review", 3,
+                  "pending", _facts(read, table="payroll", row_limit=5)),
+            _case("unknown_argument_refused", read, {"table": "orders", "row_limit": 5, "extra": 1}, "deny", None,
+                  "invalid_tool_arguments", None),
+            _case("required_argument_null_refused", read, {"table": None, "row_limit": 5}, "deny", None,
+                  "invalid_tool_arguments", None, note="Go treats a null required field as missing"),
+            _case("row_limit_below_schema_refused", read, {"table": "orders", "row_limit": 0}, "deny", None,
+                  "invalid_tool_arguments", None),
+            _case("arguments_not_json_refused", read, None, "deny", None, "invalid_tool_arguments", None,
+                  content=base64.b64encode(b"{not json").decode()),
+            _case("arguments_not_object_refused", read, None, "deny", None, "invalid_tool_arguments", None,
+                  content=base64.b64encode(b"[1,2]").decode()),
+            _case("tool_without_schema_refused", "shell.exec", {"command": "ls"}, "deny", None,
+                  "invalid_tool_arguments", None),
+            _case("ticket_first_call_allowed", ticket, {"title": "restock"}, "allow", 0, None,
+                  _facts(ticket, table=None)),
+            _case("ticket_third_call_in_window_throttled", ticket, {"title": "restock"}, "throttle", 2,
+                  "rate_exceeded", _facts(ticket, table=None), prior=(T + 1_000, T + 5_000)),
+            _case("ticket_after_window_allowed", ticket, {"title": "restock"}, "allow", 0, None,
+                  _facts(ticket, table=None), lower=T + 200_000, prior=(T + 1_000, T + 5_000)),
+            _case("empty_all_matches_nothing", ticket, {"title": "x"}, "deny", None, "policy_denied",
+                  _facts(ticket, table=None), policy="empty_all",
+                  note="an empty 'all' list matches nothing, as in Go"),
+            _case("null_fact_is_absent", ticket, {"title": "x"}, "allow", 0, None, _facts(ticket, table=None),
+                  policy="null_fact", note="a fact whose value is null is treated as absent, as in Go"),
+            _case("zero_window_always_throttles", ticket, {"title": "x"}, "throttle", 1, "rate_exceeded",
+                  _facts(ticket, table=None), policy="zero_window"),
+        ],
+    }
+
+
+def leases() -> dict:
+    valid = fx.lease_bundle()
+    wrong_key = fx.lease_bundle(signer="other")
+    unknown = fx.lease_payload()
+    unknown["issuer_key_id"] = fx.key_id("other")
+    rehearsal = fx.lease_payload()
+    rehearsal["type"] = inspection.LEASE
+    widened = fx.lease_payload()
+    widened["hold"] = {"usd_micros": 50_000, "calls": 6}
+    widened["uses"] = 6
+    customer_edge = fx.grant(signer="other")
+    return {
+        "issuer_keys": fx.manifest()["keys"],
+        "cases": [
+            {"name": "signed_by_keel_key", "bundle": valid,
+             "expected": {"verdict": "supported", "reason_code": "OFFLINE_LEASE_SIGNED"}},
+            {"name": "signed_by_another_key", "bundle": wrong_key,
+             "expected": {"verdict": "disproved", "reason_code": "OFFLINE_LEASE_SIGNATURE_INVALID"}},
+            {"name": "names_an_unpinned_key", "bundle": fx.lease_bundle(unknown, signer="other"),
+             "expected": {"verdict": "disproved", "reason_code": "OFFLINE_LEASE_ISSUER_KEY_UNKNOWN"}},
+            {"name": "rehearsal_type_refused", "bundle": fx.lease_bundle(rehearsal),
+             "expected": {"verdict": "disproved", "reason_code": "OFFLINE_LEASE_PROFILE"}},
+            {"name": "hold_larger_than_slice", "bundle": fx.lease_bundle(widened),
+             "expected": {"verdict": "disproved", "reason_code": "OFFLINE_LEASE_SLICE_EXCEEDED"}},
+            {"name": "grant_signed_by_customer_key",
+             "bundle": fx.lease_bundle(fx.lease_payload(edge=customer_edge), edge=customer_edge),
+             "expected": {"verdict": "insufficient_evidence",
+                          "reason_code": "OFFLINE_LEASE_GRANT_SIGNER_UNVERIFIED"}},
+        ],
+    }
+
+
+def requests() -> dict:
+    lease = fx.lease_payload()
+    good = fx.request(lease, "database.rows.read", {"table": "orders", "row_limit": 10}, request_id="req-1")
+    changed = dict(good, content=base64.b64encode(b'{"table":"orders","row_limit":99}').decode())
+    other_holder = dict(good, proof=fx.sign("other", good["proof"]["payload"]))
+    return {
+        "lease": lease,
+        "digest_rule": "sha256 over operation, audience, record, source and the decoded content, "
+                       "each prefixed by its 8-byte big-endian length",
+        "cases": [
+            {"name": "holder_signed", "request": good,
+             "expected": {"request_digest": inspection.request_digest(good), "holder_proof_valid": True}},
+            {"name": "content_changed_after_signing", "request": changed,
+             "expected": {"request_digest": inspection.request_digest(changed), "holder_proof_valid": False}},
+            {"name": "signed_by_another_key", "request": other_holder,
+             "expected": {"request_digest": inspection.request_digest(good), "holder_proof_valid": False}},
+        ],
+    }
+
+
+def keys() -> dict:
+    return {"note": "Test keys only. Each private key is the seed byte repeated 32 times.",
+            "keys": {name: {"seed_byte": seed, "public_key": fx.public(name), "key_id": fx.key_id(name)}
+                     for name, seed in fx.SEEDS.items()}}
+
+
+def render(value) -> bytes:
+    return (json.dumps(value, indent=2, sort_keys=True) + "\n").encode()
+
+
+def build() -> dict[str, bytes]:
+    files = {"keys.json": render(keys()), "leases.json": render(leases()),
+             "requests.json": render(requests()), "decisions.json": render(decisions())}
+    files["digests.json"] = render({
+        "description": "Shared offline enforcement vectors. Pin this file's digest; it pins the others.",
+        "files": {name: hashlib.sha256(data).hexdigest() for name, data in sorted(files.items())},
+    })
+    return files
+
+
+if __name__ == "__main__":
+    VECTOR_DIR.mkdir(parents=True, exist_ok=True)
+    for name, data in build().items():
+        (VECTOR_DIR / name).write_bytes(data)

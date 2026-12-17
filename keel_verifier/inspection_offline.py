@@ -1,14 +1,33 @@
-"""Replay the signed synthetic offline policy without contacting the issuer."""
+"""Replay a signed offline policy without contacting the issuer.
+
+``profile="rehearsal"`` (the default) is the released replay for the synthetic
+inspection fixture and is unchanged. ``profile="product"`` is the replay for
+``inspection.lease.v2``: it follows the Go enforcer where the rehearsal replay
+differs (empty ``all`` lists, null facts, required fields that are null, unknown
+schema keywords, zero rate windows, and facts the Go code leaves out).
+"""
 
 import json
 import re
+
+REHEARSAL = "rehearsal"
+PRODUCT = "product"
+PROFILES = (REHEARSAL, PRODUCT)
+MAX_ARGUMENT_BYTES = 128 << 10
+_SCHEMA_KEYWORDS = frozenset({
+    "type", "properties", "required", "additionalProperties", "items", "minItems", "maxItems",
+    "uniqueItems", "enum", "pattern", "minimum", "maximum", "minLength", "maxLength",
+    "x-keel-field-classifier", "description",
+})
 
 
 def equal(left, right):
     return type(left) is type(right) and left == right
 
 
-def valid_schema(value, schema):
+def valid_schema(value, schema, *, profile=REHEARSAL):
+    if profile == PRODUCT and (type(schema) is not dict or not set(schema) <= _SCHEMA_KEYWORDS):
+        return False
     options = schema.get("enum")
     if options is not None and not any(equal(value, item) for item in options):
         return False
@@ -19,12 +38,14 @@ def valid_schema(value, schema):
     kind = schema["type"]
     if kind == "object":
         properties = schema["properties"]
+        required = set(schema.get("required", ()))
         return (type(value) is dict and schema["additionalProperties"] is False
-                and set(schema.get("required", ())) <= value.keys() <= properties.keys()
-                and all(valid_schema(item, properties[name]) for name, item in value.items()))
+                and required <= value.keys() <= properties.keys()
+                and (profile != PRODUCT or all(value[name] is not None for name in required))
+                and all(valid_schema(item, properties[name], profile=profile) for name, item in value.items()))
     if kind == "array":
         return (type(value) is list and within(len(value), "minItems", "maxItems")
-                and all(valid_schema(item, schema["items"]) for item in value)
+                and all(valid_schema(item, schema["items"], profile=profile) for item in value)
                 and (not schema.get("uniqueItems") or len(value) == len({json.dumps(item, sort_keys=True) for item in value})))
     if kind == "integer":
         return type(value) is int and within(value, "minimum", "maximum")
@@ -34,20 +55,24 @@ def valid_schema(value, schema):
     return False
 
 
-def _matches(node, context):
+def _matches(node, context, profile=REHEARSAL):
     if node is None:
         return True
     if "all" in node:
-        return all(_matches(child, context) for child in node["all"])
+        if profile == PRODUCT and not node["all"]:
+            return False
+        return all(_matches(child, context, profile) for child in node["all"])
     if "any" in node:
-        return any(_matches(child, context) for child in node["any"])
+        return any(_matches(child, context, profile) for child in node["any"])
     if "not" in node:
-        return not _matches(node["not"], context)
+        return not _matches(node["not"], context, profile)
     value = context
     for key in node["field"].split("."):
         if not isinstance(value, dict) or key not in value:
             return False
         value = value[key]
+        if profile == PRODUCT and value is None:
+            return False
     op, target = node["op"], node["value"]
     if op == "eq":
         return equal(value, target)
@@ -59,9 +84,37 @@ def _matches(node, context):
             or op == "lte" and value <= target)
 
 
-def outcome(policy, request, args, rate_count):
+def _product_facts(tool, args, schema):
+    facts = {"tool_name": tool, "table": args.get("table")}
+    if tool == "database.rows.insert" and type(args.get("rows")) is list:
+        facts["row_count"] = len(args["rows"])
+    limit = args.get("row_limit")
+    if type(limit) is int and 1 <= limit <= 10_000:
+        facts["row_limit"] = limit
+    if isinstance(args.get("predicate"), dict) and args["predicate"]:
+        facts["predicate_present"] = True
+    if tool == "database.dataset.export":
+        classifier = schema.get("x-keel-field-classifier")
+        restricted = classifier.get("restricted_fields") if isinstance(classifier, dict) else None
+        fields = args.get("fields")
+        if type(restricted) is list and type(fields) is list and fields:
+            count = sum(field in restricted for field in fields)
+            facts["restricted_field_classification"] = (
+                "none" if count == 0 else "restricted" if count == len(fields) else "mixed"
+            )
+    return facts
+
+
+def outcome(policy, request, args, rate_count, *, profile=REHEARSAL):
+    if profile not in PROFILES:
+        raise ValueError("unknown offline policy profile")
     tool = request["record"]
     schema = policy["schemas"].get(tool)
+    if profile == PRODUCT:
+        if (type(args) is not dict or schema is None or not valid_schema(args, schema, profile=profile)
+                or (tool == "ai.generate" and args.get("model") != policy["model"])):
+            return "deny", None
+        return _evaluate(policy, _product_facts(tool, args, schema), rate_count, profile)
     if schema is None or not valid_schema(args, schema) or (tool == "ai.generate" and args["model"] != policy["model"]):
         return "deny", None
 
@@ -78,12 +131,16 @@ def outcome(policy, request, args, rate_count):
         facts["restricted_field_classification"] = (
             "none" if not restricted else "restricted" if selected == restricted else "mixed"
         )
+    return _evaluate(policy, facts, rate_count, profile)
 
+
+def _evaluate(policy, facts, rate_count, profile):
+    tool = facts["tool_name"]
     context = {"model": policy["model"], "provider": policy["provider"],
                "action": {"name": tool, "attributes": {"trusted_facts": facts}}}
     grant = review = None
     for rule in policy["rules"]:
-        if not _matches(rule["condition"], context):
+        if not _matches(rule["condition"], context, profile):
             continue
         match rule["action"]:
             case "allow":
@@ -94,7 +151,11 @@ def outcome(policy, request, args, rate_count):
                     return "deny", review
                 review = rule
             case "throttle":
-                if rule["limit"] <= 0 or rate_count(rule["window_ms"]) >= rule["limit"]:
+                if profile == PRODUCT:
+                    limit, window = rule.get("limit", 0), rule.get("window_ms", 0)
+                    if limit <= 0 or window <= 0 or rate_count(window) >= limit:
+                        return "throttle", rule
+                elif rule["limit"] <= 0 or rate_count(rule["window_ms"]) >= rule["limit"]:
                     return "throttle", rule
             case _:
                 return "deny", rule
