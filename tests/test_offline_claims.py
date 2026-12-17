@@ -417,9 +417,12 @@ def test_file_mode_close_charges_the_remainder(tmp_path):
 
 def test_file_mode_release_of_calls_disproved(tmp_path):
     bundle, journal, _ = fx.closed_scenario(anchor="file")
-    _, _, released = fx.closed_scenario(anchor="tpm")  # the same ledger, closed by freeing 3 calls
-    assert any(row["transition"] == "release" and row["unit"] == "calls" and row["amount"] == 3
-               for row in released.rows)
+    released = fx.Ledger()  # the same charges, but the close frees 3 calls instead of charging them
+    released.hold("reserve", fx.LEASE_ID, 0, 5)
+    for entry in journal.entries:
+        if entry["payload"]["decision"] == "allow":
+            released.settle(entry)
+    released.hold("release", fx.LEASE_ID, 0, 3)
     claim = _claims(_verify(fx.export([bundle], [journal], released), tmp_path))["offline.accounting.v1"]
     assert (claim["verdict"], claim["reason_code"]) == ("disproved", "OFFLINE_ACCOUNTING_FILE_MODE_RELEASE")
 
@@ -611,3 +614,247 @@ def test_offline_cli(tmp_path, capsys):
     wrapped = {"body": deepcopy(fx.export([bundle], [journal], ledger))}
     path.write_text(json.dumps(wrapped), encoding="utf-8")
     assert main(["offline", str(path), "--key-manifest", str(manifest)]) == 0
+
+
+# --- Regressions from the 2026-12-17 review ----------------------------------
+
+SECOND_LEASE = "7a1d0c2e-0000-4000-8000-0000000000f2"
+
+
+def _signed_grant(**changes):
+    envelope = fx.grant()
+    payload = deepcopy(envelope["payload"])
+    for path, value in changes.items():
+        target = payload
+        *parents, name = path.split("__")
+        for parent in parents:
+            target = target[parent]
+        if value is _DELETE:
+            del target[name]
+        else:
+            target[name] = value
+    signed = fx.sign("issuer", payload)
+    signed["signature"] = "ed25519:" + signed["signature"]
+    return signed
+
+
+_DELETE = object()
+
+
+def _lease(**changes):
+    payload = fx.lease_payload()
+    payload.update(changes)
+    return payload
+
+
+def test_review_2_two_open_leases_cannot_claim_the_same_calls(tmp_path):
+    first = fx.lease_bundle()
+    second = fx.lease_bundle(fx.lease_payload(lease_id=SECOND_LEASE))
+    ledger = fx.Ledger()
+    ledger.hold("reserve", fx.LEASE_ID, 0, 5)
+    ledger.hold("reserve", SECOND_LEASE, 0, 5)  # five calls held twice on a five-call slice
+    journals = [fx.Journal(first["lease"]["payload"]), fx.Journal(second["lease"]["payload"])]
+    claims = _claims(_verify(fx.export([first, second], journals, ledger), tmp_path))
+    lease_verdicts = {subject["id"]: (subject["verdict"], subject["reason_code"])
+                      for subject in claims["offline.lease.v1"]["subjects"]}
+    assert lease_verdicts[SECOND_LEASE] == ("disproved", "OFFLINE_LEASE_SLICE_ALREADY_HELD")
+    # The first lease's calls are also claimed by a lease that did not verify, so its accounting is
+    # not supported either: the slice may be held twice over.
+    accounting = {subject.get("id"): (subject["verdict"], subject["reason_code"])
+                  for subject in claims["offline.accounting.v1"]["subjects"]}
+    assert accounting[fx.LEASE_ID] == ("insufficient_evidence", "OFFLINE_ACCOUNTING_SLICE_UNRESOLVED")
+    assert accounting[SECOND_LEASE][0] == "insufficient_evidence"
+    assert claims["offline.accounting.v1"]["verdict"] != "supported"
+
+
+def test_review_2_slice_sum_disproves_overcommitted_joined_leases():
+    # Both leases joined to the ledger: their outstanding calls together exceed the slice.
+    first, second = fx.lease_payload(), fx.lease_payload(lease_id=SECOND_LEASE)
+    details = [(lease, lease["id"], {"lease_id": lease["id"], "outstanding": {"usd_micros": 0, "calls": 5}}, None)
+               for lease in (first, second)]
+    offline._check_slices(details, {}, {fx.SLICE: {"usd_micros": 50_000, "calls": 5}})
+    assert [finding.code for *_rest, finding in details] == ["OFFLINE_ACCOUNTING_OUTSTANDING_EXCEEDS_SLICE"] * 2
+    assert all(finding.verdict == "disproved" for *_rest, finding in details)
+
+
+def test_review_2_renewal_never_reports_the_new_lease_calls_as_available(tmp_path):
+    bundle, journal, ledger = fx.closed_scenario()  # tpm: the close frees 3 calls back to the slice
+    renewed = fx.lease_payload(uses=3, lease_id=SECOND_LEASE)
+    renewed["allocation"]["cap_calls"] = 5
+    renewed["parent_lease_id"] = fx.LEASE_ID
+    renewal = fx.lease_bundle(renewed)
+    ledger.hold("reserve", SECOND_LEASE, 0, 3)
+    result = _verify(fx.export([bundle, renewal], [journal, fx.Journal(renewed)], ledger), tmp_path)
+    claims = _claims(result)
+    assert claims["offline.lease.v1"]["verdict"] == "supported", claims["offline.lease.v1"]
+    assert claims["offline.accounting.v1"]["verdict"] == "supported", claims["offline.accounting.v1"]
+    old, new = result["leases"]
+    assert old["state"] == "closed" and new["state"] == "open"
+    assert new["outstanding"] == {"usd_micros": 0, "calls": 3}
+    # The slice's 3 calls are held by the renewed lease, so none are available, seen from either lease.
+    assert old["available_outside_lease"]["calls"] == 0
+    assert new["available_outside_lease"]["calls"] == 0
+
+
+@pytest.mark.parametrize("anchor", ["file", "tpm"])
+def test_review_13_closed_journal_without_close_row_is_not_supported(tmp_path, anchor):
+    bundle, journal, _ = fx.closed_scenario(anchor=anchor)
+    ledger = fx.Ledger()
+    ledger.hold("reserve", fx.LEASE_ID, 0, 5)
+    for entry in journal.entries:
+        if entry["payload"]["decision"] == "allow":
+            ledger.settle(entry)
+    # No release and no remainder charge: what the three unused calls became is not in the ledger.
+    result = _verify(fx.export([bundle], [journal], ledger), tmp_path)
+    claims = _claims(result)
+    assert claims["offline.journal.v1"]["verdict"] == "supported"
+    accounting = claims["offline.accounting.v1"]
+    assert (accounting["verdict"], accounting["reason_code"]) == (
+        "insufficient_evidence", "OFFLINE_ACCOUNTING_CLOSE_NOT_RECORDED")
+    detail, = result["leases"]
+    assert detail["state"] == "journal_closed_hold_open"
+    assert detail["outstanding"] == {"usd_micros": 0, "calls": 3}
+
+
+def test_review_6_review_or_throttle_with_unknown_reason_is_unchecked(tmp_path):
+    for kind in ("review", "throttle"):
+        bundle = fx.lease_bundle()
+        journal = fx.Journal(bundle["lease"]["payload"])
+        journal.refuse(kind, "site_quota", "ticket.create", {"title": "x"}, at=T + 10_000)
+        journal.install_revocation(at=T + 20_000)
+        ledger = fx.Ledger()
+        ledger.hold("reserve", fx.LEASE_ID, 0, 5)
+        ledger.hold("release", fx.LEASE_ID, 0, 5)
+        claim = _claims(_verify(fx.export([bundle], [journal], ledger), tmp_path))["offline.journal.v1"]
+        assert (claim["verdict"], claim["reason_code"]) == ("insufficient_evidence",
+                                                            "OFFLINE_JOURNAL_ENTRY_UNCHECKED"), kind
+
+
+@pytest.mark.parametrize("field,value", [("site", "site-b"), ("anchor", "file")])
+def test_review_6_entry_site_and_anchor_must_match_the_lease(tmp_path, field, value):
+    bundle, journal, ledger = fx.closed_scenario()
+    lease = journal.lease
+    journal.entries.clear()
+    journal.remaining, journal.counter = lease["uses"], 0
+    journal.lease = dict(lease, **{field: value})
+    journal.allow("database.rows.read", {"table": "orders", "row_limit": 10}, at=T + 10_000)
+    claim = _claims(_verify(fx.export([bundle], [journal], ledger), tmp_path))["offline.journal.v1"]
+    assert (claim["verdict"], claim["reason_code"]) == ("disproved", "OFFLINE_JOURNAL_IDENTITY")
+
+
+def test_review_6_one_request_admitted_twice_is_disproved(tmp_path):
+    bundle = fx.lease_bundle()
+    journal = fx.Journal(bundle["lease"]["payload"])
+    journal.allow("ticket.create", {"title": "a"}, at=T + 10_000, request_id="same")
+    journal.allow("ticket.create", {"title": "a"}, at=T + 20_000, request_id="same")
+    claim = _claims(_verify(fx.export([bundle], [journal], fx.Ledger()), tmp_path))["offline.journal.v1"]
+    assert (claim["verdict"], claim["reason_code"]) == ("disproved", "OFFLINE_JOURNAL_REQUEST_REPEATED")
+
+
+@pytest.mark.parametrize("report", [
+    "not a report",
+    {"payload": "not a payload"},
+    {"payload": {"sequence": 1}},
+    {"payload": {"lease_id": ["unhashable"]}},
+    {"payload": {"lease_id": {"also": "unhashable"}}},
+    {"payload": {"lease_id": ""}},
+])
+def test_review_6_reports_without_a_lease_id_fail_closed(tmp_path, report):
+    bundle, journal, ledger = fx.closed_scenario()
+    document = fx.export([bundle], [journal], ledger)
+    document["offline_decisions"].append(report)
+    claim = _claims(_verify(document, tmp_path))["offline.journal.v1"]
+    assert claim["verdict"] == "disproved"
+    assert any(subject["reason_code"] == "OFFLINE_JOURNAL_MALFORMED" and subject.get("id") is None
+               for subject in claim["subjects"])
+
+
+def test_review_6_accounting_stops_at_a_journal_gap(tmp_path):
+    bundle = fx.lease_bundle()
+    journal = fx.Journal(bundle["lease"]["payload"])
+    ledger = fx.Ledger()
+    ledger.hold("reserve", fx.LEASE_ID, 0, 5)
+    first = journal.allow("database.rows.read", {"table": "orders", "row_limit": 10}, at=T + 10_000)
+    journal.allow("ticket.create", {"title": "a"}, at=T + 20_000)
+    third = journal.allow("ticket.create", {"title": "b"}, at=T + 30_000)
+    ledger.settle(first)
+    ledger.settle(third)
+    del journal.entries[1]  # entry 2 never arrived; entry 3 was not replayed
+    result = _verify(fx.export([bundle], [journal], ledger), tmp_path)
+    claims = _claims(result)
+    assert claims["offline.journal.v1"]["reason_code"] == "OFFLINE_JOURNAL_GAP"
+    accounting = claims["offline.accounting.v1"]
+    assert (accounting["verdict"], accounting["reason_code"]) == (
+        "insufficient_evidence", "OFFLINE_ACCOUNTING_JOURNAL_INCOMPLETE")
+    detail, = result["leases"]
+    assert detail["settled"]["calls"] == 1  # only the replayed prefix is joined
+
+
+def test_review_4_request_from_a_source_outside_the_lease_is_disproved(tmp_path):
+    bundle = fx.lease_bundle()
+    lease = bundle["lease"]["payload"]
+    journal = fx.Journal(dict(lease, sources=["site-z"]))  # the holder signs a request from site-z
+    journal.allow("ticket.create", {"title": "a"}, at=T + 10_000)
+    claim = _claims(_verify(fx.export([bundle], [journal], fx.Ledger()), tmp_path))["offline.journal.v1"]
+    assert (claim["verdict"], claim["reason_code"]) == ("disproved", "OFFLINE_JOURNAL_HOLDER_PROOF")
+
+
+def test_review_5_refusal_after_close_keeps_the_journal_open(tmp_path):
+    bundle, journal, ledger = fx.closed_scenario()
+    journal.refuse("deny", "revoked", "ticket.create", {"title": "late"}, at=T + 50_000)
+    claim = _claims(_verify(fx.export([bundle], [journal], ledger), tmp_path))["offline.journal.v1"]
+    assert (claim["verdict"], claim["reason_code"]) == ("insufficient_evidence",
+                                                        "OFFLINE_JOURNAL_ENTRIES_AFTER_CLOSE")
+
+
+def test_review_10_lease_longer_than_24_hours_disproved():
+    payload = _lease(expires=T + 25 * 3_600_000)
+    result = offline.verify_lease_v2(fx.lease_bundle(payload), _keys())
+    assert (result["verdict"], result["reason_code"]) == ("disproved", "OFFLINE_LEASE_LIFETIME_EXCEEDED")
+
+
+@pytest.mark.parametrize("rule", [
+    {"index": 0, "action": "allow"},  # missing condition: never read as "always"
+    {"index": 0, "action": "allow", "condition": None},
+    {"index": 0, "action": "allow", "condition": {}},
+    {"index": 0, "action": "allow", "condition": {"all": []}},
+    {"index": 0, "action": "allow", "condition": {"field": "action.name", "op": "matches", "value": "x"}},
+    {"index": 0, "action": "allow", "condition": {"field": "action.name", "op": "eq"}},
+    {"index": 0, "action": "allow", "condition": {"field": "a", "op": "gt", "value": "1"}},
+    {"index": 0, "action": "allow", "condition": {"field": "a", "op": "eq", "value": 1, "any": []}},
+    {"index": 0, "action": "allow", "condition": {"not": None}},
+    {"index": 0, "action": "allow", "on_site": True, "condition": {"field": "a", "op": "eq", "value": 1}},
+    {"index": 0, "action": "deny", "limit": 1, "condition": {"field": "a", "op": "eq", "value": 1}},
+])
+def test_review_10_rule_conditions_are_validated(rule):
+    policy = fx.offline_policy([rule])
+    payload = _lease(offline_policy=policy)
+    result = offline.verify_lease_v2(fx.lease_bundle(payload), _keys())
+    assert (result["verdict"], result["reason_code"]) == ("disproved", "OFFLINE_LEASE_INVALID"), rule
+
+
+@pytest.mark.parametrize("change", [
+    {"budget_partition__allocated_usd_micros": 10_000},  # smaller than the lease's slice
+    {"budget_partition__parent_budget_envelope_id": _DELETE},
+    {"budget_partition__budget_envelope_id": 7},
+    {"budget_partition__allocated_usd_micros": 0},
+    {"budget_partition__extra": "term"},
+])
+def test_review_10_grant_budget_terms_are_compared(change):
+    edge = _signed_grant(**change)
+    result = offline.verify_lease_v2(fx.lease_bundle(fx.lease_payload(edge=edge), edge=edge), _keys())
+    assert (result["verdict"], result["reason_code"]) == ("disproved", "OFFLINE_LEASE_GRANT_MISMATCH"), change
+
+
+def test_review_10_policy_digest_is_a_label_and_the_claim_says_so(tmp_path):
+    # Two compiled rule sets under one digest label each verify: the digest names the source document,
+    # which the export does not carry. The claim states that it does not tie the digest to the rules.
+    other_rules = deepcopy(fx.RULES)
+    other_rules[1]["condition"]["value"] = 10
+    for rules in (fx.RULES, other_rules):
+        payload = fx.lease_payload(rules=rules)
+        assert payload["policy"] == fx.POLICY_DIGEST
+        assert offline.verify_lease_v2(fx.lease_bundle(payload), _keys())["verdict"] == "supported"
+    bundle, journal, ledger = fx.closed_scenario()
+    claim = _claims(_verify(fx.export([bundle], [journal], ledger), tmp_path))["offline.lease.v1"]
+    assert any("not computed from the compiled rules" in item for item in claim["does_not_establish"])

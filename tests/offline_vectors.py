@@ -126,6 +126,13 @@ def leases() -> dict:
     # D4: 24 h is the longest lease. The fixture lease uses the 8 h default.
     longest = fx.lease_payload()
     longest["expires"] = fx.NOT_BEFORE + 86_400_000
+    too_long = fx.lease_payload()
+    too_long["expires"] = fx.NOT_BEFORE + 86_400_000 + 1
+    unconditional = fx.lease_payload(rules=[{"index": 0, "action": "allow"}])
+    small_share = fx.grant()
+    small_share = fx.sign("issuer", dict(small_share["payload"], budget_partition=dict(
+        small_share["payload"]["budget_partition"], allocated_usd_micros=10_000)))
+    small_share["signature"] = "ed25519:" + small_share["signature"]
     return {
         "issuer_keys": fx.manifest()["keys"],
         "cases": [
@@ -154,6 +161,13 @@ def leases() -> dict:
                           "reason_code": "OFFLINE_LEASE_PRICED_MODE_UNSUPPORTED"}},
             {"name": "longest_lifetime_24h", "bundle": fx.lease_bundle(longest),
              "expected": {"verdict": "supported", "reason_code": "OFFLINE_LEASE_SIGNED"}},
+            {"name": "lifetime_over_24h", "bundle": fx.lease_bundle(too_long),
+             "expected": {"verdict": "disproved", "reason_code": "OFFLINE_LEASE_LIFETIME_EXCEEDED"}},
+            {"name": "rule_without_condition", "bundle": fx.lease_bundle(unconditional),
+             "expected": {"verdict": "disproved", "reason_code": "OFFLINE_LEASE_INVALID"}},
+            {"name": "grant_share_smaller_than_slice",
+             "bundle": fx.lease_bundle(fx.lease_payload(edge=small_share), edge=small_share),
+             "expected": {"verdict": "disproved", "reason_code": "OFFLINE_LEASE_GRANT_MISMATCH"}},
         ],
     }
 

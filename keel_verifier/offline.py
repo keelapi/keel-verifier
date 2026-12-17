@@ -51,6 +51,10 @@ ACCOUNTING_CLAIM = "offline.accounting.v1"
 CLAIMS = (LEASE_CLAIM, JOURNAL_CLAIM, ACCOUNTING_CLAIM)
 LEDGER_CLAIM = "budget.partition_ledger.v2"
 MAX_SEQUENCE = 100_000
+MAX_LEASE_MILLIS = 24 * 3_600_000  # D4: the hard ceiling on a lease's life
+MAX_CONDITION_DEPTH = 32
+CONDITION_OPS = ("eq", "in", "gt", "gte", "lte")
+GRANT_PARTITION_FIELDS = frozenset({"budget_envelope_id", "parent_budget_envelope_id", "allocated_usd_micros"})
 RESERVATION_PREFIX = "offline-lease:"
 SPEND_PREFIX = "inspection:"
 UNREPORTED_SUFFIX = ":unreported"
@@ -243,6 +247,42 @@ def _verify_lease_v2(bundle: Mapping[str, Any], keys: list, result: dict) -> Non
                             "lease holds money; this verifier checks calls-only leases (D9)")
 
 
+def _condition_valid(node: Any, depth: int = 0) -> bool:
+    """A rule condition in the shape the enforcer reads. Anything else is refused, never read as "always"."""
+
+    if not isinstance(node, Mapping) or depth > MAX_CONDITION_DEPTH:
+        return False
+    keys = set(node)
+    if keys in ({"all"}, {"any"}):
+        children = node["all" if "all" in keys else "any"]
+        return type(children) is list and bool(children) and all(
+            _condition_valid(child, depth + 1) for child in children)
+    if keys == {"not"}:
+        return _condition_valid(node["not"], depth + 1)
+    if keys != {"field", "op", "value"} or not _text(node["field"]) or node["op"] not in CONDITION_OPS:
+        return False
+    path = node["field"].split(".")
+    if not all(path):
+        return False
+    value = node["value"]
+    if node["op"] == "in":
+        return type(value) is list and bool(value)
+    if node["op"] in {"gt", "gte", "lte"}:
+        return type(value) is int
+    return value is not None
+
+
+def _rule_valid(rule: Any) -> bool:
+    if not isinstance(rule, Mapping) or not _int(rule.get("index")):
+        return False
+    action = rule.get("action")
+    extra = {"window_ms", "limit"} if action == "throttle" else set()
+    return (action in {"allow", "deny", "review", "throttle"}
+            and {"index", "action", "condition"} <= set(rule) <= {"index", "action", "condition"} | extra
+            and _condition_valid(rule["condition"])
+            and all(_int(rule[name]) for name in extra & set(rule)))
+
+
 def _check_lease_shape(lease: Mapping[str, Any]) -> None:
     bad = "OFFLINE_LEASE_INVALID"
     _check(all(_text(lease[name]) for name in (
@@ -261,6 +301,8 @@ def _check_lease_shape(lease: Mapping[str, Any]) -> None:
            bad, "epoch, uses and times must be positive integers")
     _check(lease["not_before"] < lease["expires"] and lease["issued_at"] < lease["expires"], bad,
            "lease window is empty or was signed after it ended")
+    _check(lease["expires"] - lease["not_before"] <= MAX_LEASE_MILLIS, "OFFLINE_LEASE_LIFETIME_EXCEEDED",
+           "lease lives longer than 24 hours (D4)")
     _check(type(lease["review_required"]) is bool and lease["audit_required"] is True, bad,
            "lease must require audit")
     _check(lease["policy_source_version"] is None or _text(lease["policy_source_version"]), bad,
@@ -283,10 +325,8 @@ def _check_lease_shape(lease: Mapping[str, Any]) -> None:
            "a lease v2 carries no on-site approver")
     _check(all(type(offline[name]) is str for name in ("model", "provider")), bad,
            "policy model and provider must be strings")
-    _check(type(offline["rules"]) is list and all(
-        isinstance(rule, Mapping) and _int(rule.get("index"))
-        and rule.get("action") in {"allow", "deny", "review", "throttle"} for rule in offline["rules"]),
-        bad, "policy rules are malformed")
+    _check(type(offline["rules"]) is list and all(_rule_valid(rule) for rule in offline["rules"]),
+           bad, "policy rules are malformed")
     allocation, hold = lease["allocation"], lease["hold"]
     _check(isinstance(allocation, Mapping) and set(allocation) == ALLOCATION_FIELDS
            and _text(allocation["allocation_id"]) and _text(allocation["parent_allocation_id"])
@@ -337,7 +377,14 @@ def _verify_grant(envelope: Any, lease: Mapping[str, Any], keys: list) -> None:
     policy = edge.get("creation_policy")
     _check(isinstance(policy, Mapping) and policy.get("may_delegate") is False, mismatch,
            "the holder's grant must not allow it to create helpers")
-    _check(isinstance(edge.get("budget_partition"), Mapping), mismatch, "the holder's grant carries no budget slice")
+    partition = edge.get("budget_partition")
+    _check(isinstance(partition, Mapping) and set(partition) == GRANT_PARTITION_FIELDS
+           and _text(partition["budget_envelope_id"]) and _text(partition["parent_budget_envelope_id"])
+           and partition["budget_envelope_id"] != partition["parent_budget_envelope_id"]
+           and _int(partition["allocated_usd_micros"], minimum=1), mismatch,
+           "the holder's grant carries no well-formed budget slice")
+    _check(lease["allocation"]["cap_usd_micros"] <= partition["allocated_usd_micros"], mismatch,
+           "the lease's slice is larger than the budget share the grant gives")
     _check(edge.get("policy_version") == lease["policy_source_version"], mismatch,
            "policy_source_version differs from the grant")
     validity = edge.get("validity")
@@ -426,8 +473,10 @@ def _lease_decisions(lease: Mapping[str, Any], reports: list[Mapping[str, Any]])
         _check(decision["enforcer"] == lease["enforcer"] and decision["holder"] == lease["holder"]
                and decision["epoch"] == lease["epoch"] and decision["lease_policy"] == lease["policy"]
                and decision["edge_digest"] == lease["edge_digest"]
+               and decision.get("site") == lease["site"] and decision.get("anchor") == lease["anchor"]
                and decision["provenance"] == "agent_reported",
-               "OFFLINE_JOURNAL_IDENTITY", "journal entry names a different enforcer, agent, epoch or policy")
+               "OFFLINE_JOURNAL_IDENTITY",
+               "journal entry names a different enforcer, agent, epoch, policy, site or anchor")
         sequence = decision["sequence"]
         _check(_int(sequence, minimum=1) and sequence <= MAX_SEQUENCE and decision["decision"] in DECISIONS,
                "OFFLINE_JOURNAL_SEQUENCE", "journal entry has an invalid sequence or decision")
@@ -455,6 +504,7 @@ def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mappi
     prices, hold = lease["prices_usd_micros"], lease["hold"]
     remaining, previous, counter, floor = lease["uses"], "", 0, None
     allowed_upper: list[int] = []
+    allowed_requests: set[str] = set()
     spent = 0
     closed_at = None
     unchecked: list[int] = []
@@ -515,12 +565,20 @@ def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mappi
             spent += cost
             _check(lease["uses"] - remaining + 1 <= hold["calls"] and spent <= hold["usd_micros"],
                    "OFFLINE_JOURNAL_HOLD_EXCEEDED", f"entry {sequence} spends beyond the lease's hold")
+            # The enforcer answers a retry of an admitted request with the first admission. A second
+            # allow for the same request id would charge it twice.
+            _check(type(request.get("id")) is str and request["id"] not in allowed_requests,
+                   "OFFLINE_JOURNAL_REQUEST_REPEATED", f"entry {sequence} admits request {request.get('id')!r} again")
+            allowed_requests.add(request["id"])
             allowed_upper.append(upper)
             if revoked_since is not None and lower >= revoked_since:
                 after_revocation += 1
         elif kind in {"deny", "throttle", "review"}:
             reason = decision["reason"]
-            if reason in POLICY_REASONS:
+            if kind != "deny" and reason not in POLICY_REASONS:
+                # A review or throttle this claim cannot replay is listed, never passed over.
+                unchecked.append(sequence)
+            elif reason in POLICY_REASONS:
                 _check(proof is not None and lower is not None, "OFFLINE_JOURNAL_DECISION_NOT_GIVEN",
                        f"entry {sequence} refuses on policy without a checkable request")
                 expected, rule, expected_reason = _replay(lease, request, lower, allowed_upper)
@@ -576,7 +634,8 @@ def journal_verdict(walk: Mapping[str, Any]) -> tuple[str, str, str]:
         return "insufficient_evidence", "OFFLINE_JOURNAL_GAP", f"journal is missing entries {spans}"
     if walk["unchecked"]:
         return ("insufficient_evidence", "OFFLINE_JOURNAL_ENTRY_UNCHECKED",
-                f"entries {walk['unchecked']} are monitor or status records this claim does not check")
+                f"entries {walk['unchecked']} are records this claim does not replay (monitor, status, or a "
+                "review or throttle with a reason it does not know)")
     if walk["closed_at"] is None:
         return ("insufficient_evidence", "OFFLINE_JOURNAL_TAIL_UNKNOWN",
                 f"journal ends at entry {walk['highest']} without an installed revocation; the tail is unknown")
@@ -632,8 +691,13 @@ def _hold_amounts(rows: list[Mapping[str, Any]], allocation_id: str) -> tuple[in
 
 
 def account_lease(lease: Mapping[str, Any], walk: Mapping[str, Any], spends: dict, holds: dict,
-                  remainders: dict) -> dict[str, Any]:
-    """Join one lease's allowed entries to the signed ledger. Consumes matched ``spends``."""
+                  remainders: dict) -> tuple[dict[str, Any], Finding | None]:
+    """Join one lease's allowed entries to the signed ledger. Consumes matched ``spends``.
+
+    Raises ``Finding`` when the ledger contradicts the lease. Returns the detail and, when the
+    join is consistent but does not establish the claim, the finding to report instead of supported.
+    The slice-wide check, across every lease on the slice, is made by the caller.
+    """
 
     allocation = lease["allocation"]["allocation_id"]
     hold = lease["hold"]
@@ -646,6 +710,8 @@ def account_lease(lease: Mapping[str, Any], walk: Mapping[str, Any], spends: dic
     settled_money = settled_calls = 0
     uncharged = []
     for sequence, envelope in sorted(walk["chain"].items()):
+        if sequence > walk["contiguous"]:
+            break  # entries past a gap were not replayed, so they are not joined
         row = envelope["payload"]
         if row["decision"] != "allow":
             continue
@@ -679,8 +745,9 @@ def account_lease(lease: Mapping[str, Any], walk: Mapping[str, Any], spends: dic
     }
     if unreported is not None:
         # A file-mode lease whose journal closed is charged its remainder the way close-unreported is (D14).
-        file_close = lease["anchor"] == "file" and journal_closed and not uncharged
-        detail["state"] = "closed_remainder_charged" if file_close else "closed_unreported"
+        # A lease whose journal closed is charged its remainder the way close-unreported is (D14).
+        closed_charge = journal_closed and not uncharged
+        detail["state"] = "closed_remainder_charged" if closed_charge else "closed_unreported"
         # Calls-only (D9): every price is 0, so the money bound is 0. The min() is kept for a priced mode.
         bound_money = min(left_money, left_calls * max(lease["prices_usd_micros"].values()))
         _check(unreported["allocation_id"] == allocation and unreported["agent"] == lease["holder"]
@@ -698,23 +765,83 @@ def account_lease(lease: Mapping[str, Any], walk: Mapping[str, Any], spends: dic
         _check(released == (left_money, left_calls), "OFFLINE_ACCOUNTING_RELEASE_MISMATCH",
                f"ledger release for lease {lease['id']} is not the unspent hold")
     else:
-        detail["state"] = "open"
+        detail["state"] = "journal_closed_hold_open" if journal_closed else "open"
         detail["outstanding"] = _pair(left_money, left_calls)
-    remainder = remainders.get(allocation)
-    _check(remainder is not None, "OFFLINE_ACCOUNTING_SLICE_MISSING",
+    _check(allocation in remainders, "OFFLINE_ACCOUNTING_SLICE_MISSING",
            f"the signed ledger has no slice {allocation}")
-    slice_left = (remainder["usd_micros"], remainder["calls"])
-    outstanding = (detail["outstanding"]["usd_micros"], detail["outstanding"]["calls"])
-    _check(all(left >= held for left, held in zip(slice_left, outstanding)),
-           "OFFLINE_ACCOUNTING_OUTSTANDING_EXCEEDS_SLICE",
-           f"lease {lease['id']} could still spend more than its slice has left")
-    detail["slice_signed_remainder"] = _pair(*slice_left)
-    # Outstanding is what the site could have spent and Keel has not seen. It is never available.
-    detail["available_outside_lease"] = _pair(*(left - held for left, held in zip(slice_left, outstanding)))
-    if hold["usd_micros"] > 0:
-        raise _insufficient("OFFLINE_ACCOUNTING_PRICED_MODE_UNSUPPORTED",
-                            f"lease {lease['id']} holds money; only calls-only accounting is checked (D9)")
-    return detail
+    late = None
+    if walk["missing"]:
+        late = _insufficient("OFFLINE_ACCOUNTING_JOURNAL_INCOMPLETE",
+                             f"lease {lease['id']}'s journal has a gap; entries after it are not joined")
+    elif detail["state"] == "journal_closed_hold_open":
+        # The journal closed, so Keel should have closed the lease: freed (tpm) or charged (file) the
+        # remainder. Neither is in the signed ledger, so what the remainder became is not established.
+        late = _insufficient("OFFLINE_ACCOUNTING_CLOSE_NOT_RECORDED",
+                             f"lease {lease['id']}'s journal is closed but the ledger neither frees nor "
+                             "charges its remainder")
+    elif hold["usd_micros"] > 0:
+        late = _insufficient("OFFLINE_ACCOUNTING_PRICED_MODE_UNSUPPORTED",
+                             f"lease {lease['id']} holds money; only calls-only accounting is checked (D9)")
+    return detail, late
+
+
+def _reserved_by_lease(holds: dict, spends: dict) -> dict[str, tuple[str | None, tuple[int, int], bool]]:
+    """Every lease the ledger holds: (slice, held amounts, whether a close row ended the hold)."""
+
+    out = {}
+    for lease_id, rows in holds.items():
+        slices = {row.get("allocation_id") for row in rows["reserve"]}
+        allocation = next(iter(slices)) if len(slices) == 1 else None
+        amounts = _hold_amounts(rows["reserve"], allocation) if allocation else None
+        ended = bool(rows["release"]) or RESERVATION_PREFIX + lease_id + UNREPORTED_SUFFIX in spends
+        out[lease_id] = (allocation, amounts or (0, 0), ended)
+    return out
+
+
+def _check_slices(results: list, reserved: dict, remainders: dict) -> None:
+    """Sum what every lease on a slice may still spend and compare it with the slice's signed remainder.
+
+    A lease joined to the ledger counts its outstanding amounts. A lease that could not be joined
+    (not in the export, unverified, or contradicted) counts its whole hold unless a close row ended
+    it; an excess that rests on such an estimate is insufficient evidence, not a disproof.
+    """
+
+    joined = {detail["lease_id"]: (lease["allocation"]["allocation_id"], detail)
+              for lease, _lease_id, detail, _finding in results if detail is not None}
+    slices = {allocation for allocation, _detail in joined.values()}
+    for allocation in slices:
+        remainder = remainders[allocation]
+        slice_left = (remainder["usd_micros"], remainder["calls"])
+        exact = [detail for owner, detail in joined.values() if owner == allocation]
+        estimated = [(amounts, lease_id) for lease_id, (owner, amounts, ended) in reserved.items()
+                     if owner == allocation and lease_id not in joined and not ended]
+        held = [sum(detail["outstanding"][unit] for detail in exact)
+                + sum(amounts[index] for amounts, _lease_id in estimated)
+                for index, unit in enumerate(("usd_micros", "calls"))]
+        over = any(total > left for total, left in zip(held, slice_left))
+        # A lease joined only in part (a gap, or a priced hold) leaves its outstanding uncertain.
+        uncertain = bool(estimated) or any(
+            finding is not None for lease, _id, detail, finding in results
+            if detail is not None and lease["allocation"]["allocation_id"] == allocation)
+        for position, (lease, lease_id, detail, finding) in enumerate(results):
+            if detail is None or lease["allocation"]["allocation_id"] != allocation:
+                continue
+            detail["slice_signed_remainder"] = _pair(*slice_left)
+            # Outstanding is what a site could still spend and Keel has not seen. Every lease on the
+            # slice counts, so a closed lease never reports a newer lease's calls as available.
+            detail["available_outside_lease"] = _pair(*(left - total for left, total in zip(slice_left, held)))
+            if not over or (finding is not None and finding.verdict == "disproved"):
+                continue
+            if uncertain:
+                if finding is None:
+                    finding = _insufficient("OFFLINE_ACCOUNTING_SLICE_UNRESOLVED",
+                                            f"leases on slice {allocation} may hold more than it has left, and "
+                                            "not every lease on it could be joined to the ledger")
+            else:
+                finding = _disproved("OFFLINE_ACCOUNTING_OUTSTANDING_EXCEEDS_SLICE",
+                                     f"leases on slice {allocation} could still spend {held[1]} calls and "
+                                     f"{held[0]} usd_micros; it has {slice_left[1]} and {slice_left[0]} left")
+            results[position] = (lease, lease_id, detail, finding)
 
 
 # --- Export level -------------------------------------------------------------
@@ -783,9 +910,17 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
     seen: set[str] = set()
     disputed: list = []
     by_lease: dict[str, list] = {}
+    unattributed = 0
     for envelope in reports:
         payload = envelope.get("payload") if isinstance(envelope, Mapping) else None
-        by_lease.setdefault(payload.get("lease_id") if isinstance(payload, Mapping) else None, []).append(envelope)
+        lease_ref = payload.get("lease_id") if isinstance(payload, Mapping) else None
+        if not _text(lease_ref):
+            unattributed += 1  # fails closed below; never grouped or skipped
+            continue
+        by_lease.setdefault(lease_ref, []).append(envelope)
+    if unattributed:
+        journal_subjects.append(_subject(None, "disproved", "OFFLINE_JOURNAL_MALFORMED",
+                                         f"{unattributed} journal reports name no lease", journal_evidence))
 
     for entry in entries:
         bundle = entry.get("bundle") if isinstance(entry, Mapping) else None
@@ -855,7 +990,7 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
         journal_subjects.append(_subject(lease_id, *journal_verdict(walk), journal_evidence))
         leases.append((lease, lease_id, walk))
 
-    if any(lease_id is not None for lease_id in by_lease):
+    if by_lease:
         journal_subjects.append(_subject(None, "disproved", "OFFLINE_JOURNAL_UNKNOWN_LEASE",
                                          "journal entries name a lease that is not in the export", journal_evidence))
 
@@ -875,14 +1010,26 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
                 accounting_subjects.append(_subject(lease_id, finding.verdict, finding.code, finding.message,
                                                     accounting_evidence))
         if spends is not None:
+            reserved = _reserved_by_lease(holds, spends)
+            results = []
             for lease, lease_id, walk in leases:
+                # Entries past a gap were not replayed. Their charges stay with the lease, not "extra".
+                disputed.extend(envelope for sequence, envelope in walk["chain"].items()
+                                if sequence > walk["contiguous"])
                 try:
-                    detail = account_lease(lease, walk, spends, holds, remainders)
+                    detail, late = account_lease(lease, walk, spends, holds, remainders)
                 except Finding as finding:
+                    results.append((lease, lease_id, None, finding))
+                    continue
+                results.append((lease, lease_id, detail, late))
+            _check_slices(results, reserved, remainders)
+            for _lease, lease_id, detail, finding in results:
+                if detail is not None:
+                    details.append(detail)
+                if finding is not None:
                     accounting_subjects.append(_subject(lease_id, finding.verdict, finding.code, finding.message,
                                                         accounting_evidence))
                     continue
-                details.append(detail)
                 accounting_subjects.append(_subject(
                     lease_id, "supported", "OFFLINE_ACCOUNTING_MATCHED",
                     f"lease is {detail['state']}: {detail['settled']['calls']} calls settled, "
@@ -946,3 +1093,25 @@ def _check_slice(lease: Mapping[str, Any], events: list[Mapping[str, Any]]) -> N
     _check(remainder is not None and lease["hold"]["calls"] <= remainder["calls"]
            and lease["hold"]["usd_micros"] <= remainder["usd_micros"],
            "OFFLINE_LEASE_SLICE_EXCEEDED", "the hold is larger than what the slice had left when it was taken")
+    # One open lease per slice (design 1.6 step 4). Reserves do not change the signed remainder, so a
+    # lease that was still holding the slice when this one was taken would claim the same calls.
+    # With no hold in the ledger there is nothing to overlap; offline.accounting.v1 reports the missing hold.
+    if reserve_seq is None:
+        return
+    ends: dict[str, int] = {}
+    starts: dict[str, int] = {}
+    for event in events:
+        reservation = event.get("reservation_id")
+        key = event.get("idempotency_key")
+        if event.get("transition") in {"reserve", "release"} and isinstance(reservation, str) \
+                and reservation.startswith(RESERVATION_PREFIX) and event.get("allocation_id") == allocation["allocation_id"]:
+            other = reservation.removeprefix(RESERVATION_PREFIX)
+            table = starts if event["transition"] == "reserve" else ends
+            table[other] = min(table.get(other, event["seq"]), event["seq"])
+        elif isinstance(key, str) and key.startswith(RESERVATION_PREFIX) and key.endswith(UNREPORTED_SUFFIX):
+            other = key.removeprefix(RESERVATION_PREFIX).removesuffix(UNREPORTED_SUFFIX)
+            ends[other] = min(ends.get(other, event["seq"]), event["seq"])
+    held = sorted(other for other, start in starts.items()
+                  if other != lease["id"] and start < reserve_seq and ends.get(other, reserve_seq + 1) > reserve_seq)
+    _check(not held, "OFFLINE_LEASE_SLICE_ALREADY_HELD",
+           f"the slice was still held by lease {held} when this lease was taken")

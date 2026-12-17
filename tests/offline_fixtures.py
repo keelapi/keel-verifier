@@ -28,6 +28,7 @@ HOLDER = "7a1d0c2e-0000-4000-8000-0000000000b2"
 ORG_USER = "7a1d0c2e-0000-4000-8000-0000000000c1"
 ENFORCER = "7a1d0c2e-0000-4000-8000-0000000000d1"
 ENVELOPE = "7a1d0c2e-0000-4000-8000-0000000000e1"
+PARENT_ENVELOPE = "7a1d0c2e-0000-4000-8000-0000000000e0"
 LEASE_ID = "7a1d0c2e-0000-4000-8000-0000000000f1"
 NOT_BEFORE = 1_797_400_000_000
 EXPIRES = NOT_BEFORE + 28_800_000  # the 8 h default lifetime (D4)
@@ -114,7 +115,8 @@ def grant(*, signer: str = "issuer") -> dict[str, Any]:
         "delegate": {"principal_id": HOLDER, "principal_type": "agent"},
         "parent_edge_digest": None, "workflow_root_id": None,
         "scope": {"action_verbs": ["mcp.tool.call"], "action_classes": ["tool_call"], "constraints": {}},
-        "budget_partition": {"budget_envelope_id": ENVELOPE, "allocated_usd_micros": 50_000},
+        "budget_partition": {"budget_envelope_id": ENVELOPE, "parent_budget_envelope_id": PARENT_ENVELOPE,
+                             "allocated_usd_micros": 50_000},
         "creation_policy": {"may_delegate": False, "max_children": 0, "remaining_depth": 0},
         "validity": {"not_before": iso(NOT_BEFORE - 3_600_000), "not_after": iso(EXPIRES + 86_400_000)},
         "signing_key": {"key_id": key_id(signer), "custody_tier": "keel_custodied"},
@@ -187,8 +189,8 @@ class Journal:
         payload = {
             "type": inspection.DECISION, "lease_id": lease["id"], "enforcer": lease["enforcer"],
             "holder": lease["holder"], "epoch": lease["epoch"], "lease_policy": lease["policy"],
-            "edge_digest": lease["edge_digest"], "provenance": "agent_reported",
-            "sequence": len(self.entries) + 1,
+            "edge_digest": lease["edge_digest"], "site": lease["site"], "anchor": lease["anchor"],
+            "provenance": "agent_reported", "sequence": len(self.entries) + 1,
             "predecessor": inspection.digest(self.entries[-1]) if self.entries else "",
             "before": self.remaining, "after": self.remaining - charge, "tpm_counter": self.counter, **fields,
         }
