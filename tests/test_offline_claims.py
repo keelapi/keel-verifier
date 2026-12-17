@@ -839,6 +839,11 @@ def test_review_10_rule_conditions_are_validated(rule):
     {"budget_partition__budget_envelope_id": 7},
     {"budget_partition__allocated_usd_micros": 0},
     {"budget_partition__extra": "term"},
+    {"budget_partition__allocated_calls": _DELETE},  # an offline slice always has a call limit
+    {"budget_partition__allocated_calls": None},
+    {"budget_partition__allocated_calls": 0},
+    {"budget_partition__allocated_calls": True},
+    {"budget_partition__allocated_calls": 4},  # fewer calls than the lease's slice
 ])
 def test_review_10_grant_budget_terms_are_compared(change):
     edge = _signed_grant(**change)
@@ -858,3 +863,34 @@ def test_review_10_policy_digest_is_a_label_and_the_claim_says_so(tmp_path):
     bundle, journal, ledger = fx.closed_scenario()
     claim = _claims(_verify(fx.export([bundle], [journal], ledger), tmp_path))["offline.lease.v1"]
     assert any("not computed from the compiled rules" in item for item in claim["does_not_establish"])
+
+
+def test_grant_shaped_like_keel_api_is_supported(tmp_path):
+    # keel-api's budget_partition: two envelope ids as strings and both amounts as integers.
+    edge = _signed_grant(budget_partition={
+        "budget_envelope_id": "0b0c6d55-3f4e-4b8a-9a51-6a3c1d2e7f10",
+        "parent_budget_envelope_id": "5e2f8a91-7c4d-4e6b-8f30-2d1a9b0c4e77",
+        "allocated_usd_micros": 5_000, "allocated_calls": 5,
+    })
+    payload = fx.lease_payload(edge=edge)
+    payload["allocation"]["cap_usd_micros"] = 5_000
+    result = offline.verify_lease_v2(fx.lease_bundle(payload, edge=edge), _keys())
+    assert result["verdict"] == "supported", result
+
+
+def test_helper_may_share_its_parent_envelope():
+    # keel-api allows one allocation per agent per envelope, so a parent and its helper may share one.
+    # Envelope ids are not joined to the signed ledger, so sharing one changes nothing the claim checks.
+    edge = _signed_grant(budget_partition__parent_budget_envelope_id=fx.ENVELOPE)
+    assert edge["payload"]["budget_partition"]["budget_envelope_id"] == fx.ENVELOPE
+    result = offline.verify_lease_v2(fx.lease_bundle(fx.lease_payload(edge=edge), edge=edge), _keys())
+    assert result["verdict"] == "supported", result
+
+
+@pytest.mark.parametrize("name", ["allocated_calls", "allocated_usd_micros"])
+def test_grant_amount_beyond_safe_integers_fails_closed(name):
+    # RFC 8785 cannot encode 2**53, so no such grant can be signed or digested: it is disproved, never raised.
+    bundle = fx.lease_bundle()
+    bundle["edge"]["payload"]["budget_partition"][name] = 2**53
+    result = offline.verify_lease_v2(bundle, _keys())
+    assert result["verdict"] == "disproved", result

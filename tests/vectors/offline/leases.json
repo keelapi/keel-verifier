@@ -5,6 +5,7 @@
         "edge": {
           "payload": {
             "budget_partition": {
+              "allocated_calls": 5,
               "allocated_usd_micros": 50000,
               "budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
               "parent_budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e0"
@@ -48,7 +49,7 @@
             },
             "workflow_root_id": null
           },
-          "signature": "ed25519:d2DSVq8uhoFtpekpD5zDSiHztMJDiLsnWzBMYp9rOUlsNbBwR7rR8GeAM8BnpS1oBm8ukQhLedYOqXgKYrJKCQ=="
+          "signature": "ed25519:awsSZ4Ltyfyi8823UQ84EWG9ksPuGGuhRssPuGmmMItDZx7f69spU7HkMXim+PJznBNuLGQgRhSQ0jR21dbrBQ=="
         },
         "lease": {
           "payload": {
@@ -62,7 +63,7 @@
             "approved_by": "7a1d0c2e-0000-4000-8000-0000000000c1",
             "audience": "site-a-tools",
             "audit_required": true,
-            "edge_digest": "6e78cdfd38980878c195d904b403d4d950b64b3df7b4defe61e621ad131a7ae3",
+            "edge_digest": "761f84683c3e6eb5cb1f3eb49edfc76b3cbc83f135e08f0edd7c1d0b8a215725",
             "enforcer": "7a1d0c2e-0000-4000-8000-0000000000d1",
             "enforcer_key": "XiEsCYDks5/AlyETSqAhCTdO39JgwNPQPLUByNZUV6k=",
             "epoch": 1,
@@ -193,7 +194,7 @@
             "type": "inspection.lease.v2",
             "uses": 5
           },
-          "signature": "opoPRXnyHZHgH78hkL7gNSwt81y1PCOdj8deX2rMJH/GvfIu3wdUBLmFtCRpRr78AYieRGVA8wBy0N/xzEDCDg=="
+          "signature": "dLK1QB+V5lO2iVACgtrwYJppFNUvkI2zrOS4VS5brzVoK1jUwhvhIGJVdBrrdp2QIjs9e38bl0ByPUjCRO7QBw=="
         },
         "status": {
           "payload": {
@@ -222,6 +223,7 @@
         "edge": {
           "payload": {
             "budget_partition": {
+              "allocated_calls": 5,
               "allocated_usd_micros": 50000,
               "budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
               "parent_budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e0"
@@ -265,7 +267,7 @@
             },
             "workflow_root_id": null
           },
-          "signature": "ed25519:d2DSVq8uhoFtpekpD5zDSiHztMJDiLsnWzBMYp9rOUlsNbBwR7rR8GeAM8BnpS1oBm8ukQhLedYOqXgKYrJKCQ=="
+          "signature": "ed25519:awsSZ4Ltyfyi8823UQ84EWG9ksPuGGuhRssPuGmmMItDZx7f69spU7HkMXim+PJznBNuLGQgRhSQ0jR21dbrBQ=="
         },
         "lease": {
           "payload": {
@@ -279,7 +281,7 @@
             "approved_by": "7a1d0c2e-0000-4000-8000-0000000000c1",
             "audience": "site-a-tools",
             "audit_required": true,
-            "edge_digest": "6e78cdfd38980878c195d904b403d4d950b64b3df7b4defe61e621ad131a7ae3",
+            "edge_digest": "761f84683c3e6eb5cb1f3eb49edfc76b3cbc83f135e08f0edd7c1d0b8a215725",
             "enforcer": "7a1d0c2e-0000-4000-8000-0000000000d1",
             "enforcer_key": "XiEsCYDks5/AlyETSqAhCTdO39JgwNPQPLUByNZUV6k=",
             "epoch": 1,
@@ -410,7 +412,7 @@
             "type": "inspection.lease.v2",
             "uses": 5
           },
-          "signature": "vaQAUqgPsjoDlhISssyt2eJfI1xt6D9NW4ew+vQ47F9nbz/W1CQI+Y/mnSclC969W5KA/k3oJEHZRKdwAuf1Bg=="
+          "signature": "kIRxISwa2oLBBu/39QvKZtXS/3FJUQ0qmrw0IV8cM0YS3PyaE3Je+PprpR9+SDZIedpnWAqzzZ3t/IxAgpRjAA=="
         },
         "status": {
           "payload": {
@@ -439,6 +441,7 @@
         "edge": {
           "payload": {
             "budget_partition": {
+              "allocated_calls": 5,
               "allocated_usd_micros": 50000,
               "budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
               "parent_budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e0"
@@ -482,7 +485,7 @@
             },
             "workflow_root_id": null
           },
-          "signature": "ed25519:d2DSVq8uhoFtpekpD5zDSiHztMJDiLsnWzBMYp9rOUlsNbBwR7rR8GeAM8BnpS1oBm8ukQhLedYOqXgKYrJKCQ=="
+          "signature": "ed25519:awsSZ4Ltyfyi8823UQ84EWG9ksPuGGuhRssPuGmmMItDZx7f69spU7HkMXim+PJznBNuLGQgRhSQ0jR21dbrBQ=="
         },
         "lease": {
           "payload": {
@@ -496,7 +499,7 @@
             "approved_by": "7a1d0c2e-0000-4000-8000-0000000000c1",
             "audience": "site-a-tools",
             "audit_required": true,
-            "edge_digest": "6e78cdfd38980878c195d904b403d4d950b64b3df7b4defe61e621ad131a7ae3",
+            "edge_digest": "761f84683c3e6eb5cb1f3eb49edfc76b3cbc83f135e08f0edd7c1d0b8a215725",
             "enforcer": "7a1d0c2e-0000-4000-8000-0000000000d1",
             "enforcer_key": "XiEsCYDks5/AlyETSqAhCTdO39JgwNPQPLUByNZUV6k=",
             "epoch": 1,
@@ -627,7 +630,7 @@
             "type": "inspection.lease.v2",
             "uses": 5
           },
-          "signature": "4YOw5767wN8jikOm/TzTNVb2nXtOjo+gg//HCwRrOe4gDL6LkLpJWKM9QAPHSpWa6Ivyfvy4kwwgur9kEUVVDQ=="
+          "signature": "slnLnRkCql3suw9VQrkdTTOMhbkimQAgoLkHElkiHVx5AhSm8GEIq3foY/A3a3bJYoJnIdt6DqoV6iv5igqnBQ=="
         },
         "status": {
           "payload": {
@@ -656,6 +659,7 @@
         "edge": {
           "payload": {
             "budget_partition": {
+              "allocated_calls": 5,
               "allocated_usd_micros": 50000,
               "budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
               "parent_budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e0"
@@ -699,7 +703,7 @@
             },
             "workflow_root_id": null
           },
-          "signature": "ed25519:d2DSVq8uhoFtpekpD5zDSiHztMJDiLsnWzBMYp9rOUlsNbBwR7rR8GeAM8BnpS1oBm8ukQhLedYOqXgKYrJKCQ=="
+          "signature": "ed25519:awsSZ4Ltyfyi8823UQ84EWG9ksPuGGuhRssPuGmmMItDZx7f69spU7HkMXim+PJznBNuLGQgRhSQ0jR21dbrBQ=="
         },
         "lease": {
           "payload": {
@@ -713,7 +717,7 @@
             "approved_by": "7a1d0c2e-0000-4000-8000-0000000000c1",
             "audience": "site-a-tools",
             "audit_required": true,
-            "edge_digest": "6e78cdfd38980878c195d904b403d4d950b64b3df7b4defe61e621ad131a7ae3",
+            "edge_digest": "761f84683c3e6eb5cb1f3eb49edfc76b3cbc83f135e08f0edd7c1d0b8a215725",
             "enforcer": "7a1d0c2e-0000-4000-8000-0000000000d1",
             "enforcer_key": "XiEsCYDks5/AlyETSqAhCTdO39JgwNPQPLUByNZUV6k=",
             "epoch": 1,
@@ -844,7 +848,7 @@
             "type": "inspection.lease.v1",
             "uses": 5
           },
-          "signature": "xqZOqT1AgH92xTEO71vcG7n6UVHGa8u2A9bCTAHgsgMw3lSHe9S5JVZ5PkospE1x50M2Cr7k7jMU2PO3/cMSDQ=="
+          "signature": "YnyEM2ctBCulHCrIIVgZP1XPHGjXwAcPc3qkZCo8UVcO2O99FxuTo8kqZQZpE7VcUVD1Zd6L+T9JXhdwSajbCA=="
         },
         "status": {
           "payload": {
@@ -873,6 +877,7 @@
         "edge": {
           "payload": {
             "budget_partition": {
+              "allocated_calls": 5,
               "allocated_usd_micros": 50000,
               "budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
               "parent_budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e0"
@@ -916,7 +921,7 @@
             },
             "workflow_root_id": null
           },
-          "signature": "ed25519:d2DSVq8uhoFtpekpD5zDSiHztMJDiLsnWzBMYp9rOUlsNbBwR7rR8GeAM8BnpS1oBm8ukQhLedYOqXgKYrJKCQ=="
+          "signature": "ed25519:awsSZ4Ltyfyi8823UQ84EWG9ksPuGGuhRssPuGmmMItDZx7f69spU7HkMXim+PJznBNuLGQgRhSQ0jR21dbrBQ=="
         },
         "lease": {
           "payload": {
@@ -930,7 +935,7 @@
             "approved_by": "7a1d0c2e-0000-4000-8000-0000000000c1",
             "audience": "site-a-tools",
             "audit_required": true,
-            "edge_digest": "6e78cdfd38980878c195d904b403d4d950b64b3df7b4defe61e621ad131a7ae3",
+            "edge_digest": "761f84683c3e6eb5cb1f3eb49edfc76b3cbc83f135e08f0edd7c1d0b8a215725",
             "enforcer": "7a1d0c2e-0000-4000-8000-0000000000d1",
             "enforcer_key": "XiEsCYDks5/AlyETSqAhCTdO39JgwNPQPLUByNZUV6k=",
             "epoch": 1,
@@ -1061,7 +1066,7 @@
             "type": "inspection.lease.v2",
             "uses": 6
           },
-          "signature": "HdtcrMAtc6KlHsIyi/LcvsCoqpEivpWyQ+vg1efhG8Kn658IF1oWeGyt1rfbmRChbPmjWndQicVUQlwswxsVCQ=="
+          "signature": "BTaO+/huDWh3AJdMlV1Ml7wuGuesA3ao+E98Knz4BQtelqDLIEBZUxQOwG0+T3pNAQWuiN9hEyTFAauuNg+NDQ=="
         },
         "status": {
           "payload": {
@@ -1090,6 +1095,7 @@
         "edge": {
           "payload": {
             "budget_partition": {
+              "allocated_calls": 5,
               "allocated_usd_micros": 50000,
               "budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
               "parent_budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e0"
@@ -1133,7 +1139,7 @@
             },
             "workflow_root_id": null
           },
-          "signature": "ed25519:Spz0dKNG3WnzAufBZjh2A0S639OKIL8FuMVyFFQtAPf8X/QMoStjpNhLCvemuJHQ/blRZs5t90uZ0BWL8NKdDA=="
+          "signature": "ed25519:yevfXdNWek5dVqGqVlpOJPr+aMzq7+EI4MbYBHtpfepDzXavBE12vdNQhmnbKzY91NOSrO1FRvCIQG/ZEXOLDg=="
         },
         "lease": {
           "payload": {
@@ -1147,7 +1153,7 @@
             "approved_by": "7a1d0c2e-0000-4000-8000-0000000000c1",
             "audience": "site-a-tools",
             "audit_required": true,
-            "edge_digest": "f09632b182d68de3e0c5f3fd61c9db8fa948cffaa5e09a355d22337634ba925e",
+            "edge_digest": "2e21bbb50d77d6f75f39135bda785304e723f6468d740f1a8d8b1953118e5a67",
             "enforcer": "7a1d0c2e-0000-4000-8000-0000000000d1",
             "enforcer_key": "XiEsCYDks5/AlyETSqAhCTdO39JgwNPQPLUByNZUV6k=",
             "epoch": 1,
@@ -1278,7 +1284,7 @@
             "type": "inspection.lease.v2",
             "uses": 5
           },
-          "signature": "dJiZ73Hot2vgynB6qjH/Jt0aPlP7Zb2JmqL20ZpB+QySjDkU4/eQ0f/t5dirNkcYZkFpUQO8sEbC8DFmv/32Ag=="
+          "signature": "VMdA92NxK7b140AqPyMOhvgpUfu4UhJRJQ2ctbwDIZ6EffMYs99lUcokb8t0F/bNC+3xNtcqstPd98ff9lDkAQ=="
         },
         "status": {
           "payload": {
@@ -1307,6 +1313,7 @@
         "edge": {
           "payload": {
             "budget_partition": {
+              "allocated_calls": 5,
               "allocated_usd_micros": 50000,
               "budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
               "parent_budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e0"
@@ -1350,7 +1357,7 @@
             },
             "workflow_root_id": null
           },
-          "signature": "ed25519:d2DSVq8uhoFtpekpD5zDSiHztMJDiLsnWzBMYp9rOUlsNbBwR7rR8GeAM8BnpS1oBm8ukQhLedYOqXgKYrJKCQ=="
+          "signature": "ed25519:awsSZ4Ltyfyi8823UQ84EWG9ksPuGGuhRssPuGmmMItDZx7f69spU7HkMXim+PJznBNuLGQgRhSQ0jR21dbrBQ=="
         },
         "lease": {
           "payload": {
@@ -1364,7 +1371,7 @@
             "approved_by": "7a1d0c2e-0000-4000-8000-0000000000c1",
             "audience": "site-a-tools",
             "audit_required": true,
-            "edge_digest": "6e78cdfd38980878c195d904b403d4d950b64b3df7b4defe61e621ad131a7ae3",
+            "edge_digest": "761f84683c3e6eb5cb1f3eb49edfc76b3cbc83f135e08f0edd7c1d0b8a215725",
             "enforcer": "7a1d0c2e-0000-4000-8000-0000000000d1",
             "enforcer_key": "XiEsCYDks5/AlyETSqAhCTdO39JgwNPQPLUByNZUV6k=",
             "epoch": 1,
@@ -1494,7 +1501,7 @@
             "type": "inspection.lease.v2",
             "uses": 5
           },
-          "signature": "uptKPKUEOUQPWF9hK+kcQwnRTjAfYs0sd2EDa3jP7p1GBhLTOLvp/VY4k98nMFN91m0d6Jo5ZioyyVJUz4S1BA=="
+          "signature": "9mAzCViUJdI7vCAkqqE0738exLxhbL9BEtYQrkWPsbnhm5IXixvMItn383Pk2wIqiOrN6sptM79f1zypTko3Ag=="
         },
         "status": {
           "payload": {
@@ -1523,6 +1530,7 @@
         "edge": {
           "payload": {
             "budget_partition": {
+              "allocated_calls": 5,
               "allocated_usd_micros": 50000,
               "budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
               "parent_budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e0"
@@ -1566,7 +1574,7 @@
             },
             "workflow_root_id": null
           },
-          "signature": "ed25519:d2DSVq8uhoFtpekpD5zDSiHztMJDiLsnWzBMYp9rOUlsNbBwR7rR8GeAM8BnpS1oBm8ukQhLedYOqXgKYrJKCQ=="
+          "signature": "ed25519:awsSZ4Ltyfyi8823UQ84EWG9ksPuGGuhRssPuGmmMItDZx7f69spU7HkMXim+PJznBNuLGQgRhSQ0jR21dbrBQ=="
         },
         "lease": {
           "payload": {
@@ -1580,7 +1588,7 @@
             "approved_by": "7a1d0c2e-0000-4000-8000-0000000000c1",
             "audience": "site-a-tools",
             "audit_required": true,
-            "edge_digest": "6e78cdfd38980878c195d904b403d4d950b64b3df7b4defe61e621ad131a7ae3",
+            "edge_digest": "761f84683c3e6eb5cb1f3eb49edfc76b3cbc83f135e08f0edd7c1d0b8a215725",
             "enforcer": "7a1d0c2e-0000-4000-8000-0000000000d1",
             "enforcer_key": "XiEsCYDks5/AlyETSqAhCTdO39JgwNPQPLUByNZUV6k=",
             "epoch": 1,
@@ -1711,7 +1719,7 @@
             "type": "inspection.lease.v2",
             "uses": 5
           },
-          "signature": "W4ezV8yB7deq0SiXTxLLH2lNqHn7Hz2Wt4n4/UQe4Jr20P0ZyE11qQd51w7SELIQ3sJ8LZ5cVQpcRw+Fw9M8Bg=="
+          "signature": "7Zr/ieHJuEHeN++VtfCm0qQInjY98tJKSO0881DoHi+2Zz9B7JKlB3oOQv1bfDXENj47BojGhEuVihAgzfWyAw=="
         },
         "status": {
           "payload": {
@@ -1740,6 +1748,7 @@
         "edge": {
           "payload": {
             "budget_partition": {
+              "allocated_calls": 5,
               "allocated_usd_micros": 50000,
               "budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
               "parent_budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e0"
@@ -1783,7 +1792,7 @@
             },
             "workflow_root_id": null
           },
-          "signature": "ed25519:d2DSVq8uhoFtpekpD5zDSiHztMJDiLsnWzBMYp9rOUlsNbBwR7rR8GeAM8BnpS1oBm8ukQhLedYOqXgKYrJKCQ=="
+          "signature": "ed25519:awsSZ4Ltyfyi8823UQ84EWG9ksPuGGuhRssPuGmmMItDZx7f69spU7HkMXim+PJznBNuLGQgRhSQ0jR21dbrBQ=="
         },
         "lease": {
           "payload": {
@@ -1797,7 +1806,7 @@
             "approved_by": "7a1d0c2e-0000-4000-8000-0000000000c1",
             "audience": "site-a-tools",
             "audit_required": true,
-            "edge_digest": "6e78cdfd38980878c195d904b403d4d950b64b3df7b4defe61e621ad131a7ae3",
+            "edge_digest": "761f84683c3e6eb5cb1f3eb49edfc76b3cbc83f135e08f0edd7c1d0b8a215725",
             "enforcer": "7a1d0c2e-0000-4000-8000-0000000000d1",
             "enforcer_key": "XiEsCYDks5/AlyETSqAhCTdO39JgwNPQPLUByNZUV6k=",
             "epoch": 1,
@@ -1928,7 +1937,7 @@
             "type": "inspection.lease.v2",
             "uses": 5
           },
-          "signature": "Y+boriVM3UwpfjEQ0yzfp0GFXQRcQ2vcwzwirMBx65rVaHkBF8QOcO0OrprbJg3DaBCds/wuSZGZ9K3zlN+CCQ=="
+          "signature": "9gYmEbqOuH82ICxO1x4Ojgi+Kr5DADU916Y0OfzIjoGQHjrGlabGBqt//ix/bsr90yxGzaYY1gV/gSxWkZS7BA=="
         },
         "status": {
           "payload": {
@@ -1957,6 +1966,7 @@
         "edge": {
           "payload": {
             "budget_partition": {
+              "allocated_calls": 5,
               "allocated_usd_micros": 50000,
               "budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
               "parent_budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e0"
@@ -2000,7 +2010,7 @@
             },
             "workflow_root_id": null
           },
-          "signature": "ed25519:d2DSVq8uhoFtpekpD5zDSiHztMJDiLsnWzBMYp9rOUlsNbBwR7rR8GeAM8BnpS1oBm8ukQhLedYOqXgKYrJKCQ=="
+          "signature": "ed25519:awsSZ4Ltyfyi8823UQ84EWG9ksPuGGuhRssPuGmmMItDZx7f69spU7HkMXim+PJznBNuLGQgRhSQ0jR21dbrBQ=="
         },
         "lease": {
           "payload": {
@@ -2014,7 +2024,7 @@
             "approved_by": "7a1d0c2e-0000-4000-8000-0000000000c1",
             "audience": "site-a-tools",
             "audit_required": true,
-            "edge_digest": "6e78cdfd38980878c195d904b403d4d950b64b3df7b4defe61e621ad131a7ae3",
+            "edge_digest": "761f84683c3e6eb5cb1f3eb49edfc76b3cbc83f135e08f0edd7c1d0b8a215725",
             "enforcer": "7a1d0c2e-0000-4000-8000-0000000000d1",
             "enforcer_key": "XiEsCYDks5/AlyETSqAhCTdO39JgwNPQPLUByNZUV6k=",
             "epoch": 1,
@@ -2145,7 +2155,7 @@
             "type": "inspection.lease.v2",
             "uses": 5
           },
-          "signature": "JjeScgiUDPgeYTgFR0QTfn8g9JRCf0XYTK0NfixG1jJ2jmNiyNYjVB+VSVzEo0qTUXUEeeFauqDZZ+Wn5J1HDA=="
+          "signature": "vA7B1p0I0tgLETB+SoePOMscF6qLLl4lkURAXD//lVNf30X5VY1bqWbujwEyRIJwVivBftHnPAjK50akIxP3Aw=="
         },
         "status": {
           "payload": {
@@ -2174,6 +2184,7 @@
         "edge": {
           "payload": {
             "budget_partition": {
+              "allocated_calls": 5,
               "allocated_usd_micros": 50000,
               "budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
               "parent_budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e0"
@@ -2217,7 +2228,7 @@
             },
             "workflow_root_id": null
           },
-          "signature": "ed25519:d2DSVq8uhoFtpekpD5zDSiHztMJDiLsnWzBMYp9rOUlsNbBwR7rR8GeAM8BnpS1oBm8ukQhLedYOqXgKYrJKCQ=="
+          "signature": "ed25519:awsSZ4Ltyfyi8823UQ84EWG9ksPuGGuhRssPuGmmMItDZx7f69spU7HkMXim+PJznBNuLGQgRhSQ0jR21dbrBQ=="
         },
         "lease": {
           "payload": {
@@ -2231,7 +2242,7 @@
             "approved_by": "7a1d0c2e-0000-4000-8000-0000000000c1",
             "audience": "site-a-tools",
             "audit_required": true,
-            "edge_digest": "6e78cdfd38980878c195d904b403d4d950b64b3df7b4defe61e621ad131a7ae3",
+            "edge_digest": "761f84683c3e6eb5cb1f3eb49edfc76b3cbc83f135e08f0edd7c1d0b8a215725",
             "enforcer": "7a1d0c2e-0000-4000-8000-0000000000d1",
             "enforcer_key": "XiEsCYDks5/AlyETSqAhCTdO39JgwNPQPLUByNZUV6k=",
             "epoch": 1,
@@ -2362,7 +2373,7 @@
             "type": "inspection.lease.v2",
             "uses": 5
           },
-          "signature": "cCee61NOBcVA++NbxvwZWowDqpa4Ln4pTasqJIX4/LePLHtaItdSI/9nYZ96+t1YH6BZOWUpf65zgOxgU4xGBA=="
+          "signature": "JiUxcX9I6mAG30emxZkOAUfFOUrMkC6jy1cHOOZW3UVoVnMYTDKsMDxOGe4BRRpQaox3SJ2IcUSg/Qbrlyy3DQ=="
         },
         "status": {
           "payload": {
@@ -2391,6 +2402,7 @@
         "edge": {
           "payload": {
             "budget_partition": {
+              "allocated_calls": 5,
               "allocated_usd_micros": 50000,
               "budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
               "parent_budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e0"
@@ -2434,7 +2446,7 @@
             },
             "workflow_root_id": null
           },
-          "signature": "ed25519:d2DSVq8uhoFtpekpD5zDSiHztMJDiLsnWzBMYp9rOUlsNbBwR7rR8GeAM8BnpS1oBm8ukQhLedYOqXgKYrJKCQ=="
+          "signature": "ed25519:awsSZ4Ltyfyi8823UQ84EWG9ksPuGGuhRssPuGmmMItDZx7f69spU7HkMXim+PJznBNuLGQgRhSQ0jR21dbrBQ=="
         },
         "lease": {
           "payload": {
@@ -2448,7 +2460,7 @@
             "approved_by": "7a1d0c2e-0000-4000-8000-0000000000c1",
             "audience": "site-a-tools",
             "audit_required": true,
-            "edge_digest": "6e78cdfd38980878c195d904b403d4d950b64b3df7b4defe61e621ad131a7ae3",
+            "edge_digest": "761f84683c3e6eb5cb1f3eb49edfc76b3cbc83f135e08f0edd7c1d0b8a215725",
             "enforcer": "7a1d0c2e-0000-4000-8000-0000000000d1",
             "enforcer_key": "XiEsCYDks5/AlyETSqAhCTdO39JgwNPQPLUByNZUV6k=",
             "epoch": 1,
@@ -2579,7 +2591,7 @@
             "type": "inspection.lease.v2",
             "uses": 5
           },
-          "signature": "kMgbGC3GEOOspDNiL1xOZh7rgouUcF/92yKNkas0Z2p5csLCscqKbDRe9Byq5F7bxg1B3W9Mz5aXqacqowczAQ=="
+          "signature": "6rEkIUCppgYGNG2ZpYtFBoaW2fZ3nePWaaCwv5BQe8FS+KZBWkV1fnJspg7CGfRub2nAwwTeQglIf+uhL+A5Dw=="
         },
         "status": {
           "payload": {
@@ -2608,6 +2620,7 @@
         "edge": {
           "payload": {
             "budget_partition": {
+              "allocated_calls": 5,
               "allocated_usd_micros": 50000,
               "budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
               "parent_budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e0"
@@ -2651,7 +2664,7 @@
             },
             "workflow_root_id": null
           },
-          "signature": "ed25519:d2DSVq8uhoFtpekpD5zDSiHztMJDiLsnWzBMYp9rOUlsNbBwR7rR8GeAM8BnpS1oBm8ukQhLedYOqXgKYrJKCQ=="
+          "signature": "ed25519:awsSZ4Ltyfyi8823UQ84EWG9ksPuGGuhRssPuGmmMItDZx7f69spU7HkMXim+PJznBNuLGQgRhSQ0jR21dbrBQ=="
         },
         "lease": {
           "payload": {
@@ -2665,7 +2678,7 @@
             "approved_by": "7a1d0c2e-0000-4000-8000-0000000000c1",
             "audience": "site-a-tools",
             "audit_required": true,
-            "edge_digest": "6e78cdfd38980878c195d904b403d4d950b64b3df7b4defe61e621ad131a7ae3",
+            "edge_digest": "761f84683c3e6eb5cb1f3eb49edfc76b3cbc83f135e08f0edd7c1d0b8a215725",
             "enforcer": "7a1d0c2e-0000-4000-8000-0000000000d1",
             "enforcer_key": "XiEsCYDks5/AlyETSqAhCTdO39JgwNPQPLUByNZUV6k=",
             "epoch": 1,
@@ -2753,7 +2766,7 @@
             "type": "inspection.lease.v2",
             "uses": 5
           },
-          "signature": "QJrf0BE8lLZfRScFj4xbLk3+OI6WMURWCJkYQb38Fx54gqrik1ChhkHNnbeXE/2SA0yCdyVTKdhYuy/0z5nFDQ=="
+          "signature": "wp9NL7CnU89+vCgzT7LHi1wcDCZpeq1DxFKsRaRYYrZ45PVjQGhKR4SHz7FfMMv4V+36moVQxyCSKT6fkywbAg=="
         },
         "status": {
           "payload": {
@@ -2782,6 +2795,7 @@
         "edge": {
           "payload": {
             "budget_partition": {
+              "allocated_calls": 5,
               "allocated_usd_micros": 10000,
               "budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
               "parent_budget_envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e0"
@@ -2825,7 +2839,7 @@
             },
             "workflow_root_id": null
           },
-          "signature": "ed25519:WyA4FFHeQTEd3aBPYj/Hb9IG7E+0wXyVWkzAKXJcQZWIpyyq0s8sEHQJ35B9vCsPkvxqnhdEu4GsiR5+ek3TAA=="
+          "signature": "ed25519:xRAyfArVC6hgadiEgb+iFgVGVuaJ699uK7fz3DK8v1iVT4Qk7JM8iLkTbX01fuYVXoyMLJC2Mko5MlYko368BA=="
         },
         "lease": {
           "payload": {
@@ -2839,7 +2853,7 @@
             "approved_by": "7a1d0c2e-0000-4000-8000-0000000000c1",
             "audience": "site-a-tools",
             "audit_required": true,
-            "edge_digest": "db3150775da4320ac7d8e260a140997693ec08520c2ef82ff0d6b34f7f1b7321",
+            "edge_digest": "9ab8816c6f0d2a178884423add36e0cd4ba5309ea3533dc49b3350d1e4bfa16a",
             "enforcer": "7a1d0c2e-0000-4000-8000-0000000000d1",
             "enforcer_key": "XiEsCYDks5/AlyETSqAhCTdO39JgwNPQPLUByNZUV6k=",
             "epoch": 1,
@@ -2970,7 +2984,7 @@
             "type": "inspection.lease.v2",
             "uses": 5
           },
-          "signature": "i4rJvoJG+5cPEbSCyBqo1puCDTe+6iGWCRPFVBSgSdDVdClWt+ncjfGN6ooZ77ZMjCL6rmfx9q/tbD4PCNkNDA=="
+          "signature": "VmGMyfuHxErOHJnJsOBWe2q6zn/hsynUCvLAfkAegNt+fBFMxwSYutNfDbwmab1onzdn3YuW4VKrUPYr8WDbDQ=="
         },
         "status": {
           "payload": {

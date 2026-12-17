@@ -116,7 +116,7 @@ def grant(*, signer: str = "issuer") -> dict[str, Any]:
         "parent_edge_digest": None, "workflow_root_id": None,
         "scope": {"action_verbs": ["mcp.tool.call"], "action_classes": ["tool_call"], "constraints": {}},
         "budget_partition": {"budget_envelope_id": ENVELOPE, "parent_budget_envelope_id": PARENT_ENVELOPE,
-                             "allocated_usd_micros": 50_000},
+                             "allocated_usd_micros": 50_000, "allocated_calls": 5},
         "creation_policy": {"may_delegate": False, "max_children": 0, "remaining_depth": 0},
         "validity": {"not_before": iso(NOT_BEFORE - 3_600_000), "not_after": iso(EXPIRES + 86_400_000)},
         "signing_key": {"key_id": key_id(signer), "custody_tier": "keel_custodied"},

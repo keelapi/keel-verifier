@@ -54,7 +54,9 @@ MAX_SEQUENCE = 100_000
 MAX_LEASE_MILLIS = 24 * 3_600_000  # D4: the hard ceiling on a lease's life
 MAX_CONDITION_DEPTH = 32
 CONDITION_OPS = ("eq", "in", "gt", "gte", "lte")
-GRANT_PARTITION_FIELDS = frozenset({"budget_envelope_id", "parent_budget_envelope_id", "allocated_usd_micros"})
+GRANT_PARTITION_FIELDS = frozenset({"budget_envelope_id", "parent_budget_envelope_id", "allocated_usd_micros",
+                                    "allocated_calls"})
+MAX_SAFE_INTEGER = 2**53 - 1
 RESERVATION_PREFIX = "offline-lease:"
 SPEND_PREFIX = "inspection:"
 UNREPORTED_SUFFIX = ":unreported"
@@ -378,12 +380,15 @@ def _verify_grant(envelope: Any, lease: Mapping[str, Any], keys: list) -> None:
     _check(isinstance(policy, Mapping) and policy.get("may_delegate") is False, mismatch,
            "the holder's grant must not allow it to create helpers")
     partition = edge.get("budget_partition")
+    # keel-api's shape. A helper may share its parent's envelope (one allocation per agent per envelope),
+    # and nothing here joins envelope ids to the ledger, so they are only checked to be present.
     _check(isinstance(partition, Mapping) and set(partition) == GRANT_PARTITION_FIELDS
            and _text(partition["budget_envelope_id"]) and _text(partition["parent_budget_envelope_id"])
-           and partition["budget_envelope_id"] != partition["parent_budget_envelope_id"]
-           and _int(partition["allocated_usd_micros"], minimum=1), mismatch,
-           "the holder's grant carries no well-formed budget slice")
-    _check(lease["allocation"]["cap_usd_micros"] <= partition["allocated_usd_micros"], mismatch,
+           and all(_int(partition[name], minimum=1) and partition[name] <= MAX_SAFE_INTEGER
+                   for name in ("allocated_usd_micros", "allocated_calls")), mismatch,
+           "the holder's grant carries no well-formed budget slice with a call limit")
+    _check(lease["allocation"]["cap_usd_micros"] <= partition["allocated_usd_micros"]
+           and lease["allocation"]["cap_calls"] <= partition["allocated_calls"], mismatch,
            "the lease's slice is larger than the budget share the grant gives")
     _check(edge.get("policy_version") == lease["policy_source_version"], mismatch,
            "policy_source_version differs from the grant")
