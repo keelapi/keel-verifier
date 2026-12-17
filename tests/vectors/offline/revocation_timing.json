@@ -161,9 +161,9 @@
               "version": "keel.budget_partition_event.v2"
             },
             "envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
-            "event_hash": "sha256:eed418cf2b48af1694598ca57052de2aea2eac1a5c1e138cf84ea710350d07e1",
+            "event_hash": "sha256:8a29b7e6ac112f6b606aa27c6f2db1b777d69b7e590095e06b7f607b830122d0",
             "id": "7a1d0c2e-0000-4000-8000-000000000005",
-            "idempotency_key": "inspection:d014b4ebaaeba7c974f490e3d1295078acce331a4e22d08a2c39487d6c6803bd",
+            "idempotency_key": "inspection:3b7e9eae9bf9b86070850e128abd1448833ee7955fad8ebef3578c1226b035e7",
             "is_active": true,
             "metric": "conserved_limits",
             "permit_id": null,
@@ -205,13 +205,13 @@
               "version": "keel.budget_partition_event.v2"
             },
             "envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
-            "event_hash": "sha256:eda166910e744da7c5e0fad715e89551de894de0d7bf5a7da96679f1f8a07d71",
+            "event_hash": "sha256:1fb1898c5f51c4877225ffd509be048f80387cb357bd50271c11f0c28db9d6c5",
             "id": "7a1d0c2e-0000-4000-8000-000000000006",
-            "idempotency_key": "inspection:cbdb158931a98bf9792757810f25e7ed0eb4220d8c1d09598f363b838f3ac44b",
+            "idempotency_key": "inspection:bba7885777db823ee1ec7ee827c70345ad4dc66a726b57d4d3c4b71cbdcc2f60",
             "is_active": true,
             "metric": "conserved_limits",
             "permit_id": null,
-            "previous_event_hash": "sha256:eed418cf2b48af1694598ca57052de2aea2eac1a5c1e138cf84ea710350d07e1",
+            "previous_event_hash": "sha256:8a29b7e6ac112f6b606aa27c6f2db1b777d69b7e590095e06b7f607b830122d0",
             "project_id": "7a1d0c2e-0000-4000-8000-000000000001",
             "reservation_id": null,
             "seq": 6,
@@ -223,13 +223,13 @@
             "allocation_id": "7a1d0c2e-0000-4000-8000-0000000000a2",
             "amount": 0,
             "envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
-            "event_hash": "sha256:66948e29a1d4e168c729c724fd5de14100e284a6288be4ed022791c7deb2b313",
+            "event_hash": "sha256:307233804bc46ae07e3799101567e4ed32602d378b8a869a46e0bdca5658c1ff",
             "id": "7a1d0c2e-0000-4000-8000-000000000007",
             "idempotency_key": "offline-lease:7a1d0c2e-0000-4000-8000-0000000000f1:release:usd_micros",
             "is_active": false,
             "metric": "released_usd_micros",
             "permit_id": null,
-            "previous_event_hash": "sha256:eda166910e744da7c5e0fad715e89551de894de0d7bf5a7da96679f1f8a07d71",
+            "previous_event_hash": "sha256:1fb1898c5f51c4877225ffd509be048f80387cb357bd50271c11f0c28db9d6c5",
             "project_id": "7a1d0c2e-0000-4000-8000-000000000001",
             "reservation_id": "offline-lease:7a1d0c2e-0000-4000-8000-0000000000f1",
             "seq": 7,
@@ -241,13 +241,13 @@
             "allocation_id": "7a1d0c2e-0000-4000-8000-0000000000a2",
             "amount": 3,
             "envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
-            "event_hash": "sha256:aa26697b80354d9a12b227376592ce54577d0607b2445204bd6125f91bf23cda",
+            "event_hash": "sha256:4567f80dd04811f313db196c1b99b29fd57af1a9b71127603ed31e7a0ee56072",
             "id": "7a1d0c2e-0000-4000-8000-000000000008",
             "idempotency_key": "offline-lease:7a1d0c2e-0000-4000-8000-0000000000f1:release:calls",
             "is_active": false,
             "metric": "released_calls",
             "permit_id": null,
-            "previous_event_hash": "sha256:66948e29a1d4e168c729c724fd5de14100e284a6288be4ed022791c7deb2b313",
+            "previous_event_hash": "sha256:307233804bc46ae07e3799101567e4ed32602d378b8a869a46e0bdca5658c1ff",
             "project_id": "7a1d0c2e-0000-4000-8000-000000000001",
             "reservation_id": "offline-lease:7a1d0c2e-0000-4000-8000-0000000000f1",
             "seq": 8,
@@ -257,14 +257,14 @@
           }
         ],
         "budget_partition_ledger_head": {
-          "canonical_hash": "sha256:81f2533c8b3354c3adc889498e956c78a83203e5047e4d1ebc45434ef9c194e4",
+          "canonical_hash": "sha256:bf8ef11d9f600afe38c1a41fb085c092427ee70f7f25ba6fd283909bac544f48",
           "event_count": 8,
           "first_seq": 1,
-          "head_hash": "sha256:aa26697b80354d9a12b227376592ce54577d0607b2445204bd6125f91bf23cda",
+          "head_hash": "sha256:4567f80dd04811f313db196c1b99b29fd57af1a9b71127603ed31e7a0ee56072",
           "issuer_key_id": "24aa2a5589edcb57",
           "last_seq": 8,
           "project_id": "7a1d0c2e-0000-4000-8000-000000000001",
-          "signature": "ed25519:iWN7ZwKQr9OdoaHKLzzJWegdekthdFWsquTk23GBIOyQJ8YX9tudTAegNSFXOju8Wj1e/HaaKNfH08GDUUUcAQ==",
+          "signature": "ed25519:KbfiY/Rd3cTeP2tKiyNoJVnwHsSuRbYCg648e3NMOnCBoJU/ZmlV7bAPpPgGbm4mgtPK+BestP/tDvybbqx9BA==",
           "signature_profile": "keel.ed25519.sha256_rfc8785.v1",
           "signed_at": "2026-12-18T05:46:40Z",
           "version": "keel.budget_partition_ledger_head.v2"
@@ -278,6 +278,7 @@
               "cost_usd_micros": 0,
               "deadline": 1797400070000,
               "decision": "allow",
+              "destination": "https://records.site-a.test:443/mcp",
               "edge_digest": "761f84683c3e6eb5cb1f3eb49edfc76b3cbc83f135e08f0edd7c1d0b8a215725",
               "enforcer": "7a1d0c2e-0000-4000-8000-0000000000d1",
               "epoch": 1,
@@ -311,13 +312,14 @@
               },
               "request_digest": "0c69faa3ac078ad8ef8ab1b3369bb5326317c8675e7163710d5141f68cfa8e84",
               "rule_index": 0,
+              "schema_digest": "68fd253fc4ee80a44280bc26fc246191094c4ae1656f756cbb03a17803ac1876",
               "sequence": 1,
               "site": "site-a",
               "tpm_counter": 1,
               "type": "inspection.decision.v1",
               "upper_time": 1797400010500
             },
-            "signature": "P71G/dIycW30taIuy01hpyhHujYlT1XyXf6HP2AdNREO3D7KxDV3L9ShaVOrY/Qea+I+T24Q1y9bOz6mdEKwAQ=="
+            "signature": "elapWUGy5TSphBDUXJFTZJxx4EfwJs8lEcOKxH/dXvm5XO3TnovkuU+xtjCfkJgcF2iPUpgj/eE91ESlwIy0Dg=="
           },
           {
             "payload": {
@@ -327,6 +329,7 @@
               "cost_usd_micros": 0,
               "deadline": 1797400072000,
               "decision": "allow",
+              "destination": "https://tickets.site-a.test:443/mcp",
               "edge_digest": "761f84683c3e6eb5cb1f3eb49edfc76b3cbc83f135e08f0edd7c1d0b8a215725",
               "enforcer": "7a1d0c2e-0000-4000-8000-0000000000d1",
               "epoch": 1,
@@ -334,7 +337,7 @@
               "lease_id": "7a1d0c2e-0000-4000-8000-0000000000f1",
               "lease_policy": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
               "lower_time": 1797400012000,
-              "predecessor": "d014b4ebaaeba7c974f490e3d1295078acce331a4e22d08a2c39487d6c6803bd",
+              "predecessor": "3b7e9eae9bf9b86070850e128abd1448833ee7955fad8ebef3578c1226b035e7",
               "proof_valid": true,
               "provenance": "agent_reported",
               "reason": "eligible",
@@ -360,13 +363,14 @@
               },
               "request_digest": "dc9e34793acead312f85800085f01d12e4505359f5f65474ec697735601f4e1c",
               "rule_index": 0,
+              "schema_digest": "c9eddc0856509c0fcc184457176e2af6ffb532e0753037f217d0351a2666b8d3",
               "sequence": 2,
               "site": "site-a",
               "tpm_counter": 2,
               "type": "inspection.decision.v1",
               "upper_time": 1797400012500
             },
-            "signature": "LIfzf1DmZTOLDtPl65DiN95iO/UL36zNAPNjj2AvYx3niiMDxTIVnyL8WzedE7Ue9lWVOK/Q99ESBycT5BTFBw=="
+            "signature": "W3GrzBH9goGvQ/PA0DZRNIwusb7sZcDx5rT8FDl+/3sx9dCaY0/sxK83EUmoxlziB3trEhgrpAL9COAGICL0Aw=="
           },
           {
             "payload": {
@@ -381,7 +385,7 @@
               "lease_id": "7a1d0c2e-0000-4000-8000-0000000000f1",
               "lease_policy": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
               "lower_time": 1797400040000,
-              "predecessor": "cbdb158931a98bf9792757810f25e7ed0eb4220d8c1d09598f363b838f3ac44b",
+              "predecessor": "bba7885777db823ee1ec7ee827c70345ad4dc66a726b57d4d3c4b71cbdcc2f60",
               "provenance": "agent_reported",
               "reason": "revocation_installed",
               "revocation": {
@@ -401,7 +405,7 @@
               "type": "inspection.decision.v1",
               "upper_time": 1797400040500
             },
-            "signature": "Lmcg4poCLdUsokYsl+7useXRs2aOUCT1TO0/ugh3P/GEqVECZpNuEtW7H/2eN/PRv7Txx8twCSGhm3QSzWcuAA=="
+            "signature": "zFLfuCHrsplFCusC7E8kZDYzTRrz26iYqLVjFHNPmXy0x3/qcHN/jyzgfkaExlFFMgYvV98Ig50sT15Hi08hAg=="
           }
         ],
         "offline_leases": [
@@ -488,6 +492,18 @@
                     "digest": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
                     "model": "",
                     "officer": "",
+                    "pins": {
+                      "database.rows.read": {
+                        "connector": "mcp:records-db",
+                        "destination": "https://records.site-a.test:443/mcp",
+                        "schema_digest": "68fd253fc4ee80a44280bc26fc246191094c4ae1656f756cbb03a17803ac1876"
+                      },
+                      "ticket.create": {
+                        "connector": "mcp:ticket-desk",
+                        "destination": "https://tickets.site-a.test:443/mcp",
+                        "schema_digest": "c9eddc0856509c0fcc184457176e2af6ffb532e0753037f217d0351a2666b8d3"
+                      }
+                    },
                     "provider": "",
                     "rules": [
                       {
@@ -576,7 +592,7 @@
                         "type": "object"
                       }
                     },
-                    "version": "keel-offline-policy-v1"
+                    "version": "keel-offline-policy-v2"
                   },
                   "operation": "tool.call",
                   "policy": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
@@ -599,7 +615,7 @@
                   "type": "inspection.lease.v2",
                   "uses": 5
                 },
-                "signature": "dLK1QB+V5lO2iVACgtrwYJppFNUvkI2zrOS4VS5brzVoK1jUwhvhIGJVdBrrdp2QIjs9e38bl0ByPUjCRO7QBw=="
+                "signature": "O6XAsxlHc2HgunX3TlV/l5AOkS6Vbvu3pMgHDBgLJ4kLskB1rgaQbzeVHLJ/E2mQwRQo37/v+5gDHGjhDwNxDQ=="
               },
               "status": {
                 "payload": {
@@ -798,9 +814,9 @@
               "version": "keel.budget_partition_event.v2"
             },
             "envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
-            "event_hash": "sha256:03cd3994075b34c78f5d27a6fd4a63702e9264783c65abf496d33f374124d7ef",
+            "event_hash": "sha256:2631d6c5b2d8c5af48445f918bd621f933c045368d8a8895f7ba821ddeb242bf",
             "id": "7a1d0c2e-0000-4000-8000-000000000005",
-            "idempotency_key": "inspection:f0ee8683e0e1f08cfb8f07ea66fd5b5af50c41fd8b9c9132426b2c8d6a6c6012",
+            "idempotency_key": "inspection:787221e8143798fecf6b072dae0e21a76874f0a5f0aeb231f12e7afc47b21bea",
             "is_active": true,
             "metric": "conserved_limits",
             "permit_id": null,
@@ -816,13 +832,13 @@
             "allocation_id": "7a1d0c2e-0000-4000-8000-0000000000a2",
             "amount": 0,
             "envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
-            "event_hash": "sha256:9f81b0a32836264db3fcd72d9eccf8a1ce77ea72f5b78a440406d3e1609d0a4b",
+            "event_hash": "sha256:d1ac03e5274cb370cb52f04bf6bd2e782fe2b74f243918fe782b64d5c2d01461",
             "id": "7a1d0c2e-0000-4000-8000-000000000006",
             "idempotency_key": "offline-lease:7a1d0c2e-0000-4000-8000-0000000000f1:release:usd_micros",
             "is_active": false,
             "metric": "released_usd_micros",
             "permit_id": null,
-            "previous_event_hash": "sha256:03cd3994075b34c78f5d27a6fd4a63702e9264783c65abf496d33f374124d7ef",
+            "previous_event_hash": "sha256:2631d6c5b2d8c5af48445f918bd621f933c045368d8a8895f7ba821ddeb242bf",
             "project_id": "7a1d0c2e-0000-4000-8000-000000000001",
             "reservation_id": "offline-lease:7a1d0c2e-0000-4000-8000-0000000000f1",
             "seq": 6,
@@ -834,13 +850,13 @@
             "allocation_id": "7a1d0c2e-0000-4000-8000-0000000000a2",
             "amount": 4,
             "envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
-            "event_hash": "sha256:ff04fea81cdc14097d96395f3e6054baf6292e8c8170176773d866e7b6d3174b",
+            "event_hash": "sha256:f0bb0014afc373ec2acd5bc4a368b34d5063097101c7a817f21ab7742cbb51cb",
             "id": "7a1d0c2e-0000-4000-8000-000000000007",
             "idempotency_key": "offline-lease:7a1d0c2e-0000-4000-8000-0000000000f1:release:calls",
             "is_active": false,
             "metric": "released_calls",
             "permit_id": null,
-            "previous_event_hash": "sha256:9f81b0a32836264db3fcd72d9eccf8a1ce77ea72f5b78a440406d3e1609d0a4b",
+            "previous_event_hash": "sha256:d1ac03e5274cb370cb52f04bf6bd2e782fe2b74f243918fe782b64d5c2d01461",
             "project_id": "7a1d0c2e-0000-4000-8000-000000000001",
             "reservation_id": "offline-lease:7a1d0c2e-0000-4000-8000-0000000000f1",
             "seq": 7,
@@ -850,14 +866,14 @@
           }
         ],
         "budget_partition_ledger_head": {
-          "canonical_hash": "sha256:f04ccc84c2a6884db58609938c0a38377baef11a885cdc0044faf83e72b14db4",
+          "canonical_hash": "sha256:1299ed1b556c9830c45c36c7e20f0f0c64c9339c0b3e3c4753a350c56ab19526",
           "event_count": 7,
           "first_seq": 1,
-          "head_hash": "sha256:ff04fea81cdc14097d96395f3e6054baf6292e8c8170176773d866e7b6d3174b",
+          "head_hash": "sha256:f0bb0014afc373ec2acd5bc4a368b34d5063097101c7a817f21ab7742cbb51cb",
           "issuer_key_id": "24aa2a5589edcb57",
           "last_seq": 7,
           "project_id": "7a1d0c2e-0000-4000-8000-000000000001",
-          "signature": "ed25519:r8yYoE3p+4mmGqKpSg2S90QGdvajmF/v9lp0Ud6XMSglTIgePKryDo4dyqQuyJyQobT8zZ8pjqvY86WR/T/RCQ==",
+          "signature": "ed25519:4ABqdxg8uu3zaXXP3W5qj9tbF1T6+cVhlB3sHSPKKBhpToJwlQcSvpoYTFepSuGIQsp/t9lhHpTxeJ1FI9LZCA==",
           "signature_profile": "keel.ed25519.sha256_rfc8785.v1",
           "signed_at": "2026-12-18T05:46:40Z",
           "version": "keel.budget_partition_ledger_head.v2"
@@ -871,6 +887,7 @@
               "cost_usd_micros": 0,
               "deadline": 1797400079499,
               "decision": "allow",
+              "destination": "https://records.site-a.test:443/mcp",
               "edge_digest": "761f84683c3e6eb5cb1f3eb49edfc76b3cbc83f135e08f0edd7c1d0b8a215725",
               "enforcer": "7a1d0c2e-0000-4000-8000-0000000000d1",
               "epoch": 1,
@@ -904,13 +921,14 @@
               },
               "request_digest": "0c69faa3ac078ad8ef8ab1b3369bb5326317c8675e7163710d5141f68cfa8e84",
               "rule_index": 0,
+              "schema_digest": "68fd253fc4ee80a44280bc26fc246191094c4ae1656f756cbb03a17803ac1876",
               "sequence": 1,
               "site": "site-a",
               "tpm_counter": 1,
               "type": "inspection.decision.v1",
               "upper_time": 1797400019999
             },
-            "signature": "mx0NcmfpOyQQAbzdoUL57jsTu+3tnSbrCaCXMnh7cT6Q9qUZ1zcA+DeVjfEgXlsUBsnMm+muFE3pICXcvT8FDg=="
+            "signature": "tcEjDWvD1PdbOETYzfQxnBekHrZRW/teJ5DSQVc7EZp1cJenEqR6+cve+a1st3JPKwmFldxZJT0HCUKdEGyUAw=="
           },
           {
             "payload": {
@@ -925,7 +943,7 @@
               "lease_id": "7a1d0c2e-0000-4000-8000-0000000000f1",
               "lease_policy": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
               "lower_time": 1797400040000,
-              "predecessor": "f0ee8683e0e1f08cfb8f07ea66fd5b5af50c41fd8b9c9132426b2c8d6a6c6012",
+              "predecessor": "787221e8143798fecf6b072dae0e21a76874f0a5f0aeb231f12e7afc47b21bea",
               "provenance": "agent_reported",
               "reason": "revocation_installed",
               "revocation": {
@@ -945,7 +963,7 @@
               "type": "inspection.decision.v1",
               "upper_time": 1797400040500
             },
-            "signature": "VsV3di5G5oRDl8mVtFHj279aGZvFPNWaQb7XXpdCyTzdOkdY8K/w1sMtsUki/5wiHFUh+ooNDumZL6b/7C5KBg=="
+            "signature": "jFAzCGM0G0Dg9VPy+FD6YXuEQTdPIhAjfu76XpQG6OSJvEkaQTR0va2j5ErDwMURiMWOYNYHXmkHN3oLOL0yDA=="
           }
         ],
         "offline_leases": [
@@ -1032,6 +1050,18 @@
                     "digest": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
                     "model": "",
                     "officer": "",
+                    "pins": {
+                      "database.rows.read": {
+                        "connector": "mcp:records-db",
+                        "destination": "https://records.site-a.test:443/mcp",
+                        "schema_digest": "68fd253fc4ee80a44280bc26fc246191094c4ae1656f756cbb03a17803ac1876"
+                      },
+                      "ticket.create": {
+                        "connector": "mcp:ticket-desk",
+                        "destination": "https://tickets.site-a.test:443/mcp",
+                        "schema_digest": "c9eddc0856509c0fcc184457176e2af6ffb532e0753037f217d0351a2666b8d3"
+                      }
+                    },
                     "provider": "",
                     "rules": [
                       {
@@ -1120,7 +1150,7 @@
                         "type": "object"
                       }
                     },
-                    "version": "keel-offline-policy-v1"
+                    "version": "keel-offline-policy-v2"
                   },
                   "operation": "tool.call",
                   "policy": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
@@ -1143,7 +1173,7 @@
                   "type": "inspection.lease.v2",
                   "uses": 5
                 },
-                "signature": "dLK1QB+V5lO2iVACgtrwYJppFNUvkI2zrOS4VS5brzVoK1jUwhvhIGJVdBrrdp2QIjs9e38bl0ByPUjCRO7QBw=="
+                "signature": "O6XAsxlHc2HgunX3TlV/l5AOkS6Vbvu3pMgHDBgLJ4kLskB1rgaQbzeVHLJ/E2mQwRQo37/v+5gDHGjhDwNxDQ=="
               },
               "status": {
                 "payload": {
@@ -1342,9 +1372,9 @@
               "version": "keel.budget_partition_event.v2"
             },
             "envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
-            "event_hash": "sha256:4a7e42c910a351f8356df7675c516d32cf9cb35c1095758f53970a9dc4466bc0",
+            "event_hash": "sha256:729e35ae92e3589b9cdde0dfdffd5f1c6ae102d2320e2388920fd9bd5d17010f",
             "id": "7a1d0c2e-0000-4000-8000-000000000005",
-            "idempotency_key": "inspection:c9100f89a941ec5babfbfc2022851a3c357ead4d36c0b4e45efc8fa443cc2bdb",
+            "idempotency_key": "inspection:19331b97b9091e29f2b5965064e10a6cb592c00224794684611624bc91444955",
             "is_active": true,
             "metric": "conserved_limits",
             "permit_id": null,
@@ -1360,13 +1390,13 @@
             "allocation_id": "7a1d0c2e-0000-4000-8000-0000000000a2",
             "amount": 0,
             "envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
-            "event_hash": "sha256:229ee9c2799545a0f891185012f46e093a0145ae564810331b75c84910d234ac",
+            "event_hash": "sha256:1a85965a3a71d5eb642403e3ddff57770cbbab6781b462089ae05b389cf2cf40",
             "id": "7a1d0c2e-0000-4000-8000-000000000006",
             "idempotency_key": "offline-lease:7a1d0c2e-0000-4000-8000-0000000000f1:release:usd_micros",
             "is_active": false,
             "metric": "released_usd_micros",
             "permit_id": null,
-            "previous_event_hash": "sha256:4a7e42c910a351f8356df7675c516d32cf9cb35c1095758f53970a9dc4466bc0",
+            "previous_event_hash": "sha256:729e35ae92e3589b9cdde0dfdffd5f1c6ae102d2320e2388920fd9bd5d17010f",
             "project_id": "7a1d0c2e-0000-4000-8000-000000000001",
             "reservation_id": "offline-lease:7a1d0c2e-0000-4000-8000-0000000000f1",
             "seq": 6,
@@ -1378,13 +1408,13 @@
             "allocation_id": "7a1d0c2e-0000-4000-8000-0000000000a2",
             "amount": 4,
             "envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
-            "event_hash": "sha256:5cf52acd07e26fac086e26856e1102791c3ba92b89b7e9baeb48e1d382119b56",
+            "event_hash": "sha256:42012111751bf4db4a93942cd4f38ae5915cfec3d6b64e7d6e879312dbc22dee",
             "id": "7a1d0c2e-0000-4000-8000-000000000007",
             "idempotency_key": "offline-lease:7a1d0c2e-0000-4000-8000-0000000000f1:release:calls",
             "is_active": false,
             "metric": "released_calls",
             "permit_id": null,
-            "previous_event_hash": "sha256:229ee9c2799545a0f891185012f46e093a0145ae564810331b75c84910d234ac",
+            "previous_event_hash": "sha256:1a85965a3a71d5eb642403e3ddff57770cbbab6781b462089ae05b389cf2cf40",
             "project_id": "7a1d0c2e-0000-4000-8000-000000000001",
             "reservation_id": "offline-lease:7a1d0c2e-0000-4000-8000-0000000000f1",
             "seq": 7,
@@ -1394,14 +1424,14 @@
           }
         ],
         "budget_partition_ledger_head": {
-          "canonical_hash": "sha256:b75e5f1f71ac74a66656c1a0e7e93f2deb2ca430ccb7add4c5ede846da1eeffe",
+          "canonical_hash": "sha256:6ef270d74ceab82e0b843a853f17c9d12ddb208c42f5ea75991698996fb4836f",
           "event_count": 7,
           "first_seq": 1,
-          "head_hash": "sha256:5cf52acd07e26fac086e26856e1102791c3ba92b89b7e9baeb48e1d382119b56",
+          "head_hash": "sha256:42012111751bf4db4a93942cd4f38ae5915cfec3d6b64e7d6e879312dbc22dee",
           "issuer_key_id": "24aa2a5589edcb57",
           "last_seq": 7,
           "project_id": "7a1d0c2e-0000-4000-8000-000000000001",
-          "signature": "ed25519:ghObZ/Pm9iHRG1JkeaXJLJagTZStuvExIAkxHBFKITsU2oSkZ1gUH5bd7QFYK3JkrYMHLJm9vcjR0RExILA3Aw==",
+          "signature": "ed25519:lf2cSe1YVQm5vyLKA6HFh2QiQ9pwrqtT2ie6JLjqxY9NFd5si9mCUW0cbCiqb0rkizsSZoRUARPpZ7pJ93N1CQ==",
           "signature_profile": "keel.ed25519.sha256_rfc8785.v1",
           "signed_at": "2026-12-18T05:46:40Z",
           "version": "keel.budget_partition_ledger_head.v2"
@@ -1415,6 +1445,7 @@
               "cost_usd_micros": 0,
               "deadline": 1797400079500,
               "decision": "allow",
+              "destination": "https://records.site-a.test:443/mcp",
               "edge_digest": "761f84683c3e6eb5cb1f3eb49edfc76b3cbc83f135e08f0edd7c1d0b8a215725",
               "enforcer": "7a1d0c2e-0000-4000-8000-0000000000d1",
               "epoch": 1,
@@ -1448,13 +1479,14 @@
               },
               "request_digest": "0c69faa3ac078ad8ef8ab1b3369bb5326317c8675e7163710d5141f68cfa8e84",
               "rule_index": 0,
+              "schema_digest": "68fd253fc4ee80a44280bc26fc246191094c4ae1656f756cbb03a17803ac1876",
               "sequence": 1,
               "site": "site-a",
               "tpm_counter": 1,
               "type": "inspection.decision.v1",
               "upper_time": 1797400020000
             },
-            "signature": "zhSoXDXDuthflAFSoMe9gO4nZgeaZ8RcPiTeAhPkRCs0+wHwHx0ZQNS7mVjPngWXZKq57cQZnLL1VxeNq+caDw=="
+            "signature": "2fSfwQ7Gz0NQSsC0rXHKVhK19iAhVPlgD5iGVSNhxdTDVQTBuGe/JdfT94sbpWWbPSp1usgKvy5PlrPOwLi8CQ=="
           },
           {
             "payload": {
@@ -1469,7 +1501,7 @@
               "lease_id": "7a1d0c2e-0000-4000-8000-0000000000f1",
               "lease_policy": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
               "lower_time": 1797400040000,
-              "predecessor": "c9100f89a941ec5babfbfc2022851a3c357ead4d36c0b4e45efc8fa443cc2bdb",
+              "predecessor": "19331b97b9091e29f2b5965064e10a6cb592c00224794684611624bc91444955",
               "provenance": "agent_reported",
               "reason": "revocation_installed",
               "revocation": {
@@ -1489,7 +1521,7 @@
               "type": "inspection.decision.v1",
               "upper_time": 1797400040500
             },
-            "signature": "SvzuR0dZFk5pscmb9tzmvUtHYh7OlG9DX6xbioxG1BucK+YNVpyODh0quCTiBJqlFv+XCagCP/G4DTNrWMvpCQ=="
+            "signature": "o7lGkdUfgO3kSV5AuzGjq1mQ79gli+Vq3zc9VfMewepglOowd9O172GGQZiG3SFKELH9v7OpqNox1UzAAyQzDg=="
           }
         ],
         "offline_leases": [
@@ -1576,6 +1608,18 @@
                     "digest": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
                     "model": "",
                     "officer": "",
+                    "pins": {
+                      "database.rows.read": {
+                        "connector": "mcp:records-db",
+                        "destination": "https://records.site-a.test:443/mcp",
+                        "schema_digest": "68fd253fc4ee80a44280bc26fc246191094c4ae1656f756cbb03a17803ac1876"
+                      },
+                      "ticket.create": {
+                        "connector": "mcp:ticket-desk",
+                        "destination": "https://tickets.site-a.test:443/mcp",
+                        "schema_digest": "c9eddc0856509c0fcc184457176e2af6ffb532e0753037f217d0351a2666b8d3"
+                      }
+                    },
                     "provider": "",
                     "rules": [
                       {
@@ -1664,7 +1708,7 @@
                         "type": "object"
                       }
                     },
-                    "version": "keel-offline-policy-v1"
+                    "version": "keel-offline-policy-v2"
                   },
                   "operation": "tool.call",
                   "policy": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
@@ -1687,7 +1731,7 @@
                   "type": "inspection.lease.v2",
                   "uses": 5
                 },
-                "signature": "dLK1QB+V5lO2iVACgtrwYJppFNUvkI2zrOS4VS5brzVoK1jUwhvhIGJVdBrrdp2QIjs9e38bl0ByPUjCRO7QBw=="
+                "signature": "O6XAsxlHc2HgunX3TlV/l5AOkS6Vbvu3pMgHDBgLJ4kLskB1rgaQbzeVHLJ/E2mQwRQo37/v+5gDHGjhDwNxDQ=="
               },
               "status": {
                 "payload": {
@@ -1886,9 +1930,9 @@
               "version": "keel.budget_partition_event.v2"
             },
             "envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
-            "event_hash": "sha256:47f9a0b6c27eefbdd205f4cfc36137958a0d1e9153347006a40a7853db5caee5",
+            "event_hash": "sha256:0325ca973be176558b9380cb2681db36305f12d7fada47b42b6fea9de77b54ce",
             "id": "7a1d0c2e-0000-4000-8000-000000000005",
-            "idempotency_key": "inspection:1510a972fa10a94c05bd9664bee7f28f0733a0b0be2c6b0cc1f5652ef03e9651",
+            "idempotency_key": "inspection:2f4049fb1947af7bc2953d32c9cfe930da9e5c0aafb9bb5e9527cd8bacf143e5",
             "is_active": true,
             "metric": "conserved_limits",
             "permit_id": null,
@@ -1904,13 +1948,13 @@
             "allocation_id": "7a1d0c2e-0000-4000-8000-0000000000a2",
             "amount": 0,
             "envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
-            "event_hash": "sha256:381c16f5ebdc3a5c22ca11931d4771ade527de1ce45d08a96e9d4837f7b9c532",
+            "event_hash": "sha256:cff2b166ce6a5a9a38a110ce1c273016b968c2276b8f0e5e952d31f5c29dea9e",
             "id": "7a1d0c2e-0000-4000-8000-000000000006",
             "idempotency_key": "offline-lease:7a1d0c2e-0000-4000-8000-0000000000f1:release:usd_micros",
             "is_active": false,
             "metric": "released_usd_micros",
             "permit_id": null,
-            "previous_event_hash": "sha256:47f9a0b6c27eefbdd205f4cfc36137958a0d1e9153347006a40a7853db5caee5",
+            "previous_event_hash": "sha256:0325ca973be176558b9380cb2681db36305f12d7fada47b42b6fea9de77b54ce",
             "project_id": "7a1d0c2e-0000-4000-8000-000000000001",
             "reservation_id": "offline-lease:7a1d0c2e-0000-4000-8000-0000000000f1",
             "seq": 6,
@@ -1922,13 +1966,13 @@
             "allocation_id": "7a1d0c2e-0000-4000-8000-0000000000a2",
             "amount": 4,
             "envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
-            "event_hash": "sha256:f0bcc1a6e63cf3b9a8111f4b08a616ec6b75d14a061a0a0572826eecf1c46247",
+            "event_hash": "sha256:a7702698c751d8f56958c5f45a1edd498cfd77f19e0d1043beabc70139d16392",
             "id": "7a1d0c2e-0000-4000-8000-000000000007",
             "idempotency_key": "offline-lease:7a1d0c2e-0000-4000-8000-0000000000f1:release:calls",
             "is_active": false,
             "metric": "released_calls",
             "permit_id": null,
-            "previous_event_hash": "sha256:381c16f5ebdc3a5c22ca11931d4771ade527de1ce45d08a96e9d4837f7b9c532",
+            "previous_event_hash": "sha256:cff2b166ce6a5a9a38a110ce1c273016b968c2276b8f0e5e952d31f5c29dea9e",
             "project_id": "7a1d0c2e-0000-4000-8000-000000000001",
             "reservation_id": "offline-lease:7a1d0c2e-0000-4000-8000-0000000000f1",
             "seq": 7,
@@ -1938,14 +1982,14 @@
           }
         ],
         "budget_partition_ledger_head": {
-          "canonical_hash": "sha256:4965deb3582ed5b4d8e13c625bba92d8e15ffd8d07c3fd82cc7ac77b89324fc0",
+          "canonical_hash": "sha256:470be8389a8f9d57e77d06bc8f3452757ed812f4046f1ecd27a35aa65774a5eb",
           "event_count": 7,
           "first_seq": 1,
-          "head_hash": "sha256:f0bcc1a6e63cf3b9a8111f4b08a616ec6b75d14a061a0a0572826eecf1c46247",
+          "head_hash": "sha256:a7702698c751d8f56958c5f45a1edd498cfd77f19e0d1043beabc70139d16392",
           "issuer_key_id": "24aa2a5589edcb57",
           "last_seq": 7,
           "project_id": "7a1d0c2e-0000-4000-8000-000000000001",
-          "signature": "ed25519:nTWefOTzXUMGH6InGOwO9dGRaOCX11813xJGGmeM0jx6F/9L3yT74a5fVNri0BqwujJgqpfW3jOQp5zItpefBQ==",
+          "signature": "ed25519:XN+QD5J3kMwZ9qCkHY7kMvA8RdZ3GOmY/p50l8ii7mz6vO9rVVbzDMcbVQUCrAp5QtPqLdBBMu0xvyuAIrW7Cg==",
           "signature_profile": "keel.ed25519.sha256_rfc8785.v1",
           "signed_at": "2026-12-18T05:46:40Z",
           "version": "keel.budget_partition_ledger_head.v2"
@@ -1959,6 +2003,7 @@
               "cost_usd_micros": 0,
               "deadline": 1797400079750,
               "decision": "allow",
+              "destination": "https://records.site-a.test:443/mcp",
               "edge_digest": "761f84683c3e6eb5cb1f3eb49edfc76b3cbc83f135e08f0edd7c1d0b8a215725",
               "enforcer": "7a1d0c2e-0000-4000-8000-0000000000d1",
               "epoch": 1,
@@ -1992,13 +2037,14 @@
               },
               "request_digest": "0c69faa3ac078ad8ef8ab1b3369bb5326317c8675e7163710d5141f68cfa8e84",
               "rule_index": 0,
+              "schema_digest": "68fd253fc4ee80a44280bc26fc246191094c4ae1656f756cbb03a17803ac1876",
               "sequence": 1,
               "site": "site-a",
               "tpm_counter": 1,
               "type": "inspection.decision.v1",
               "upper_time": 1797400020250
             },
-            "signature": "pRBgWaTzFSg2NlXAk6aK5+Fste7nbYRfGD5h31vIKJCQEBEDxYPltpjfEK9ywmmWSV5KeV/akKYxiIDj1jYPAg=="
+            "signature": "c6Xkk4o1xcFG3JLaYU5fXkr30EZwAFaLxrv/9+uqLiAdYPdvsTsvDi6EeQ3hRq1Zocj6aKrHXhW4ToRk1pXEDw=="
           },
           {
             "payload": {
@@ -2013,7 +2059,7 @@
               "lease_id": "7a1d0c2e-0000-4000-8000-0000000000f1",
               "lease_policy": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
               "lower_time": 1797400040000,
-              "predecessor": "1510a972fa10a94c05bd9664bee7f28f0733a0b0be2c6b0cc1f5652ef03e9651",
+              "predecessor": "2f4049fb1947af7bc2953d32c9cfe930da9e5c0aafb9bb5e9527cd8bacf143e5",
               "provenance": "agent_reported",
               "reason": "revocation_installed",
               "revocation": {
@@ -2033,7 +2079,7 @@
               "type": "inspection.decision.v1",
               "upper_time": 1797400040500
             },
-            "signature": "5NqPisE62zTc2WEajzoA1bUPHcuKZr4c6NoUdHrBXJxRRIpJISClu6h/b8tqAH/0+ptFee2EItAKYGi27aR5Dw=="
+            "signature": "evCs5Q/tWFoezwnAKw1se1jx3FKsS5AHKEq37JSPItuQ/z0tF55v2DDYcdLo/mlhDyLkXESn0QS3eLIaZxpcDQ=="
           }
         ],
         "offline_leases": [
@@ -2120,6 +2166,18 @@
                     "digest": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
                     "model": "",
                     "officer": "",
+                    "pins": {
+                      "database.rows.read": {
+                        "connector": "mcp:records-db",
+                        "destination": "https://records.site-a.test:443/mcp",
+                        "schema_digest": "68fd253fc4ee80a44280bc26fc246191094c4ae1656f756cbb03a17803ac1876"
+                      },
+                      "ticket.create": {
+                        "connector": "mcp:ticket-desk",
+                        "destination": "https://tickets.site-a.test:443/mcp",
+                        "schema_digest": "c9eddc0856509c0fcc184457176e2af6ffb532e0753037f217d0351a2666b8d3"
+                      }
+                    },
                     "provider": "",
                     "rules": [
                       {
@@ -2208,7 +2266,7 @@
                         "type": "object"
                       }
                     },
-                    "version": "keel-offline-policy-v1"
+                    "version": "keel-offline-policy-v2"
                   },
                   "operation": "tool.call",
                   "policy": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
@@ -2231,7 +2289,7 @@
                   "type": "inspection.lease.v2",
                   "uses": 5
                 },
-                "signature": "dLK1QB+V5lO2iVACgtrwYJppFNUvkI2zrOS4VS5brzVoK1jUwhvhIGJVdBrrdp2QIjs9e38bl0ByPUjCRO7QBw=="
+                "signature": "O6XAsxlHc2HgunX3TlV/l5AOkS6Vbvu3pMgHDBgLJ4kLskB1rgaQbzeVHLJ/E2mQwRQo37/v+5gDHGjhDwNxDQ=="
               },
               "status": {
                 "payload": {
@@ -2430,9 +2488,9 @@
               "version": "keel.budget_partition_event.v2"
             },
             "envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
-            "event_hash": "sha256:e7fcbac71f918c69ed3c29ca84929f0d9aa02f9ef4962a9a152571eeb956c4e0",
+            "event_hash": "sha256:fb25d2d3db5f1ae25127544f35c97f48e7a1409933f11b4d21bbbe63611fb49e",
             "id": "7a1d0c2e-0000-4000-8000-000000000005",
-            "idempotency_key": "inspection:dd43bca5be64ba9459aceb43b0ce3d8bb846e592a8ace2ad8c3028703872ef5a",
+            "idempotency_key": "inspection:15beca2b31261ee557f15ecc785e304a6619fc47079af515a976daa07904887c",
             "is_active": true,
             "metric": "conserved_limits",
             "permit_id": null,
@@ -2448,13 +2506,13 @@
             "allocation_id": "7a1d0c2e-0000-4000-8000-0000000000a2",
             "amount": 0,
             "envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
-            "event_hash": "sha256:f3eb72522d3fd1d8fcca196259ac5aca444375b408045f38da467c69efd11d32",
+            "event_hash": "sha256:e32b95b18a7f73849cd005abc2b2729f284a86f8feb55f72371d74aeda683071",
             "id": "7a1d0c2e-0000-4000-8000-000000000006",
             "idempotency_key": "offline-lease:7a1d0c2e-0000-4000-8000-0000000000f1:release:usd_micros",
             "is_active": false,
             "metric": "released_usd_micros",
             "permit_id": null,
-            "previous_event_hash": "sha256:e7fcbac71f918c69ed3c29ca84929f0d9aa02f9ef4962a9a152571eeb956c4e0",
+            "previous_event_hash": "sha256:fb25d2d3db5f1ae25127544f35c97f48e7a1409933f11b4d21bbbe63611fb49e",
             "project_id": "7a1d0c2e-0000-4000-8000-000000000001",
             "reservation_id": "offline-lease:7a1d0c2e-0000-4000-8000-0000000000f1",
             "seq": 6,
@@ -2466,13 +2524,13 @@
             "allocation_id": "7a1d0c2e-0000-4000-8000-0000000000a2",
             "amount": 4,
             "envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
-            "event_hash": "sha256:3da34809455830ebb4ca2d439481d70c5b37fc8f50e5742d3cb35b377a30238a",
+            "event_hash": "sha256:1f9bf2d4ff4f5144f813818093482b8a7ba22d679c2e4bb114f622d7b17f1838",
             "id": "7a1d0c2e-0000-4000-8000-000000000007",
             "idempotency_key": "offline-lease:7a1d0c2e-0000-4000-8000-0000000000f1:release:calls",
             "is_active": false,
             "metric": "released_calls",
             "permit_id": null,
-            "previous_event_hash": "sha256:f3eb72522d3fd1d8fcca196259ac5aca444375b408045f38da467c69efd11d32",
+            "previous_event_hash": "sha256:e32b95b18a7f73849cd005abc2b2729f284a86f8feb55f72371d74aeda683071",
             "project_id": "7a1d0c2e-0000-4000-8000-000000000001",
             "reservation_id": "offline-lease:7a1d0c2e-0000-4000-8000-0000000000f1",
             "seq": 7,
@@ -2482,14 +2540,14 @@
           }
         ],
         "budget_partition_ledger_head": {
-          "canonical_hash": "sha256:00d88af65dbf3c34bbc12701f0bfb052325d99280197cf38aaf7f92d8392d969",
+          "canonical_hash": "sha256:3f58803bea57b7ebc63220aafe5bdddb651b2b958668319849002c2b1bbeae33",
           "event_count": 7,
           "first_seq": 1,
-          "head_hash": "sha256:3da34809455830ebb4ca2d439481d70c5b37fc8f50e5742d3cb35b377a30238a",
+          "head_hash": "sha256:1f9bf2d4ff4f5144f813818093482b8a7ba22d679c2e4bb114f622d7b17f1838",
           "issuer_key_id": "24aa2a5589edcb57",
           "last_seq": 7,
           "project_id": "7a1d0c2e-0000-4000-8000-000000000001",
-          "signature": "ed25519:Lmru8kzsm4fZY4uD9KzGFVifSWi2WDul1nQIKmpqcO/22E5gdDCoafrva6EVf+QS4lNyGqP3eNADL5c81ECfCg==",
+          "signature": "ed25519:7tUp7FZo4D9YEUGK5mZ6fNPGYG8dHmd8/YvceIxhqR/aulj87m1KC7vj4rQMOI44+UCOnqiKWi8uwdAQibiVDQ==",
           "signature_profile": "keel.ed25519.sha256_rfc8785.v1",
           "signed_at": "2026-12-18T05:46:40Z",
           "version": "keel.budget_partition_ledger_head.v2"
@@ -2503,6 +2561,7 @@
               "cost_usd_micros": 0,
               "deadline": 1797400080000,
               "decision": "allow",
+              "destination": "https://records.site-a.test:443/mcp",
               "edge_digest": "761f84683c3e6eb5cb1f3eb49edfc76b3cbc83f135e08f0edd7c1d0b8a215725",
               "enforcer": "7a1d0c2e-0000-4000-8000-0000000000d1",
               "epoch": 1,
@@ -2536,13 +2595,14 @@
               },
               "request_digest": "0c69faa3ac078ad8ef8ab1b3369bb5326317c8675e7163710d5141f68cfa8e84",
               "rule_index": 0,
+              "schema_digest": "68fd253fc4ee80a44280bc26fc246191094c4ae1656f756cbb03a17803ac1876",
               "sequence": 1,
               "site": "site-a",
               "tpm_counter": 1,
               "type": "inspection.decision.v1",
               "upper_time": 1797400020500
             },
-            "signature": "naPddrPCTvVaErp1N16FGQcEvD2zqRbeHUfV3MDaERsKrZJVk391yPt5ll6lQJNzlI601HCVPf0dh0IJUui5Bw=="
+            "signature": "wJ/R/bqhx6ExzzhcJvxq3jcKqP4Z+q3+CcP/ndRuB9ln5NYzmJg/l+F4YG3+8C5kFO4v6vzdQzdfqHIGG4MxBg=="
           },
           {
             "payload": {
@@ -2557,7 +2617,7 @@
               "lease_id": "7a1d0c2e-0000-4000-8000-0000000000f1",
               "lease_policy": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
               "lower_time": 1797400040000,
-              "predecessor": "dd43bca5be64ba9459aceb43b0ce3d8bb846e592a8ace2ad8c3028703872ef5a",
+              "predecessor": "15beca2b31261ee557f15ecc785e304a6619fc47079af515a976daa07904887c",
               "provenance": "agent_reported",
               "reason": "revocation_installed",
               "revocation": {
@@ -2577,7 +2637,7 @@
               "type": "inspection.decision.v1",
               "upper_time": 1797400040500
             },
-            "signature": "dHB+jfcGnyublINzngHipbPJA5cQBGBc/g1bLM/urXaXiN8yM61HqIuIAsGNnMuZV1SHQUWVpwlpQaBYXGloBw=="
+            "signature": "AQyvgX7SjxPqTJ3/ZlnR6v1vjnQBXgkWUq0kdva4c4kCGheldk4/EnTI7CcGu6JSHv0GYLEkWlOkciY4Lz+WBA=="
           }
         ],
         "offline_leases": [
@@ -2664,6 +2724,18 @@
                     "digest": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
                     "model": "",
                     "officer": "",
+                    "pins": {
+                      "database.rows.read": {
+                        "connector": "mcp:records-db",
+                        "destination": "https://records.site-a.test:443/mcp",
+                        "schema_digest": "68fd253fc4ee80a44280bc26fc246191094c4ae1656f756cbb03a17803ac1876"
+                      },
+                      "ticket.create": {
+                        "connector": "mcp:ticket-desk",
+                        "destination": "https://tickets.site-a.test:443/mcp",
+                        "schema_digest": "c9eddc0856509c0fcc184457176e2af6ffb532e0753037f217d0351a2666b8d3"
+                      }
+                    },
                     "provider": "",
                     "rules": [
                       {
@@ -2752,7 +2824,7 @@
                         "type": "object"
                       }
                     },
-                    "version": "keel-offline-policy-v1"
+                    "version": "keel-offline-policy-v2"
                   },
                   "operation": "tool.call",
                   "policy": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
@@ -2775,7 +2847,7 @@
                   "type": "inspection.lease.v2",
                   "uses": 5
                 },
-                "signature": "dLK1QB+V5lO2iVACgtrwYJppFNUvkI2zrOS4VS5brzVoK1jUwhvhIGJVdBrrdp2QIjs9e38bl0ByPUjCRO7QBw=="
+                "signature": "O6XAsxlHc2HgunX3TlV/l5AOkS6Vbvu3pMgHDBgLJ4kLskB1rgaQbzeVHLJ/E2mQwRQo37/v+5gDHGjhDwNxDQ=="
               },
               "status": {
                 "payload": {
@@ -2974,9 +3046,9 @@
               "version": "keel.budget_partition_event.v2"
             },
             "envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
-            "event_hash": "sha256:eed418cf2b48af1694598ca57052de2aea2eac1a5c1e138cf84ea710350d07e1",
+            "event_hash": "sha256:8a29b7e6ac112f6b606aa27c6f2db1b777d69b7e590095e06b7f607b830122d0",
             "id": "7a1d0c2e-0000-4000-8000-000000000005",
-            "idempotency_key": "inspection:d014b4ebaaeba7c974f490e3d1295078acce331a4e22d08a2c39487d6c6803bd",
+            "idempotency_key": "inspection:3b7e9eae9bf9b86070850e128abd1448833ee7955fad8ebef3578c1226b035e7",
             "is_active": true,
             "metric": "conserved_limits",
             "permit_id": null,
@@ -3018,13 +3090,13 @@
               "version": "keel.budget_partition_event.v2"
             },
             "envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
-            "event_hash": "sha256:baa2db94ad9394d5c0f120d75fe288f918c4131964803352a261e1f5dfc7694c",
+            "event_hash": "sha256:b384de10ad8ace7df999c9872b7ad647eb45e36e5c150142a046de8c1dc22486",
             "id": "7a1d0c2e-0000-4000-8000-000000000006",
-            "idempotency_key": "inspection:24a8bde06b7ef583135d554846965aae561fc86781f7a546b9740c8e87c96b2f",
+            "idempotency_key": "inspection:e5538933a27aeb898861a5f87ed1741dadf4bca1397054d35bc55b502bc9bdbb",
             "is_active": true,
             "metric": "conserved_limits",
             "permit_id": null,
-            "previous_event_hash": "sha256:eed418cf2b48af1694598ca57052de2aea2eac1a5c1e138cf84ea710350d07e1",
+            "previous_event_hash": "sha256:8a29b7e6ac112f6b606aa27c6f2db1b777d69b7e590095e06b7f607b830122d0",
             "project_id": "7a1d0c2e-0000-4000-8000-000000000001",
             "reservation_id": null,
             "seq": 6,
@@ -3062,13 +3134,13 @@
               "version": "keel.budget_partition_event.v2"
             },
             "envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
-            "event_hash": "sha256:730bd284c818e66e28d04da48edadb0bbad26f9380f3de83cd450665cba2e903",
+            "event_hash": "sha256:a7465a38b7e76b613c2329f05af0bb958c4f5383de20a9432054e7821bd66377",
             "id": "7a1d0c2e-0000-4000-8000-000000000007",
-            "idempotency_key": "inspection:7fcb42585b570161f56c307d4556d375cbb549a5caa57ee7e770835c66209267",
+            "idempotency_key": "inspection:fe962b5cb1cf0ff76073832c3cb73eb2364a116f3c51e50130a3b2477e8a8a10",
             "is_active": true,
             "metric": "conserved_limits",
             "permit_id": null,
-            "previous_event_hash": "sha256:baa2db94ad9394d5c0f120d75fe288f918c4131964803352a261e1f5dfc7694c",
+            "previous_event_hash": "sha256:b384de10ad8ace7df999c9872b7ad647eb45e36e5c150142a046de8c1dc22486",
             "project_id": "7a1d0c2e-0000-4000-8000-000000000001",
             "reservation_id": null,
             "seq": 7,
@@ -3080,13 +3152,13 @@
             "allocation_id": "7a1d0c2e-0000-4000-8000-0000000000a2",
             "amount": 0,
             "envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
-            "event_hash": "sha256:5cb467fd5bdd58a7858f46cfa38f08f4f8c682dac87374e49490468b8ce0e5bc",
+            "event_hash": "sha256:320f5e2850b986570aa7daaacc1aa0a3414109212d969a4252b113b00e29003b",
             "id": "7a1d0c2e-0000-4000-8000-000000000008",
             "idempotency_key": "offline-lease:7a1d0c2e-0000-4000-8000-0000000000f1:release:usd_micros",
             "is_active": false,
             "metric": "released_usd_micros",
             "permit_id": null,
-            "previous_event_hash": "sha256:730bd284c818e66e28d04da48edadb0bbad26f9380f3de83cd450665cba2e903",
+            "previous_event_hash": "sha256:a7465a38b7e76b613c2329f05af0bb958c4f5383de20a9432054e7821bd66377",
             "project_id": "7a1d0c2e-0000-4000-8000-000000000001",
             "reservation_id": "offline-lease:7a1d0c2e-0000-4000-8000-0000000000f1",
             "seq": 8,
@@ -3098,13 +3170,13 @@
             "allocation_id": "7a1d0c2e-0000-4000-8000-0000000000a2",
             "amount": 2,
             "envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
-            "event_hash": "sha256:d5b8b0b4074d9f247d769fa72bb05b7efa3ffac3db9a65bc05b182c4c7bb1182",
+            "event_hash": "sha256:824fb8756810bbb3e5095940798ea22594a8085437c1ee322ee79cef8863f5dd",
             "id": "7a1d0c2e-0000-4000-8000-000000000009",
             "idempotency_key": "offline-lease:7a1d0c2e-0000-4000-8000-0000000000f1:release:calls",
             "is_active": false,
             "metric": "released_calls",
             "permit_id": null,
-            "previous_event_hash": "sha256:5cb467fd5bdd58a7858f46cfa38f08f4f8c682dac87374e49490468b8ce0e5bc",
+            "previous_event_hash": "sha256:320f5e2850b986570aa7daaacc1aa0a3414109212d969a4252b113b00e29003b",
             "project_id": "7a1d0c2e-0000-4000-8000-000000000001",
             "reservation_id": "offline-lease:7a1d0c2e-0000-4000-8000-0000000000f1",
             "seq": 9,
@@ -3114,14 +3186,14 @@
           }
         ],
         "budget_partition_ledger_head": {
-          "canonical_hash": "sha256:afad59a1ab1f6ee2d8cfac3fe021246b8679fbf09725f02203075c64c28242c5",
+          "canonical_hash": "sha256:aa5bbddc0fd3ea8a470e59ef39cadbf9b8f3c02dcba024bbdfb7b59c3b82284a",
           "event_count": 9,
           "first_seq": 1,
-          "head_hash": "sha256:d5b8b0b4074d9f247d769fa72bb05b7efa3ffac3db9a65bc05b182c4c7bb1182",
+          "head_hash": "sha256:824fb8756810bbb3e5095940798ea22594a8085437c1ee322ee79cef8863f5dd",
           "issuer_key_id": "24aa2a5589edcb57",
           "last_seq": 9,
           "project_id": "7a1d0c2e-0000-4000-8000-000000000001",
-          "signature": "ed25519:/SCo0zVsrPwUKEmQBA1E4e2PeGItkIjCCt54ex1vZ1C1n5l5CxOUhrtDu56M5Fv9IOX6T5+SippRba1P9Gl9Dg==",
+          "signature": "ed25519:lui0e/lx1PHgizVGL7SPrnOgVbySR/YIrcApJZc7Ra3Ew4zvNSQLN18EH1w9Fy5Xtx178MmwDksSHnkyAJdRDg==",
           "signature_profile": "keel.ed25519.sha256_rfc8785.v1",
           "signed_at": "2026-12-18T05:46:40Z",
           "version": "keel.budget_partition_ledger_head.v2"
@@ -3135,6 +3207,7 @@
               "cost_usd_micros": 0,
               "deadline": 1797400070000,
               "decision": "allow",
+              "destination": "https://records.site-a.test:443/mcp",
               "edge_digest": "761f84683c3e6eb5cb1f3eb49edfc76b3cbc83f135e08f0edd7c1d0b8a215725",
               "enforcer": "7a1d0c2e-0000-4000-8000-0000000000d1",
               "epoch": 1,
@@ -3168,13 +3241,14 @@
               },
               "request_digest": "0c69faa3ac078ad8ef8ab1b3369bb5326317c8675e7163710d5141f68cfa8e84",
               "rule_index": 0,
+              "schema_digest": "68fd253fc4ee80a44280bc26fc246191094c4ae1656f756cbb03a17803ac1876",
               "sequence": 1,
               "site": "site-a",
               "tpm_counter": 1,
               "type": "inspection.decision.v1",
               "upper_time": 1797400010500
             },
-            "signature": "P71G/dIycW30taIuy01hpyhHujYlT1XyXf6HP2AdNREO3D7KxDV3L9ShaVOrY/Qea+I+T24Q1y9bOz6mdEKwAQ=="
+            "signature": "elapWUGy5TSphBDUXJFTZJxx4EfwJs8lEcOKxH/dXvm5XO3TnovkuU+xtjCfkJgcF2iPUpgj/eE91ESlwIy0Dg=="
           },
           {
             "payload": {
@@ -3184,6 +3258,7 @@
               "cost_usd_micros": 0,
               "deadline": 1797400079900,
               "decision": "allow",
+              "destination": "https://tickets.site-a.test:443/mcp",
               "edge_digest": "761f84683c3e6eb5cb1f3eb49edfc76b3cbc83f135e08f0edd7c1d0b8a215725",
               "enforcer": "7a1d0c2e-0000-4000-8000-0000000000d1",
               "epoch": 1,
@@ -3191,7 +3266,7 @@
               "lease_id": "7a1d0c2e-0000-4000-8000-0000000000f1",
               "lease_policy": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
               "lower_time": 1797400019900,
-              "predecessor": "d014b4ebaaeba7c974f490e3d1295078acce331a4e22d08a2c39487d6c6803bd",
+              "predecessor": "3b7e9eae9bf9b86070850e128abd1448833ee7955fad8ebef3578c1226b035e7",
               "proof_valid": true,
               "provenance": "agent_reported",
               "reason": "eligible",
@@ -3217,13 +3292,14 @@
               },
               "request_digest": "dc9e34793acead312f85800085f01d12e4505359f5f65474ec697735601f4e1c",
               "rule_index": 0,
+              "schema_digest": "c9eddc0856509c0fcc184457176e2af6ffb532e0753037f217d0351a2666b8d3",
               "sequence": 2,
               "site": "site-a",
               "tpm_counter": 2,
               "type": "inspection.decision.v1",
               "upper_time": 1797400020400
             },
-            "signature": "jCOtun5YSlr1LaPy2n0qzgVIIe5b57hLjIUpF8FYS/b93sBwZyLOOop4poWAVGoR9vntDxbe70Bae8hpv5VbBQ=="
+            "signature": "U7T1NbGktl4s6tp70V2pGPAJUQVUdFvreaS2LaokZr9uzNsTPj1l42mngNm6gZd7rn1oJ3yaifDzMmlPEWMvAw=="
           },
           {
             "payload": {
@@ -3233,6 +3309,7 @@
               "cost_usd_micros": 0,
               "deadline": 1797400090000,
               "decision": "allow",
+              "destination": "https://records.site-a.test:443/mcp",
               "edge_digest": "761f84683c3e6eb5cb1f3eb49edfc76b3cbc83f135e08f0edd7c1d0b8a215725",
               "enforcer": "7a1d0c2e-0000-4000-8000-0000000000d1",
               "epoch": 1,
@@ -3240,7 +3317,7 @@
               "lease_id": "7a1d0c2e-0000-4000-8000-0000000000f1",
               "lease_policy": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
               "lower_time": 1797400030000,
-              "predecessor": "24a8bde06b7ef583135d554846965aae561fc86781f7a546b9740c8e87c96b2f",
+              "predecessor": "e5538933a27aeb898861a5f87ed1741dadf4bca1397054d35bc55b502bc9bdbb",
               "proof_valid": true,
               "provenance": "agent_reported",
               "reason": "eligible",
@@ -3266,13 +3343,14 @@
               },
               "request_digest": "0c69faa3ac078ad8ef8ab1b3369bb5326317c8675e7163710d5141f68cfa8e84",
               "rule_index": 0,
+              "schema_digest": "68fd253fc4ee80a44280bc26fc246191094c4ae1656f756cbb03a17803ac1876",
               "sequence": 3,
               "site": "site-a",
               "tpm_counter": 3,
               "type": "inspection.decision.v1",
               "upper_time": 1797400030500
             },
-            "signature": "QUXSncZL8KYU6SZ0n+ryppCT/T7j0SYs1oZtyD7E7pGMZF+vYPI9kERcIRYIoPfysyfSNOrR49PZo+ZXqNTXBg=="
+            "signature": "jt8i/UQDuPxl5yPlvUsePEEkVGVzzVBXeHbbfkliXZuularf6pYSbrjhTd39HZkAcgPQKsZP2d0KDxK9w/ZFCw=="
           },
           {
             "payload": {
@@ -3287,7 +3365,7 @@
               "lease_id": "7a1d0c2e-0000-4000-8000-0000000000f1",
               "lease_policy": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
               "lower_time": 1797400040000,
-              "predecessor": "7fcb42585b570161f56c307d4556d375cbb549a5caa57ee7e770835c66209267",
+              "predecessor": "fe962b5cb1cf0ff76073832c3cb73eb2364a116f3c51e50130a3b2477e8a8a10",
               "provenance": "agent_reported",
               "reason": "revocation_installed",
               "revocation": {
@@ -3307,7 +3385,7 @@
               "type": "inspection.decision.v1",
               "upper_time": 1797400040500
             },
-            "signature": "X3Ss/0dY+kht4PtUWIqoSdboIZmiNp0qvBNelIwqgWqVVyk7ruOCPaa1xkt2BC6viqd947BYKiyWXKu86TqrDQ=="
+            "signature": "iOVs/eI8wy0fMT1wwbgFB8TQthP1yahSE8sOG8L3b8zaIIIC1D0lOKbcpoc2sw6A9oGjOgVMoypJKotOLHu+CQ=="
           }
         ],
         "offline_leases": [
@@ -3394,6 +3472,18 @@
                     "digest": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
                     "model": "",
                     "officer": "",
+                    "pins": {
+                      "database.rows.read": {
+                        "connector": "mcp:records-db",
+                        "destination": "https://records.site-a.test:443/mcp",
+                        "schema_digest": "68fd253fc4ee80a44280bc26fc246191094c4ae1656f756cbb03a17803ac1876"
+                      },
+                      "ticket.create": {
+                        "connector": "mcp:ticket-desk",
+                        "destination": "https://tickets.site-a.test:443/mcp",
+                        "schema_digest": "c9eddc0856509c0fcc184457176e2af6ffb532e0753037f217d0351a2666b8d3"
+                      }
+                    },
                     "provider": "",
                     "rules": [
                       {
@@ -3482,7 +3572,7 @@
                         "type": "object"
                       }
                     },
-                    "version": "keel-offline-policy-v1"
+                    "version": "keel-offline-policy-v2"
                   },
                   "operation": "tool.call",
                   "policy": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
@@ -3505,7 +3595,7 @@
                   "type": "inspection.lease.v2",
                   "uses": 5
                 },
-                "signature": "dLK1QB+V5lO2iVACgtrwYJppFNUvkI2zrOS4VS5brzVoK1jUwhvhIGJVdBrrdp2QIjs9e38bl0ByPUjCRO7QBw=="
+                "signature": "O6XAsxlHc2HgunX3TlV/l5AOkS6Vbvu3pMgHDBgLJ4kLskB1rgaQbzeVHLJ/E2mQwRQo37/v+5gDHGjhDwNxDQ=="
               },
               "status": {
                 "payload": {
@@ -3704,9 +3794,9 @@
               "version": "keel.budget_partition_event.v2"
             },
             "envelope_id": "7a1d0c2e-0000-4000-8000-0000000000e1",
-            "event_hash": "sha256:eed418cf2b48af1694598ca57052de2aea2eac1a5c1e138cf84ea710350d07e1",
+            "event_hash": "sha256:8a29b7e6ac112f6b606aa27c6f2db1b777d69b7e590095e06b7f607b830122d0",
             "id": "7a1d0c2e-0000-4000-8000-000000000005",
-            "idempotency_key": "inspection:d014b4ebaaeba7c974f490e3d1295078acce331a4e22d08a2c39487d6c6803bd",
+            "idempotency_key": "inspection:3b7e9eae9bf9b86070850e128abd1448833ee7955fad8ebef3578c1226b035e7",
             "is_active": true,
             "metric": "conserved_limits",
             "permit_id": null,
@@ -3720,14 +3810,14 @@
           }
         ],
         "budget_partition_ledger_head": {
-          "canonical_hash": "sha256:e0128adf632cc988b47e41bdbd198419998e073d6d9be83b5a2f42875af759d5",
+          "canonical_hash": "sha256:408f50cfb538342403c5ecc7d3b0f59f71125ab8d540efbab08cc34cac6fdf9d",
           "event_count": 5,
           "first_seq": 1,
-          "head_hash": "sha256:eed418cf2b48af1694598ca57052de2aea2eac1a5c1e138cf84ea710350d07e1",
+          "head_hash": "sha256:8a29b7e6ac112f6b606aa27c6f2db1b777d69b7e590095e06b7f607b830122d0",
           "issuer_key_id": "24aa2a5589edcb57",
           "last_seq": 5,
           "project_id": "7a1d0c2e-0000-4000-8000-000000000001",
-          "signature": "ed25519:Piwgsr7F5sXsK4DkP3Ddz1RAx64S/L5W3onaZeQf2+14nBp4G3DGWYKMrndvkSljBy6jTol8n/EZR0WvoHdYCQ==",
+          "signature": "ed25519:JVBV8E9Ec+hCIUMYS13K7iPTD7qXrF7IEK8uFICpZyRF4PMTtY0LL+7gkGvLd4ynZOKLrMTYQWfEZp63DgR/Aw==",
           "signature_profile": "keel.ed25519.sha256_rfc8785.v1",
           "signed_at": "2026-12-18T05:46:40Z",
           "version": "keel.budget_partition_ledger_head.v2"
@@ -3741,6 +3831,7 @@
               "cost_usd_micros": 0,
               "deadline": 1797400070000,
               "decision": "allow",
+              "destination": "https://records.site-a.test:443/mcp",
               "edge_digest": "761f84683c3e6eb5cb1f3eb49edfc76b3cbc83f135e08f0edd7c1d0b8a215725",
               "enforcer": "7a1d0c2e-0000-4000-8000-0000000000d1",
               "epoch": 1,
@@ -3774,13 +3865,14 @@
               },
               "request_digest": "0c69faa3ac078ad8ef8ab1b3369bb5326317c8675e7163710d5141f68cfa8e84",
               "rule_index": 0,
+              "schema_digest": "68fd253fc4ee80a44280bc26fc246191094c4ae1656f756cbb03a17803ac1876",
               "sequence": 1,
               "site": "site-a",
               "tpm_counter": 1,
               "type": "inspection.decision.v1",
               "upper_time": 1797400010500
             },
-            "signature": "P71G/dIycW30taIuy01hpyhHujYlT1XyXf6HP2AdNREO3D7KxDV3L9ShaVOrY/Qea+I+T24Q1y9bOz6mdEKwAQ=="
+            "signature": "elapWUGy5TSphBDUXJFTZJxx4EfwJs8lEcOKxH/dXvm5XO3TnovkuU+xtjCfkJgcF2iPUpgj/eE91ESlwIy0Dg=="
           }
         ],
         "offline_leases": [
@@ -3867,6 +3959,18 @@
                     "digest": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
                     "model": "",
                     "officer": "",
+                    "pins": {
+                      "database.rows.read": {
+                        "connector": "mcp:records-db",
+                        "destination": "https://records.site-a.test:443/mcp",
+                        "schema_digest": "68fd253fc4ee80a44280bc26fc246191094c4ae1656f756cbb03a17803ac1876"
+                      },
+                      "ticket.create": {
+                        "connector": "mcp:ticket-desk",
+                        "destination": "https://tickets.site-a.test:443/mcp",
+                        "schema_digest": "c9eddc0856509c0fcc184457176e2af6ffb532e0753037f217d0351a2666b8d3"
+                      }
+                    },
                     "provider": "",
                     "rules": [
                       {
@@ -3955,7 +4059,7 @@
                         "type": "object"
                       }
                     },
-                    "version": "keel-offline-policy-v1"
+                    "version": "keel-offline-policy-v2"
                   },
                   "operation": "tool.call",
                   "policy": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
@@ -3978,7 +4082,7 @@
                   "type": "inspection.lease.v2",
                   "uses": 5
                 },
-                "signature": "dLK1QB+V5lO2iVACgtrwYJppFNUvkI2zrOS4VS5brzVoK1jUwhvhIGJVdBrrdp2QIjs9e38bl0ByPUjCRO7QBw=="
+                "signature": "O6XAsxlHc2HgunX3TlV/l5AOkS6Vbvu3pMgHDBgLJ4kLskB1rgaQbzeVHLJ/E2mQwRQo37/v+5gDHGjhDwNxDQ=="
               },
               "status": {
                 "payload": {

@@ -1,11 +1,12 @@
 {
   "description": "Shared offline enforcement vectors. Pin this file's digest; it pins the others.",
   "files": {
-    "accounting.json": "b0daa170cefc26ea3f930a7a5be76226e53e44665d75d2dcbd6e0aebf09b0614",
-    "decisions.json": "6737d80826602f3dc9aaa201de0b80d27ccfd858e84f681064a42e28c6c44372",
+    "accounting.json": "f272e5e34a7ea71021a4cf3533798daa531e8689a940fee9ec5d6dded8c81eb7",
+    "decisions.json": "a657003a2165f56528c3faee59993080c20b9bb13b17fe4c2e4d6d8cf6793fab",
     "keys.json": "62f6ec485dde7554b5b7c6267d5b5d1cffcf138f44ebba39339edbcca48f7a3e",
-    "leases.json": "51b29bc92332787418096d77b8ac365b211e68efdf40531802ef9ef063e03605",
-    "requests.json": "361190538857a0176e55109aee751759e2fc469ba480a4e6497cd0f3d48d3159",
-    "revocation_timing.json": "4d4f99535a886c4518e6add6b1df7e1af534875f988c332a0de411f4f2ca22c5"
+    "leases.json": "3b98c14bc2632ff5ad40cc4b32cda4eee098222d6f184e5710c295f0c3aa07d5",
+    "pins.json": "effe0da56e46c22d89e705d5ab1784f4ea2dd132f8c0a5c6641915f86537e1e8",
+    "requests.json": "a89567dbd68088848bdee486f199b178b482c8a5401cb3571fa3399de2e7dbf8",
+    "revocation_timing.json": "50031604dc3fa60138c8be42daa07e9d8588554d376455c9be4f73b7d0268543"
   }
 }

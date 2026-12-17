@@ -51,7 +51,7 @@ def decisions() -> dict:
     read, ticket = "database.rows.read", "ticket.create"
     return {
         "profile": "product",
-        "policy_version": fx.POLICY_VERSION,
+        "policy_version": fx.PINNED_POLICY_VERSION,
         "rate_rule": "a throttle rule counts earlier allowed entries whose upper_time >= lower_time - window_ms; "
                      "a rule with window_ms <= 0 or limit <= 0 always throttles",
         "policies": {
@@ -133,9 +133,64 @@ def leases() -> dict:
     small_share = fx.sign("issuer", dict(small_share["payload"], budget_partition=dict(
         small_share["payload"]["budget_partition"], allocated_usd_micros=10_000)))
     small_share["signature"] = "ed25519:" + small_share["signature"]
+    # D18: keel-offline-policy-v2 pins each tool. Each variant breaks the pins one way.
+    def repin(change):
+        payload = fx.lease_payload()
+        change(payload["offline_policy"])
+        return fx.lease_bundle(payload)
+
+    def pin_field(name, field, value):
+        def change(policy):
+            if value is None:
+                del policy["pins"][name][field]
+            else:
+                policy["pins"][name][field] = value
+        return change
+
+    pin_cases = [
+        ("pins_missing", lambda policy: policy.pop("pins"), "OFFLINE_LEASE_PIN_INVALID"),
+        ("pins_on_a_v1_policy", lambda policy: policy.update(version=fx.POLICY_VERSION), "OFFLINE_LEASE_INVALID"),
+        ("pins_name_a_tool_not_in_records",
+         lambda policy: policy["pins"].update({"mail.send": dict(policy["pins"]["ticket.create"])}),
+         "OFFLINE_LEASE_PIN_INVALID"),
+        ("pins_miss_a_record", lambda policy: policy["pins"].pop("ticket.create"), "OFFLINE_LEASE_PIN_INVALID"),
+        ("pin_schema_digest_differs",
+         pin_field("ticket.create", "schema_digest", fx.pins()["database.rows.read"]["schema_digest"]),
+         "OFFLINE_LEASE_PIN_INVALID"),
+        ("pin_schema_digest_prefixed",
+         pin_field("ticket.create", "schema_digest", "sha256:" + fx.pins()["ticket.create"]["schema_digest"]),
+         "OFFLINE_LEASE_PIN_INVALID"),
+        ("pin_connector_empty", pin_field("ticket.create", "connector", ""), "OFFLINE_LEASE_PIN_INVALID"),
+        ("pin_destination_missing", pin_field("ticket.create", "destination", None), "OFFLINE_LEASE_PIN_INVALID"),
+        ("pin_has_an_extra_field", pin_field("ticket.create", "classification", "non_financial"),
+         "OFFLINE_LEASE_PIN_INVALID"),
+        ("pin_destination_not_text", pin_field("ticket.create", "destination", 443), "OFFLINE_LEASE_PIN_INVALID"),
+        # A pin's destination must already be in the normal form keel-sidecar's NormalizeDestination
+        # gives (scheme://host:port/path: lower-case http(s) scheme and host, explicit port, "/" for an
+        # empty path; no user info, query or fragment). Go accepts any spelling it can normalise; the
+        # verifier reads the spec strictly, so allow entries can copy the pin verbatim.
+        *((f"pin_destination_{label}", pin_field("ticket.create", "destination", value), "OFFLINE_LEASE_PIN_INVALID")
+          for label, value in (("upper_case_host", "https://Tickets.site-a.test:443/mcp"),
+                               ("upper_case_scheme", "HTTPS://tickets.site-a.test:443/mcp"),
+                               ("without_port", "https://tickets.site-a.test/mcp"),
+                               ("without_path", "https://tickets.site-a.test:443"),
+                               ("port_with_leading_zero", "https://tickets.site-a.test:0443/mcp"),
+                               ("with_user_info", "https://desk@tickets.site-a.test:443/mcp"),
+                               ("with_query", "https://tickets.site-a.test:443/mcp?team=a"),
+                               ("with_fragment", "https://tickets.site-a.test:443/mcp#a"),
+                               ("not_http", "ftp://tickets.site-a.test:21/mcp"),
+                               ("not_a_url", "tickets.site-a.test"))),
+    ]
     return {
         "issuer_keys": fx.manifest()["keys"],
         "cases": [
+            *({"name": name, "bundle": repin(change), "expected": {"verdict": "disproved", "reason_code": code}}
+              for name, change, code in pin_cases),
+            {"name": "pin_destination_plain_http_port_80",
+             "bundle": repin(pin_field("ticket.create", "destination", "http://tickets.site-a.test:80/mcp")),
+             "expected": {"verdict": "supported", "reason_code": "OFFLINE_LEASE_SIGNED"}},
+            {"name": "policy_v1_tools_not_pinned", "bundle": fx.lease_bundle(fx.lease_payload(pinned=False)),
+             "expected": {"verdict": "insufficient_evidence", "reason_code": "OFFLINE_LEASE_TOOLS_NOT_PINNED"}},
             {"name": "signed_by_keel_key", "bundle": valid,
              "expected": {"verdict": "supported", "reason_code": "OFFLINE_LEASE_SIGNED"}},
             {"name": "signed_by_another_key", "bundle": wrong_key,
@@ -347,6 +402,64 @@ def revocation_timing() -> dict:
     }
 
 
+def _pin_case(name: str, note: str, expected: dict, *, pin: dict | None = None, pinned: bool = True,
+              unpinned_call: bool = False) -> dict:
+    """A closed lease whose first allow (database.rows.read) writes ``pin`` in place of its pin fields."""
+
+    bundle = fx.lease_bundle(fx.lease_payload(pinned=pinned))
+    lease = bundle["lease"]["payload"]
+    journal = fx.Journal(lease)
+    ledger = fx.Ledger()
+    ledger.hold("reserve", lease["id"], 0, 5)
+    ledger.settle(journal.allow("database.rows.read", {"table": "orders", "row_limit": 10}, at=T + 10_000, pin=pin))
+    ledger.settle(journal.allow("ticket.create", {"title": "restock"}, at=T + 20_000))
+    if unpinned_call:  # the enforcer refuses a tool the lease does not pin; its holder proof is not checked
+        journal.refuse("deny", "tool_not_pinned", "mail.send", {"to": "ops"}, at=T + 30_000, proof_valid=False)
+    journal.install_revocation(at=T + 40_000)
+    ledger.hold("release", lease["id"], 0, 3)
+    return {"name": name, "note": note, "export": fx.export([bundle], [journal], ledger), "expected": expected}
+
+
+def pins() -> dict:
+    """D18: every allow carries its tool's pinned destination and schema digest."""
+
+    read = fx.pins()["database.rows.read"]
+    ticket = fx.pins()["ticket.create"]
+    supported = {"offline.lease.v1": ["supported", "OFFLINE_LEASE_SIGNED"],
+                 "offline.journal.v1": ["supported", "OFFLINE_JOURNAL_CLOSED"],
+                 "offline.accounting.v1": ["supported", "OFFLINE_ACCOUNTING_MATCHED"]}
+    mismatch = {"offline.lease.v1": ["supported", "OFFLINE_LEASE_SIGNED"],
+                "offline.journal.v1": ["disproved", "OFFLINE_JOURNAL_PIN_MISMATCH"],
+                "offline.accounting.v1": ["insufficient_evidence", "OFFLINE_ACCOUNTING_JOURNAL_UNVERIFIED"]}
+    return {
+        "note": "keel-offline-policy-v2 leases (D18). Each allow must carry destination and schema_digest equal "
+                "to its tool's pin. A keel-offline-policy-v1 lease is not pinned: its lease claim is "
+                "insufficient_evidence and its journal and charges are still checked.",
+        "issuer_manifest": fx.manifest(),
+        "pins": fx.pins(),
+        "cases": [
+            _pin_case("allows_carry_their_pins", "both allows carry their tool's pin", supported),
+            _pin_case("allow_without_destination", "the first allow leaves out destination", mismatch,
+                      pin={"destination": None}),
+            _pin_case("allow_without_schema_digest", "the first allow leaves out schema_digest", mismatch,
+                      pin={"schema_digest": None}),
+            _pin_case("allow_names_another_tools_destination", "destination is ticket.create's", mismatch,
+                      pin={"destination": ticket["destination"]}),
+            _pin_case("allow_names_another_schema", "schema_digest is ticket.create's", mismatch,
+                      pin={"schema_digest": ticket["schema_digest"]}),
+            _pin_case("allow_destination_differs_in_case", "the destination's host is upper case", mismatch,
+                      pin={"destination": read["destination"].upper()}),
+            _pin_case("deny_tool_not_pinned", "a call to a tool the lease does not pin is refused and journaled",
+                      supported, unpinned_call=True),
+            _pin_case("policy_v1_not_pinned", "a v1 lease: no pins, allows carry none",
+                      {"offline.lease.v1": ["insufficient_evidence", "OFFLINE_LEASE_TOOLS_NOT_PINNED"],
+                       "offline.journal.v1": ["supported", "OFFLINE_JOURNAL_CLOSED"],
+                       "offline.accounting.v1": ["supported", "OFFLINE_ACCOUNTING_MATCHED"]},
+                      pinned=False),
+        ],
+    }
+
+
 def keys() -> dict:
     return {"note": "Test keys only. Each private key is the seed byte repeated 32 times.",
             "keys": {name: {"seed_byte": seed, "public_key": fx.public(name), "key_id": fx.key_id(name)}
@@ -360,7 +473,8 @@ def render(value) -> bytes:
 def build() -> dict[str, bytes]:
     files = {"keys.json": render(keys()), "leases.json": render(leases()),
              "requests.json": render(requests()), "decisions.json": render(decisions()),
-             "accounting.json": render(accounting()), "revocation_timing.json": render(revocation_timing())}
+             "accounting.json": render(accounting()), "revocation_timing.json": render(revocation_timing()),
+             "pins.json": render(pins())}
     files["digests.json"] = render({
         "description": "Shared offline enforcement vectors. Pin this file's digest; it pins the others.",
         "files": {name: hashlib.sha256(data).hexdigest() for name, data in sorted(files.items())},

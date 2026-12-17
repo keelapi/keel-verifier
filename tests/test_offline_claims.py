@@ -1040,3 +1040,25 @@ def test_overlapping_allows_do_not_change_the_verdicts(tmp_path):
 def test_revocation_timing_without_a_time():
     assert offline._revocation_timing(None, T, T) == "time_unavailable"
     assert offline._revocation_timing(T, None, T) == "time_unavailable"
+
+
+# --- D18: tools pinned to a connector, schema and destination ----------------
+
+
+@pytest.mark.parametrize("case", json.loads((VECTORS / "pins.json").read_text())["cases"],
+                         ids=lambda case: case["name"])
+def test_pin_vectors(case, tmp_path):
+    result = _verify(case["export"], tmp_path)
+    got = {}
+    for claim in result["claims"]:
+        [subject] = claim["subjects"]
+        got[claim["name"]] = [subject["verdict"], subject["reason_code"]]
+    assert got == case["expected"]
+
+
+def test_pinned_lease_reports_tools_pinned():
+    pinned = offline.verify_lease_v2(fx.lease_bundle(), _keys())
+    unpinned = offline.verify_lease_v2(fx.lease_bundle(fx.lease_payload(pinned=False)), _keys())
+    assert (pinned["verdict"], pinned["tools_pinned"]) == ("supported", True)
+    assert (unpinned["verdict"], unpinned["tools_pinned"]) == ("insufficient_evidence", False)
+

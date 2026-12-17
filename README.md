@@ -665,10 +665,23 @@ instead. It prints three claims:
   take a slice another lease still holds. The policy digest is a label for the
   organization's source policy; it is not computed from the compiled rules, so the
   rules replayed are the ones Keel signed into the lease.
+  The lease's compiled policy is `keel-offline-policy-v2` (D18): it pins each tool
+  to a connector, the digest of its schema (sha256 of the schema's RFC 8785 bytes)
+  and a destination. The pins must name exactly the lease's tools, each schema
+  digest must match the schema the lease carries, the connector must be non-empty,
+  and the destination must already be in normal form (`scheme://host:port/path`:
+  lower-case `http` or `https` scheme and host, an explicit port, `/` for an empty
+  path, no user info, query or fragment); otherwise the lease is disproved
+  (`OFFLINE_LEASE_PIN_INVALID`).
+  A `keel-offline-policy-v1` lease reports `tools_pinned: false` and is
+  `insufficient_evidence` (`OFFLINE_LEASE_TOOLS_NOT_PINNED`). Non-financial is
+  declared by the policy, not established by the verifier.
 - `offline.journal.v1`: each journal is an unbroken chain signed by the enforcer key
   the lease names, and each policy decision replays from the lease's policy. It is
   supported only when the journal ends with the installed revocation; otherwise it
   reports the missing entries or an unknown tail.
+  Under a pinned lease, every allow must carry its tool's pinned `destination` and
+  `schema_digest`; otherwise the journal is disproved (`OFFLINE_JOURNAL_PIN_MISMATCH`).
   For each lease, and in total under `revocation_timing`, it reports where each
   allow's signed time interval falls against the revocation's issue time:
   `before_revocation` (the interval ends before it), `at_or_after_revocation` (it

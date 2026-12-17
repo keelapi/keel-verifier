@@ -288,6 +288,18 @@
       "digest": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
       "model": "",
       "officer": "",
+      "pins": {
+        "database.rows.read": {
+          "connector": "mcp:records-db",
+          "destination": "https://records.site-a.test:443/mcp",
+          "schema_digest": "68fd253fc4ee80a44280bc26fc246191094c4ae1656f756cbb03a17803ac1876"
+        },
+        "ticket.create": {
+          "connector": "mcp:ticket-desk",
+          "destination": "https://tickets.site-a.test:443/mcp",
+          "schema_digest": "c9eddc0856509c0fcc184457176e2af6ffb532e0753037f217d0351a2666b8d3"
+        }
+      },
       "provider": "",
       "rules": [
         {
@@ -336,12 +348,24 @@
           "type": "object"
         }
       },
-      "version": "keel-offline-policy-v1"
+      "version": "keel-offline-policy-v2"
     },
     "null_fact": {
       "digest": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
       "model": "",
       "officer": "",
+      "pins": {
+        "database.rows.read": {
+          "connector": "mcp:records-db",
+          "destination": "https://records.site-a.test:443/mcp",
+          "schema_digest": "68fd253fc4ee80a44280bc26fc246191094c4ae1656f756cbb03a17803ac1876"
+        },
+        "ticket.create": {
+          "connector": "mcp:ticket-desk",
+          "destination": "https://tickets.site-a.test:443/mcp",
+          "schema_digest": "c9eddc0856509c0fcc184457176e2af6ffb532e0753037f217d0351a2666b8d3"
+        }
+      },
       "provider": "",
       "rules": [
         {
@@ -401,12 +425,24 @@
           "type": "object"
         }
       },
-      "version": "keel-offline-policy-v1"
+      "version": "keel-offline-policy-v2"
     },
     "standard": {
       "digest": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
       "model": "",
       "officer": "",
+      "pins": {
+        "database.rows.read": {
+          "connector": "mcp:records-db",
+          "destination": "https://records.site-a.test:443/mcp",
+          "schema_digest": "68fd253fc4ee80a44280bc26fc246191094c4ae1656f756cbb03a17803ac1876"
+        },
+        "ticket.create": {
+          "connector": "mcp:ticket-desk",
+          "destination": "https://tickets.site-a.test:443/mcp",
+          "schema_digest": "c9eddc0856509c0fcc184457176e2af6ffb532e0753037f217d0351a2666b8d3"
+        }
+      },
       "provider": "",
       "rules": [
         {
@@ -495,12 +531,24 @@
           "type": "object"
         }
       },
-      "version": "keel-offline-policy-v1"
+      "version": "keel-offline-policy-v2"
     },
     "zero_window": {
       "digest": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
       "model": "",
       "officer": "",
+      "pins": {
+        "database.rows.read": {
+          "connector": "mcp:records-db",
+          "destination": "https://records.site-a.test:443/mcp",
+          "schema_digest": "68fd253fc4ee80a44280bc26fc246191094c4ae1656f756cbb03a17803ac1876"
+        },
+        "ticket.create": {
+          "connector": "mcp:ticket-desk",
+          "destination": "https://tickets.site-a.test:443/mcp",
+          "schema_digest": "c9eddc0856509c0fcc184457176e2af6ffb532e0753037f217d0351a2666b8d3"
+        }
+      },
       "provider": "",
       "rules": [
         {
@@ -558,10 +606,10 @@
           "type": "object"
         }
       },
-      "version": "keel-offline-policy-v1"
+      "version": "keel-offline-policy-v2"
     }
   },
-  "policy_version": "keel-offline-policy-v1",
+  "policy_version": "keel-offline-policy-v2",
   "profile": "product",
   "rate_rule": "a throttle rule counts earlier allowed entries whose upper_time >= lower_time - window_ms; a rule with window_ms <= 0 or limit <= 0 always throttles"
 }

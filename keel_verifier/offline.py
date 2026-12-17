@@ -24,6 +24,7 @@ import hashlib
 import json
 from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping
+from urllib.parse import urlsplit
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -42,7 +43,9 @@ from .inspection import (
 from .inspection_offline import MAX_ARGUMENT_BYTES, PRODUCT, outcome, valid_schema
 
 LEASE_V2 = "inspection.lease.v2"
-POLICY_VERSION = "keel-offline-policy-v1"
+POLICY_VERSION = "keel-offline-policy-v1"  # no tool pins (before D18)
+PINNED_POLICY_VERSION = "keel-offline-policy-v2"  # pins each tool's connector, schema and destination (D18)
+POLICY_VERSIONS = (POLICY_VERSION, PINNED_POLICY_VERSION)
 OPERATION = "tool.call"
 ISSUER_PURPOSE = "permit_binding_signing"
 LEASE_CLAIM = "offline.lease.v1"
@@ -79,6 +82,7 @@ LEASE_FIELDS = frozenset({
 })
 OPTIONAL_LEASE_FIELDS = frozenset({"parent_lease_id"})
 OFFLINE_POLICY_FIELDS = frozenset({"version", "digest", "model", "provider", "officer", "rules", "schemas"})
+PIN_FIELDS = frozenset({"connector", "schema_digest", "destination"})
 ALLOCATION_FIELDS = frozenset({"allocation_id", "parent_allocation_id", "cap_usd_micros", "cap_calls"})
 HOLD_FIELDS = frozenset({"usd_micros", "calls"})
 
@@ -243,11 +247,16 @@ def _verify_lease_v2(bundle: Mapping[str, Any], keys: list, result: dict) -> Non
                          "lease signature does not verify against the named Keel key") from None
     result.update(lease=lease, issuer_key=key)
     _check_lease_shape(lease)
+    result["tools_pinned"] = lease["offline_policy"]["version"] == PINNED_POLICY_VERSION
     _verify_status(bundle["status"], lease, key)
     _verify_grant(bundle["edge"], lease, keys)
     if lease["hold"]["usd_micros"] > 0:
         raise _insufficient("OFFLINE_LEASE_PRICED_MODE_UNSUPPORTED",
                             "lease holds money; this verifier checks calls-only leases (D9)")
+    if not result["tools_pinned"]:
+        raise _insufficient("OFFLINE_LEASE_TOOLS_NOT_PINNED",
+                            f"lease policy is {POLICY_VERSION}: its tools are not pinned to a connector, schema "
+                            "and destination (D18)")
 
 
 def _condition_valid(node: Any, depth: int = 0) -> bool:
@@ -316,14 +325,18 @@ def _check_lease_shape(lease: Mapping[str, Any]) -> None:
     _check(type(sources) is list and bool(sources) and all(_text(item) for item in sources)
            and len(set(sources)) == len(sources), bad, "sources must be unique labels")
     offline = lease["offline_policy"]
-    _check(isinstance(offline, Mapping) and set(offline) == OFFLINE_POLICY_FIELDS, bad,
+    _check(isinstance(offline, Mapping) and offline.get("version") in POLICY_VERSIONS,
+           "OFFLINE_LEASE_POLICY_MISMATCH", f"offline_policy version must be one of {list(POLICY_VERSIONS)}")
+    pinned = offline["version"] == PINNED_POLICY_VERSION
+    # A v1 policy carries no pins; a v2 policy without them is reported by _check_pins.
+    _check(set(offline) - ({"pins"} if pinned else set()) == OFFLINE_POLICY_FIELDS, bad,
            "offline_policy has the wrong fields")
-    _check(offline["version"] == POLICY_VERSION, "OFFLINE_LEASE_POLICY_MISMATCH",
-           f"offline_policy version must be {POLICY_VERSION}")
     _check(offline["digest"] == lease["policy"], "OFFLINE_LEASE_POLICY_MISMATCH",
            "lease policy digest differs from the policy it carries")
     _check(isinstance(offline["schemas"], Mapping) and set(offline["schemas"]) == set(records),
            "OFFLINE_LEASE_POLICY_MISMATCH", "pinned schemas must name exactly the lease's tools")
+    if pinned:
+        _check_pins(offline, records)
     _check(offline["officer"] == "", "OFFLINE_LEASE_POLICY_MISMATCH",
            "a lease v2 carries no on-site approver")
     _check(all(type(offline[name]) is str for name in ("model", "provider")), bad,
@@ -353,6 +366,57 @@ def _check_lease_shape(lease: Mapping[str, Any]) -> None:
     if "parent_lease_id" in lease:
         _check(_text(lease["parent_lease_id"]) and lease["parent_lease_id"] != lease["id"], bad,
                "parent_lease_id must name a different lease")
+
+
+def _normalized_destination(raw: str) -> str | None:
+    """The normal form keel-sidecar's NormalizeDestination gives: scheme://host:port/path.
+
+    Lower-case http or https scheme and host, an explicit port (80 or 443 by default), the path
+    as given or "/" when empty. User info, a query or a fragment is refused (None).
+    """
+
+    if any(char in raw for char in "?#@") or any(char.isspace() for char in raw):
+        return None
+    try:
+        parts = urlsplit(raw)
+        port = parts.port
+    except ValueError:
+        return None
+    scheme, host = parts.scheme.lower(), (parts.hostname or "").lower()
+    if scheme not in {"http", "https"} or not host:
+        return None
+    if ":" in host:
+        host = f"[{host}]"
+    return f"{scheme}://{host}:{port or {'http': 80, 'https': 443}[scheme]}{parts.path or '/'}"
+
+
+def _destination_valid(value: Any) -> bool:
+    """D18, read strictly: the pin is already in normal form, so allow entries can copy it verbatim."""
+
+    return _text(value) and _normalized_destination(value) == value
+
+
+def _check_pins(offline: Mapping[str, Any], records: list) -> None:
+    """D18: each tool the lease names is pinned to a connector, its schema's digest and a destination.
+
+    Read strictly, as the enforcer (keel-sidecar 07f14ea) does: the pins name exactly the lease's
+    tools, each pin has exactly these three fields, every value is a non-empty string, the
+    destination is a normalised http or https URL, and schema_digest is the lowercase sha256 hex
+    of the RFC 8785 bytes of the schema the lease carries for that tool.
+    """
+
+    pins = offline.get("pins")
+    bad = "OFFLINE_LEASE_PIN_INVALID"
+    _check(isinstance(pins, Mapping) and set(pins) == set(records), bad, "pins must name exactly the lease's tools")
+    for name in records:
+        pin = pins[name]
+        _check(isinstance(pin, Mapping) and set(pin) == PIN_FIELDS and all(_text(pin[field]) for field in PIN_FIELDS),
+               bad, f"the pin for {name} must hold a connector, schema_digest and destination")
+        _check(_destination_valid(pin["destination"]), bad,
+               f"the pin for {name} names a destination that is not a normalised http or https URL "
+               "(scheme://host:port/path, lower case, explicit port)")
+        _check(pin["schema_digest"] == digest(offline["schemas"][name]), bad,
+               f"the pin for {name} names another schema than the lease carries")
 
 
 def _verify_status(envelope: Any, lease: Mapping[str, Any], key: str) -> None:
@@ -565,6 +629,13 @@ def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mappi
             _check(expected == "allow" and rule is not None and rule["index"] == decision.get("rule_index"),
                    "OFFLINE_JOURNAL_DECISION_NOT_GIVEN",
                    f"entry {sequence} allows a call the lease's policy does not allow")
+            pins = lease["offline_policy"].get("pins")
+            if pins is not None:
+                # D18: the enforcer writes the pin it forwarded under into every allow.
+                pin = pins[request["record"]]
+                _check(decision.get("destination") == pin["destination"]
+                       and decision.get("schema_digest") == pin["schema_digest"], "OFFLINE_JOURNAL_PIN_MISMATCH",
+                       f"entry {sequence} allows {request['record']} without its pinned destination and schema")
             cost = decision.get("cost_usd_micros")
             _check(_int(cost) and cost == prices[request["record"]], "OFFLINE_JOURNAL_COST_INVALID",
                    f"entry {sequence} charges a cost other than the lease's price")

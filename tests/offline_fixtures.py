@@ -18,7 +18,7 @@ import rfc8785
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from keel_verifier import inspection
-from keel_verifier.offline import LEASE_V2, POLICY_VERSION
+from keel_verifier.offline import LEASE_V2, PINNED_POLICY_VERSION, POLICY_VERSION
 
 PROJECT = "7a1d0c2e-0000-4000-8000-000000000001"
 ROOT_ALLOCATION = "7a1d0c2e-0000-4000-8000-0000000000a1"
@@ -70,9 +70,28 @@ PRICES = {"database.rows.read": 0, "ticket.create": 0}  # calls only (D9)
 POLICY_DIGEST = hashlib.sha256(b"source policy document for the offline vectors").hexdigest()
 
 
-def offline_policy(rules: list | None = None) -> dict[str, Any]:
-    return {"version": POLICY_VERSION, "digest": POLICY_DIGEST, "model": "", "provider": "", "officer": "",
-            "rules": deepcopy(RULES if rules is None else rules), "schemas": deepcopy(TOOL_SCHEMAS)}
+CONNECTORS = {"database.rows.read": "mcp:records-db", "ticket.create": "mcp:ticket-desk"}
+DESTINATIONS = {"database.rows.read": "https://records.site-a.test:443/mcp",
+                "ticket.create": "https://tickets.site-a.test:443/mcp"}
+
+
+def pins(schemas: dict[str, Any] | None = None) -> dict[str, dict[str, str]]:
+    """D18 pins: each tool's connector, the digest of its pinned schema, and its destination."""
+
+    schemas = TOOL_SCHEMAS if schemas is None else schemas
+    return {name: {"connector": CONNECTORS[name], "schema_digest": inspection.digest(schemas[name]),
+                   "destination": DESTINATIONS[name]} for name in sorted(schemas)}
+
+
+def offline_policy(rules: list | None = None, *, pinned: bool = True) -> dict[str, Any]:
+    """The compiled policy: keel-offline-policy-v2 with pins (D18), or v1 without them."""
+
+    policy = {"version": PINNED_POLICY_VERSION if pinned else POLICY_VERSION, "digest": POLICY_DIGEST,
+              "model": "", "provider": "", "officer": "",
+              "rules": deepcopy(RULES if rules is None else rules), "schemas": deepcopy(TOOL_SCHEMAS)}
+    if pinned:
+        policy["pins"] = pins()
+    return policy
 
 
 def private(name: str) -> Ed25519PrivateKey:
@@ -130,7 +149,8 @@ def grant(*, signer: str = "issuer") -> dict[str, Any]:
 
 
 def lease_payload(*, uses: int = 5, hold_money: int = 0, anchor: str = "tpm", lease_id: str = LEASE_ID,
-                  rules: list | None = None, edge: dict | None = None, cap_calls: int | None = None) -> dict[str, Any]:
+                  rules: list | None = None, edge: dict | None = None, cap_calls: int | None = None,
+                  pinned: bool = True) -> dict[str, Any]:
     edge = edge or grant()
     return {
         "type": LEASE_V2, "id": lease_id, "project": PROJECT, "issuer_key_id": key_id("issuer"),
@@ -141,7 +161,7 @@ def lease_payload(*, uses: int = 5, hold_money: int = 0, anchor: str = "tpm", le
         "uses": uses, "not_before": NOT_BEFORE, "expires": EXPIRES, "issued_at": NOT_BEFORE,
         "policy": POLICY_DIGEST, "policy_source_version": None,
         "records": sorted(TOOL_SCHEMAS), "sources": ["site-a"], "review_required": False,
-        "audit_required": True, "offline_policy": offline_policy(rules),
+        "audit_required": True, "offline_policy": offline_policy(rules, pinned=pinned),
         "allocation": {"allocation_id": SLICE, "parent_allocation_id": ROOT_ALLOCATION,
                        "cap_usd_micros": 50_000, "cap_calls": uses if cap_calls is None else cap_calls},
         "hold": {"usd_micros": hold_money, "calls": uses}, "prices_usd_micros": dict(PRICES),
@@ -206,15 +226,27 @@ class Journal:
         return {"request": body, "request_digest": inspection.request_digest(body), "proof_valid": True}
 
     def allow(self, record: str, arguments: Any, *, at: int, rule_index: int = 0, cost: int | None = None,
-              request_id: str | None = None) -> dict[str, Any]:
+              request_id: str | None = None, pin: dict[str, Any] | None = None) -> dict[str, Any]:
+        """An allow entry. ``pin`` replaces the pin fields written (a None value leaves that field out)."""
+
         fields = self._request_fields(record, arguments, request_id or f"call-{len(self.entries) + 1}")
+        written = dict(pin) if pin is not None else None
+        pin = self.lease["offline_policy"].get("pins", {}).get(record)
+        if pin is not None:  # D18: the enforcer writes the pin it forwarded under
+            fields.update(destination=pin["destination"], schema_digest=pin["schema_digest"])
+        for field, value in (written or {}).items():
+            fields.pop(field, None)
+            if value is not None:
+                fields[field] = value
         return self._append({**fields, "decision": "allow", "reason": "eligible", "rule_index": rule_index,
                              "cost_usd_micros": PRICES[record] if cost is None else cost,
                              "lower_time": at, "upper_time": at + 500, "deadline": at + 60_000}, charge=1)
 
     def refuse(self, kind: str, reason: str, record: str, arguments: Any, *, at: int,
-               rule_index: int | None = None, request_id: str | None = None) -> dict[str, Any]:
+               rule_index: int | None = None, request_id: str | None = None,
+               proof_valid: bool = True) -> dict[str, Any]:
         fields = self._request_fields(record, arguments, request_id or f"call-{len(self.entries) + 1}")
+        fields["proof_valid"] = proof_valid
         if rule_index is not None:
             fields["rule_index"] = rule_index
         return self._append({**fields, "decision": kind, "reason": reason, "lower_time": at, "upper_time": at + 500})
