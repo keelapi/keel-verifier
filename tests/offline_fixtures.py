@@ -276,10 +276,22 @@ class Ledger:
                        "amount": amount, "unit": unit, "is_active": transition == "reserve",
                        "idempotency_key": f"offline-lease:{lease_id}:{transition}:{unit}"})
 
-    def spend(self, key: str, money: int, calls: int = 1, *, agent: str = HOLDER) -> dict[str, Any]:
+    def spend(self, key: str, money: int, calls: int = 1, *, agent: str = HOLDER,
+              marker: str | None = None) -> dict[str, Any]:
         self.slice_left = (self.slice_left[0] - money, self.slice_left[1] - calls)
-        return self._partition("spend", SLICE, ROOT_ALLOCATION, agent, (money, calls), self.parent_left,
-                               self.slice_left, key=key)
+        row = self._partition("spend", SLICE, ROOT_ALLOCATION, agent, (money, calls), self.parent_left,
+                              self.slice_left, key=key)
+        if marker is not None:  # keel-api names which close wrote a remainder charge in reservation_id
+            row["reservation_id"] = marker
+            row.pop("event_hash")
+            row["event_hash"] = _digest(row)
+        return row
+
+    def close_charge(self, lease_id: str, calls: int, kind: str | None) -> dict[str, Any]:
+        """The remainder charge of a close: kind "closed", "unreported", or None (a ledger before the marker)."""
+
+        marker = None if kind is None else f"offline-lease:{lease_id}:{kind}"
+        return self.spend(f"offline-lease:{lease_id}:unreported", 0, calls, marker=marker)
 
     def online_spend(self, calls: int, money: int = 0) -> dict[str, Any]:
         """An online spend as keel-api signs it: calls via the agent counter, money via a settlement."""

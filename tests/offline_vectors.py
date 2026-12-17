@@ -215,8 +215,35 @@ def _d15_export(name: str, note: str, expected: tuple[str, str], *, before=None,
             "expected": {"verdict": expected[0], "reason_code": expected[1]}}
 
 
+def _close_case(name: str, note: str, expected: tuple[str, str], state: str | None, *, anchor: str = "tpm",
+                kind: str | None = "closed", end_journal: bool = True, charge_all: bool = True,
+                marker: str | None = None) -> dict:
+    """A lease that allowed two calls and whose close charged the other three (D8, D14)."""
+
+    bundle = fx.lease_bundle(fx.lease_payload(anchor=anchor))
+    lease = bundle["lease"]["payload"]
+    journal = fx.Journal(lease)
+    ledger = fx.Ledger()
+    ledger.hold("reserve", lease["id"], 0, 5)
+    first = journal.allow("database.rows.read", {"table": "orders", "row_limit": 10}, at=T + 10_000)
+    second = journal.allow("ticket.create", {"title": "restock"}, at=T + 20_000)
+    if end_journal:
+        journal.install_revocation(at=T + 40_000)
+    ledger.settle(first)
+    if charge_all:
+        ledger.settle(second)
+    if marker is not None:
+        ledger.spend(f"offline-lease:{lease['id']}:unreported", 0, 3 if charge_all else 4, marker=marker)
+    else:
+        ledger.close_charge(lease["id"], 3 if charge_all else 4, kind)
+    expected_out = {"verdict": expected[0], "reason_code": expected[1]}
+    if state is not None:
+        expected_out["state"] = state
+    return {"name": name, "note": note, "export": fx.export([bundle], [journal], ledger), "expected": expected_out}
+
+
 def accounting() -> dict:
-    """offline.accounting.v1 on a slice a lease holds only part of (D15)."""
+    """offline.accounting.v1: online spend while a slice is leased (D15), and the two close kinds."""
 
     leased = ("disproved", "OFFLINE_ACCOUNTING_ONLINE_SPEND_WHILE_LEASED")
     matched = ("supported", "OFFLINE_ACCOUNTING_MATCHED")
@@ -246,6 +273,25 @@ def accounting() -> dict:
                         before=lambda ledger: ledger.online_spend(2)),
             _d15_export("online_spend_after_close", "online spend after the close row", matched,
                         after=lambda ledger: ledger.online_spend(2)),
+            _close_case("tpm_close_charged", "TPM close with the release setting off, marked closed",
+                        matched, "closed_remainder_charged"),
+            _close_case("file_close_charged", "file-mode close, marked closed", matched,
+                        "closed_remainder_charged", anchor="file"),
+            _close_case("admin_close_unreported_with_full_journal",
+                        "an admin's close-unreported stays closed_unreported even when the whole journal is home",
+                        matched, "closed_unreported", kind="unreported"),
+            _close_case("close_before_marker_inferred", "a ledger from before the marker: the kind is inferred",
+                        matched, "closed_remainder_charged", kind=None),
+            _close_case("closed_marker_with_uncharged_allow",
+                        "marked as a journal-home close, but an allowed entry has no charge",
+                        ("disproved", "OFFLINE_ACCOUNTING_MISSING_CHARGE"), None, charge_all=False),
+            _close_case("closed_marker_journal_without_end",
+                        "marked as a journal-home close, but the exported journal does not end with the revocation",
+                        ("insufficient_evidence", "OFFLINE_ACCOUNTING_CLOSE_KIND_UNSUPPORTED"), None,
+                        end_journal=False),
+            _close_case("close_marker_names_another_lease", "the close charge is marked for another lease",
+                        ("disproved", "OFFLINE_ACCOUNTING_CLOSE_KIND_UNKNOWN"), None,
+                        marker="offline-lease:7a1d0c2e-0000-4000-8000-0000000000f9:closed"),
         ],
     }
 

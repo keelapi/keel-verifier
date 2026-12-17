@@ -681,6 +681,12 @@ instead. It prints three claims:
   reservation, online spend or helper slice on that slice is disproved, even on the
   part the lease does not hold. Settling a reservation made before the lease is
   allowed.
+  A close that charges the remainder (file mode, or TPM with the release setting
+  off) reports `closed_remainder_charged`; an admin close-unreported reports
+  `closed_unreported`. Keel names the close kind in the charge's signed
+  `reservation_id` (`offline-lease:<id>:closed` or `offline-lease:<id>:unreported`).
+  A charge without that marker, from an older ledger, is classed from the journal,
+  and `close_kind_source` says which was used.
 
 A journal shows what the site's enforcer key signed. It does not show that the
 site was honest, or that a call's effect happened. Exit code 0 means every claim is

@@ -902,10 +902,16 @@ def test_grant_amount_beyond_safe_integers_fails_closed(name):
 @pytest.mark.parametrize("case", json.loads((VECTORS / "accounting.json").read_text())["cases"],
                          ids=lambda case: case["name"])
 def test_accounting_vectors(case, tmp_path):
-    claims = _claims(_verify(case["export"], tmp_path))
+    result = _verify(case["export"], tmp_path)
+    claims = _claims(result)
     assert claims["offline.lease.v1"]["verdict"] == "supported"
     [subject] = claims["offline.accounting.v1"]["subjects"]
-    assert {"verdict": subject["verdict"], "reason_code": subject["reason_code"]} == case["expected"]
+    expected = dict(case["expected"])
+    state = expected.pop("state", None)
+    assert {"verdict": subject["verdict"], "reason_code": subject["reason_code"]} == expected
+    if state is not None:
+        [detail] = result["leases"]
+        assert detail["state"] == state
 
 
 def _partial_lease():
@@ -958,3 +964,46 @@ def test_prior_reservation_does_not_cover_a_calls_spend(tmp_path):
     _close(lease, journal, ledger)
     subject = _claims(_verify(fx.export([bundle], [journal], ledger), tmp_path))["offline.accounting.v1"]["subjects"][0]
     assert subject["reason_code"] == "OFFLINE_ACCOUNTING_ONLINE_SPEND_WHILE_LEASED"
+
+
+# --- The two close kinds: a charged close and an admin close-unreported ------
+
+
+def _marked_close(kind, *, anchor="tpm"):
+    bundle, journal, _ = fx.closed_scenario(anchor=anchor)
+    ledger = fx.Ledger()
+    ledger.hold("reserve", fx.LEASE_ID, 0, 5)
+    for entry in journal.entries:
+        if entry["payload"]["decision"] == "allow":
+            ledger.settle(entry)
+    ledger.close_charge(fx.LEASE_ID, 3, kind)
+    return bundle, journal, ledger
+
+
+@pytest.mark.parametrize("anchor", ["tpm", "file"])
+def test_marked_closes_are_told_apart_from_signed_data(anchor, tmp_path):
+    for kind, state in (("closed", "closed_remainder_charged"), ("unreported", "closed_unreported")):
+        bundle, journal, ledger = _marked_close(kind, anchor=anchor)
+        result = _verify(fx.export([bundle], [journal], ledger), tmp_path)
+        assert _claims(result)["offline.accounting.v1"]["verdict"] == "supported"
+        detail, = result["leases"]
+        assert (detail["state"], detail["close_kind"], detail["close_kind_source"]) == (
+            state, kind, "signed_ledger_marker")
+        assert detail["charged_without_journal"] == {"usd_micros": 0, "calls": 3}
+
+
+def test_unmarked_close_keeps_the_journal_inference(tmp_path):
+    bundle, journal, ledger = _marked_close(None)
+    detail, = _verify(fx.export([bundle], [journal], ledger), tmp_path)["leases"]
+    assert (detail["state"], detail["close_kind_source"]) == ("closed_remainder_charged", "inferred_from_journal")
+
+
+def test_close_marker_is_covered_by_the_signed_chain(tmp_path):
+    bundle, journal, ledger = _marked_close("unreported")
+    rows = deepcopy(ledger.rows)
+    rows[-1]["reservation_id"] = f"offline-lease:{fx.LEASE_ID}:closed"  # edited after signing, chain not rebuilt
+    document = fx.export([bundle], [journal], ledger)
+    document["budget_allocation_events"] = rows
+    result = _verify(document, tmp_path)
+    assert result["ledger"]["verdict"] == "disproved"
+    assert _claims(result)["offline.accounting.v1"]["verdict"] == "disproved"

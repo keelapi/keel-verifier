@@ -60,6 +60,7 @@ MAX_SAFE_INTEGER = 2**53 - 1
 RESERVATION_PREFIX = "offline-lease:"
 SPEND_PREFIX = "inspection:"
 UNREPORTED_SUFFIX = ":unreported"
+CLOSED_MARKER = ":closed"  # reservation_id suffix of a journal-home close charge
 ANCHORS = ("tpm", "file")
 DECISIONS = ("allow", "deny", "review", "throttle", "status", "policy")
 # Refusal reasons that the lease's policy decides. Each one is replayed.
@@ -671,7 +672,8 @@ def _ledger_rows(events: list[Mapping[str, Any]]) -> tuple[dict, dict, dict]:
             if move["kind"] == "spend" and isinstance(key, str) and key.startswith((SPEND_PREFIX, RESERVATION_PREFIX)):
                 _check(key not in spends, "OFFLINE_ACCOUNTING_DUPLICATE_CHARGE", f"ledger charges {key} twice")
                 spends[key] = {"seq": event["seq"], "allocation_id": part["child_allocation_id"],
-                               "agent": part["child_agent_id"], "amount": (move["usd_micros"], move["calls"])}
+                               "agent": part["child_agent_id"], "amount": (move["usd_micros"], move["calls"]),
+                               "marker": event.get("reservation_id")}
             continue
         reservation = event.get("reservation_id")
         if event.get("transition") in {"reserve", "release"} and isinstance(reservation, str) \
@@ -748,11 +750,34 @@ def account_lease(lease: Mapping[str, Any], walk: Mapping[str, Any], spends: dic
         "settled": _pair(settled_money, settled_calls), "outstanding": _pair(),
         "charged_without_journal": _pair(), "released": _pair(*released), "history_after_close": 0,
     }
+    close_late = None
     if unreported is not None:
-        # A file-mode lease whose journal closed is charged its remainder the way close-unreported is (D14).
-        # A lease whose journal closed is charged its remainder the way close-unreported is (D14).
-        closed_charge = journal_closed and not uncharged
-        detail["state"] = "closed_remainder_charged" if closed_charge else "closed_unreported"
+        # Two closes write this charge (D8, D14). keel-api names which in the row's signed reservation_id:
+        # offline-lease:<id>:closed after the journal ended with the revocation (file mode, or TPM with the
+        # release setting off), offline-lease:<id>:unreported for an admin's close-unreported. A ledger
+        # from before the marker has none; then the kind is inferred from the journal, as before.
+        marker = unreported["marker"]
+        prefix = RESERVATION_PREFIX + lease["id"]
+        if marker is None:
+            kind = "closed" if journal_closed and not uncharged else "unreported"
+            detail["close_kind_source"] = "inferred_from_journal"
+        elif marker in (prefix + CLOSED_MARKER, prefix + UNREPORTED_SUFFIX):
+            kind = marker.removeprefix(prefix + ":")
+            detail["close_kind_source"] = "signed_ledger_marker"
+        else:
+            raise _disproved("OFFLINE_ACCOUNTING_CLOSE_KIND_UNKNOWN",
+                             f"the close charge for lease {lease['id']} is marked {marker!r}, not a close of it")
+        detail["close_kind"] = kind
+        detail["state"] = "closed_remainder_charged" if kind == "closed" else "closed_unreported"
+        if kind == "closed" and detail["close_kind_source"] == "signed_ledger_marker":
+            # Keel closed the lease as journal-home, so every allowed entry was charged before the close.
+            _check(not uncharged, "OFFLINE_ACCOUNTING_MISSING_CHARGE",
+                   f"lease {lease['id']} was closed after its journal ended, but allowed entries {uncharged} "
+                   "have no ledger charge")
+            if not journal_closed:
+                close_late = _insufficient("OFFLINE_ACCOUNTING_CLOSE_KIND_UNSUPPORTED",
+                                           f"the ledger closed lease {lease['id']} after its journal ended with the "
+                                           "revocation, but the exported journal does not show that end")
         # Calls-only (D9): every price is 0, so the money bound is 0. The min() is kept for a priced mode.
         bound_money = min(left_money, left_calls * max(lease["prices_usd_micros"].values()))
         _check(unreported["allocation_id"] == allocation and unreported["agent"] == lease["holder"]
@@ -778,6 +803,8 @@ def account_lease(lease: Mapping[str, Any], walk: Mapping[str, Any], spends: dic
     if walk["missing"]:
         late = _insufficient("OFFLINE_ACCOUNTING_JOURNAL_INCOMPLETE",
                              f"lease {lease['id']}'s journal has a gap; entries after it are not joined")
+    elif close_late is not None:
+        late = close_late
     elif detail["state"] == "journal_closed_hold_open":
         # The journal closed, so Keel should have closed the lease: freed (tpm) or charged (file) the
         # remainder. Neither is in the signed ledger, so what the remainder became is not established.
