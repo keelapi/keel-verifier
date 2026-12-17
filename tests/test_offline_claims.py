@@ -894,3 +894,67 @@ def test_grant_amount_beyond_safe_integers_fails_closed(name):
     bundle["edge"]["payload"]["budget_partition"][name] = 2**53
     result = offline.verify_lease_v2(bundle, _keys())
     assert result["verdict"] == "disproved", result
+
+
+# --- D15: no online spend on a slice while a lease on it is open ------------
+
+
+@pytest.mark.parametrize("case", json.loads((VECTORS / "accounting.json").read_text())["cases"],
+                         ids=lambda case: case["name"])
+def test_accounting_vectors(case, tmp_path):
+    claims = _claims(_verify(case["export"], tmp_path))
+    assert claims["offline.lease.v1"]["verdict"] == "supported"
+    [subject] = claims["offline.accounting.v1"]["subjects"]
+    assert {"verdict": subject["verdict"], "reason_code": subject["reason_code"]} == case["expected"]
+
+
+def _partial_lease():
+    bundle = fx.lease_bundle(fx.lease_payload(uses=2, cap_calls=5, anchor="file"))
+    lease = bundle["lease"]["payload"]
+    journal = fx.Journal(lease)
+    ledger = fx.Ledger()
+    return bundle, lease, journal, ledger
+
+
+def _close(lease, journal, ledger):
+    ledger.settle(journal.allow("database.rows.read", {"table": "orders", "row_limit": 10}, at=T + 10_000))
+    journal.install_revocation(at=T + 40_000)
+    ledger.spend(f"offline-lease:{lease['id']}:unreported", 0, 1)
+
+
+def test_online_spend_of_the_unheld_part_is_disproved(tmp_path):
+    # The Phase 5 reproduction: a 2-call lease on a 5-call slice, 3 calls spent online, then closed.
+    # The slice-wide sum cannot see it (outstanding is 0 and the slice was not overdrawn).
+    bundle, lease, journal, ledger = _partial_lease()
+    ledger.hold("reserve", lease["id"], 0, 2)
+    ledger.online_spend(3)
+    _close(lease, journal, ledger)
+    result = _verify(fx.export([bundle], [journal], ledger), tmp_path)
+    claims = _claims(result)
+    assert result["ledger"]["verdict"] == "supported"
+    assert claims["offline.accounting.v1"]["verdict"] == "disproved"
+    assert claims["offline.accounting.v1"]["subjects"][0]["reason_code"] == "OFFLINE_ACCOUNTING_ONLINE_SPEND_WHILE_LEASED"
+    assert result["totals"]["outstanding"]["calls"] == 0
+
+
+def test_one_prior_reservation_settles_only_one_spend(tmp_path):
+    bundle, lease, journal, ledger = _partial_lease()
+    ledger.permit("reserve", "permit-reservation-1", 1000)
+    ledger.hold("reserve", lease["id"], 0, 2)
+    ledger.online_spend(0, 1000)
+    ledger.permit("commit", "permit-reservation-1", 1000)
+    ledger.online_spend(0, 500)
+    _close(lease, journal, ledger)
+    subject = _claims(_verify(fx.export([bundle], [journal], ledger), tmp_path))["offline.accounting.v1"]["subjects"][0]
+    assert (subject["verdict"], subject["reason_code"]) == ("disproved", "OFFLINE_ACCOUNTING_ONLINE_SPEND_WHILE_LEASED")
+
+
+def test_prior_reservation_does_not_cover_a_calls_spend(tmp_path):
+    bundle, lease, journal, ledger = _partial_lease()
+    ledger.permit("reserve", "permit-reservation-1", 1000)
+    ledger.hold("reserve", lease["id"], 0, 2)
+    ledger.online_spend(1)
+    ledger.permit("commit", "permit-reservation-1", 0)
+    _close(lease, journal, ledger)
+    subject = _claims(_verify(fx.export([bundle], [journal], ledger), tmp_path))["offline.accounting.v1"]["subjects"][0]
+    assert subject["reason_code"] == "OFFLINE_ACCOUNTING_ONLINE_SPEND_WHILE_LEASED"

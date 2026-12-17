@@ -25,6 +25,8 @@ ROOT_ALLOCATION = "7a1d0c2e-0000-4000-8000-0000000000a1"
 SLICE = "7a1d0c2e-0000-4000-8000-0000000000a2"
 ROOT_AGENT = "7a1d0c2e-0000-4000-8000-0000000000b1"
 HOLDER = "7a1d0c2e-0000-4000-8000-0000000000b2"
+HELPER_AGENT = "7a1d0c2e-0000-4000-8000-0000000000b3"
+HELPER_SLICE = "7a1d0c2e-0000-4000-8000-0000000000a3"
 ORG_USER = "7a1d0c2e-0000-4000-8000-0000000000c1"
 ENFORCER = "7a1d0c2e-0000-4000-8000-0000000000d1"
 ENVELOPE = "7a1d0c2e-0000-4000-8000-0000000000e1"
@@ -127,8 +129,8 @@ def grant(*, signer: str = "issuer") -> dict[str, Any]:
     return envelope
 
 
-def lease_payload(*, uses: int = 5, hold_money: int = 0, anchor: str = "tpm",
-                  lease_id: str = LEASE_ID, rules: list | None = None, edge: dict | None = None) -> dict[str, Any]:
+def lease_payload(*, uses: int = 5, hold_money: int = 0, anchor: str = "tpm", lease_id: str = LEASE_ID,
+                  rules: list | None = None, edge: dict | None = None, cap_calls: int | None = None) -> dict[str, Any]:
     edge = edge or grant()
     return {
         "type": LEASE_V2, "id": lease_id, "project": PROJECT, "issuer_key_id": key_id("issuer"),
@@ -141,7 +143,7 @@ def lease_payload(*, uses: int = 5, hold_money: int = 0, anchor: str = "tpm",
         "records": sorted(TOOL_SCHEMAS), "sources": ["site-a"], "review_required": False,
         "audit_required": True, "offline_policy": offline_policy(rules),
         "allocation": {"allocation_id": SLICE, "parent_allocation_id": ROOT_ALLOCATION,
-                       "cap_usd_micros": 50_000, "cap_calls": uses},
+                       "cap_usd_micros": 50_000, "cap_calls": uses if cap_calls is None else cap_calls},
         "hold": {"usd_micros": hold_money, "calls": uses}, "prices_usd_micros": dict(PRICES),
     }
 
@@ -278,6 +280,29 @@ class Ledger:
         self.slice_left = (self.slice_left[0] - money, self.slice_left[1] - calls)
         return self._partition("spend", SLICE, ROOT_ALLOCATION, agent, (money, calls), self.parent_left,
                                self.slice_left, key=key)
+
+    def online_spend(self, calls: int, money: int = 0) -> dict[str, Any]:
+        """An online spend as keel-api signs it: calls via the agent counter, money via a settlement."""
+
+        kind = "calls" if calls else "money"
+        return self.spend(f"r4-ledger:partition-spend-{kind}:{SLICE}:{len(self.rows)}", money, calls)
+
+    def permit(self, transition: str, reservation_id: str, amount: int) -> dict[str, Any]:
+        """An online Permit's reserve or commit row on the slice."""
+
+        return self._row({"allocation_id": SLICE, "reservation_id": reservation_id, "transition": transition,
+                          "metric": f"permit_{transition}", "amount": amount, "unit": "usd_micros",
+                          "idempotency_key": f"r4-ledger:permit:{reservation_id}:{transition}:{len(self.rows)}"})
+
+    def carve(self, helper: str, moved: tuple[int, int]) -> dict[str, Any]:
+        """A helper slice carved out of the holder's slice."""
+
+        self.slice_left = (self.slice_left[0] - moved[0], self.slice_left[1] - moved[1])
+        row = self._partition("allocate", helper, SLICE, HELPER_AGENT, moved, self.slice_left, moved, key=f"carve:{helper}")
+        row["conservation"]["parent_agent_id"] = HOLDER
+        row.pop("event_hash")
+        row["event_hash"] = _digest(row)
+        return row
 
     def settle(self, envelope: dict[str, Any]) -> dict[str, Any]:
         return self.spend("inspection:" + inspection.digest(envelope), envelope["payload"]["cost_usd_micros"])

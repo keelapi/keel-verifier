@@ -676,7 +676,11 @@ instead. It prints three claims:
   `file` lease is charged its remainder, and a release of its calls is disproved. A
   closed journal whose remainder the ledger neither frees nor charges is
   `insufficient_evidence`. The outstanding amounts of every lease on a slice must
-  together fit the slice's signed remainder.
+  together fit the slice's signed remainder. A lease may hold only part of a slice,
+  so while a lease is open (from its hold to its close in the ledger) any online
+  reservation, online spend or helper slice on that slice is disproved, even on the
+  part the lease does not hold. Settling a reservation made before the lease is
+  allowed.
 
 A journal shows what the site's enforcer key signed. It does not show that the
 site was honest, or that a call's effect happened. Exit code 0 means every claim is

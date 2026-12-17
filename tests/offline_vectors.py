@@ -192,6 +192,64 @@ def requests() -> dict:
     }
 
 
+def _d15_export(name: str, note: str, expected: tuple[str, str], *, before=None, during=None,
+                after=None, close: bool = True) -> dict:
+    """A 2-call file-mode lease on a 5-call slice (D15), with online ledger rows around it."""
+
+    bundle = fx.lease_bundle(fx.lease_payload(uses=2, cap_calls=5, anchor="file"))
+    lease = bundle["lease"]["payload"]
+    journal = fx.Journal(lease)
+    ledger = fx.Ledger()
+    if before:
+        before(ledger)
+    ledger.hold("reserve", lease["id"], 0, 2)
+    if during:
+        during(ledger)
+    ledger.settle(journal.allow("database.rows.read", {"table": "orders", "row_limit": 10}, at=T + 10_000))
+    if close:
+        journal.install_revocation(at=T + 40_000)
+        ledger.spend(f"offline-lease:{lease['id']}:unreported", 0, 1)
+    if after:
+        after(ledger)
+    return {"name": name, "note": note, "export": fx.export([bundle], [journal], ledger),
+            "expected": {"verdict": expected[0], "reason_code": expected[1]}}
+
+
+def accounting() -> dict:
+    """offline.accounting.v1 on a slice a lease holds only part of (D15)."""
+
+    leased = ("disproved", "OFFLINE_ACCOUNTING_ONLINE_SPEND_WHILE_LEASED")
+    matched = ("supported", "OFFLINE_ACCOUNTING_MATCHED")
+    reservation = "permit-reservation-1"
+    return {
+        "claim": "offline.accounting.v1",
+        "issuer_manifest": fx.manifest(),
+        "cases": [
+            _d15_export("online_calls_spent_while_leased", "3 calls spent online between the hold and the close",
+                        leased, during=lambda ledger: ledger.online_spend(3)),
+            _d15_export("online_spend_while_lease_still_open", "the lease never closed, so it is still open",
+                        leased, during=lambda ledger: ledger.online_spend(1), close=False),
+            _d15_export("online_reservation_while_leased", "a Permit reserved the slice while it was leased",
+                        leased, during=lambda ledger: ledger.permit("reserve", reservation, 1000)),
+            _d15_export("helper_carved_while_leased", "a helper slice carved from the leased slice",
+                        leased, during=lambda ledger: ledger.carve(fx.HELPER_SLICE, (1000, 1))),
+            _d15_export("money_settled_without_prior_reservation",
+                        "a money spend while leased, with no reservation made before the lease",
+                        leased, during=lambda ledger: (ledger.online_spend(0, 1000),
+                                                       ledger.permit("commit", reservation, 1000))),
+            _d15_export("settles_reservation_made_before_lease",
+                        "a Permit reserved before the lease settles while it is open; keel-api allows this",
+                        matched, before=lambda ledger: ledger.permit("reserve", reservation, 1000),
+                        during=lambda ledger: (ledger.online_spend(0, 1000),
+                                               ledger.permit("commit", reservation, 1000))),
+            _d15_export("online_spend_before_lease", "online spend before the hold", matched,
+                        before=lambda ledger: ledger.online_spend(2)),
+            _d15_export("online_spend_after_close", "online spend after the close row", matched,
+                        after=lambda ledger: ledger.online_spend(2)),
+        ],
+    }
+
+
 def keys() -> dict:
     return {"note": "Test keys only. Each private key is the seed byte repeated 32 times.",
             "keys": {name: {"seed_byte": seed, "public_key": fx.public(name), "key_id": fx.key_id(name)}
@@ -204,7 +262,8 @@ def render(value) -> bytes:
 
 def build() -> dict[str, bytes]:
     files = {"keys.json": render(keys()), "leases.json": render(leases()),
-             "requests.json": render(requests()), "decisions.json": render(decisions())}
+             "requests.json": render(requests()), "decisions.json": render(decisions()),
+             "accounting.json": render(accounting())}
     files["digests.json"] = render({
         "description": "Shared offline enforcement vectors. Pin this file's digest; it pins the others.",
         "files": {name: hashlib.sha256(data).hexdigest() for name, data in sorted(files.items())},

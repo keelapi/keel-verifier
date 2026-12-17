@@ -790,6 +790,66 @@ def account_lease(lease: Mapping[str, Any], walk: Mapping[str, Any], spends: dic
     return detail, late
 
 
+def _online(reservation: Any) -> bool:
+    return isinstance(reservation, str) and not reservation.startswith(RESERVATION_PREFIX)
+
+
+def check_online_spend(lease: Mapping[str, Any], events: list[Mapping[str, Any]]) -> None:
+    """No online reservation, spend or helper carve lands on the slice while the lease is open (D15).
+
+    The lease is open from its first reserve row to its last close row (a release or the
+    ``:unreported`` charge); with no close row it is still open at the ledger's end. A lease may
+    hold only part of a slice, so the slice-wide sum cannot see online spend of the rest.
+    Settling a reservation made before the lease is allowed: a money-only spend paired with a
+    ``commit`` row, inside the window, for a reservation whose ``reserve`` row precedes the lease.
+    """
+
+    allocation = lease["allocation"]["allocation_id"]
+    reservation = RESERVATION_PREFIX + lease["id"]
+    rows = sorted(events, key=lambda row: row["seq"])
+    start = min((row["seq"] for row in rows if row.get("transition") == "reserve"
+                 and row.get("reservation_id") == reservation), default=None)
+    if start is None:
+        return  # no hold in the ledger; account_lease reports it
+    closes = [row["seq"] for row in rows
+              if (row.get("transition") == "release" and row.get("reservation_id") == reservation)
+              or row.get("idempotency_key") == reservation + UNREPORTED_SUFFIX]
+    end = max(closes, default=None)
+    reserved_before = {row.get("reservation_id") for row in rows
+                       if row["seq"] < start and row.get("transition") == "reserve"
+                       and row.get("allocation_id") == allocation and _online(row.get("reservation_id"))}
+    settled: list[Any] = []  # reservations made before the lease, committed while it was open
+    online: list[tuple[int, str, tuple[Any, Any]]] = []
+    for row in rows:
+        if row["seq"] <= start or (end is not None and row["seq"] >= end):
+            continue
+        part = row.get("conservation")
+        if isinstance(part, Mapping) and part.get("version") == "keel.budget_partition_event.v2":
+            move = part.get("movement") or {}
+            key = row.get("idempotency_key")
+            if move.get("kind") == "spend" and part.get("child_allocation_id") == allocation \
+                    and not (isinstance(key, str) and key.startswith((SPEND_PREFIX, RESERVATION_PREFIX))):
+                online.append((row["seq"], "spend", (move.get("usd_micros"), move.get("calls"))))
+            elif move.get("kind") == "allocate" and part.get("parent_allocation_id") == allocation:
+                online.append((row["seq"], "carve", (move.get("usd_micros"), move.get("calls"))))
+            continue
+        if row.get("allocation_id") != allocation or not _online(row.get("reservation_id")):
+            continue
+        if row.get("transition") == "reserve":
+            online.append((row["seq"], "reserve", (row.get("amount"), None)))
+        elif row.get("transition") == "commit" and row.get("reservation_id") in reserved_before \
+                and row.get("reservation_id") not in settled:
+            settled.append(row.get("reservation_id"))
+    unexplained = []
+    for seq, kind, (money, calls) in online:
+        if kind == "spend" and calls == 0 and settled:
+            settled.pop(0)  # one settlement of a pre-lease reservation pays for one money spend
+            continue
+        unexplained.append(f"{kind} at seq {seq}")
+    _check(not unexplained, "OFFLINE_ACCOUNTING_ONLINE_SPEND_WHILE_LEASED",
+           f"slice {allocation} was spent online while lease {lease['id']} was open: {', '.join(unexplained)}")
+
+
 def _reserved_by_lease(holds: dict, spends: dict) -> dict[str, tuple[str | None, tuple[int, int], bool]]:
     """Every lease the ledger holds: (slice, held amounts, whether a close row ended the hold)."""
 
@@ -1026,6 +1086,10 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
                 except Finding as finding:
                     results.append((lease, lease_id, None, finding))
                     continue
+                try:
+                    check_online_spend(lease, events)
+                except Finding as finding:
+                    late = finding  # D15: the slice was spent online while the lease was open
                 results.append((lease, lease_id, detail, late))
             _check_slices(results, reserved, remainders)
             for _lease, lease_id, detail, finding in results:
