@@ -1,0 +1,1471 @@
+{
+  "cases": [
+    {
+      "evidence": {
+        "artifact_type": "permit_decision_binding",
+        "artifact_version": "permit.decision.v1",
+        "binding_canonical_hash": "a8dab144f6747933ecce4418b367df81301eecfb43b3c5053c344907d0da23c9",
+        "binding_issued_at": "2026-11-13T10:00:00+00:00",
+        "binding_signature": "ed25519:YTMkZ0BAk58WKNPf8Pjt6LwyfdJcuJhX03lE38fn/xIz2NXnDbAE0azv2BnktgJ8K7ijz7ROmEEcdiBVYSq3Aw==",
+        "canonical_payload": {
+          "account_id": "50000000-0000-4000-8000-000000000001",
+          "action_name": "identity.group_access.grant",
+          "authority_chain_digest": null,
+          "authority_delta": null,
+          "binding_key_id": "5bf6e3f72a2ea8d9",
+          "binding_project_anchor_hash": null,
+          "binding_session_event_hash": null,
+          "binding_session_id": null,
+          "binding_version": "v10",
+          "constraints": null,
+          "decision": "allow",
+          "decision_context": {
+            "approval": {
+              "source": "within_policy"
+            },
+            "authority": {
+              "issuer": "keel-api",
+              "key_id": "5bf6e3f72a2ea8d9",
+              "kind": "keel_decision_signature",
+              "reference": "enclosing_permit"
+            },
+            "connection": {
+              "path": "hosted"
+            },
+            "context_version": "keel.permit_decision_context.v2",
+            "environment": {
+              "credential_class": {
+                "reported_by": "issuer",
+                "value": "unknown"
+              },
+              "deployment_class": {
+                "reported_by": "issuer",
+                "value": "production"
+              },
+              "project_mode": {
+                "reported_by": "issuer",
+                "value": "live"
+              }
+            },
+            "evaluated_by": {
+              "deployment": "prod-us-1",
+              "kind": "hosted_service"
+            },
+            "mode": "online",
+            "policy_reference": {
+              "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "policy_id": "pol_7f3a",
+              "policy_revision": 12
+            },
+            "record_purpose": "authorization",
+            "software": {
+              "assurance": "self_reported",
+              "component": "hosted_decision_service",
+              "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "reported_by": "issuer",
+              "version": "2026.12.3"
+            },
+            "status": {
+              "accounting": "counted",
+              "disposition": "allow",
+              "effective_result": "allowed"
+            },
+            "time": {
+              "decision": {
+                "decided_at": "2026-12-17T14:02:11.482Z",
+                "kind": "decision_time"
+              },
+              "recorded_at": "2026-12-17T14:02:11.519Z"
+            }
+          },
+          "delegation_policy_hash": null,
+          "exact_action": null,
+          "expires_at": "2026-11-13T10:05:00+00:00",
+          "final_request_hash": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+          "inherits_from": null,
+          "is_dry_run": false,
+          "issued_at": "2026-11-13T10:00:00+00:00",
+          "model": "okta",
+          "operation": "identity.group_access.grant",
+          "org_id": null,
+          "parent_permit_id": null,
+          "permit_chain_role": "session_root",
+          "permit_id": "10000000-0000-4000-8000-0000000005a8",
+          "policy_id": "policy_okta_grants",
+          "policy_snapshot_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "policy_version": "2026-11-13",
+          "project_id": "00000000-0000-0000-0000-000000000041",
+          "provider": "mcp",
+          "quota_reservation_id": null,
+          "reason": "policy_allow",
+          "request_fingerprint": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "resource_attributes_canonical_hash": "b745abe0e3f5a2c338dfd09a4fbd7e7dc3a98f08bc9150a5d366a2662721f307",
+          "routing": null,
+          "spend_scope_hash": null,
+          "standing_approval_version_id": null,
+          "subject_id": "40000000-0000-4000-8000-000000000007",
+          "subject_type": "agent",
+          "terms_digest": null
+        },
+        "resource_attributes_json": {
+          "connector_identity": "okta",
+          "operation": "identity.group_access.grant"
+        }
+      },
+      "expected": {
+        "decision_context": "recorded",
+        "reason_code": "PERMIT_DECISION_SUPPORTED",
+        "verdict": "supported"
+      },
+      "name": "v10_allow",
+      "note": "online allow within policy"
+    },
+    {
+      "evidence": {
+        "artifact_type": "permit_decision_binding",
+        "artifact_version": "permit.decision.v1",
+        "binding_canonical_hash": "52b85e15ebeede3c0db0e0c8c244efbe3b18cf56f68846b86ac7635584707df0",
+        "binding_issued_at": "2026-11-13T10:00:00+00:00",
+        "binding_signature": "ed25519:+qYcYU2KiFMF8r1iPVEwZrohgMOF980npn3ssngubnb4/7/2nWgwP7Y8BdPkmqDmBrBHhbd2AZsUBjILEonvCg==",
+        "canonical_payload": {
+          "account_id": "50000000-0000-4000-8000-000000000001",
+          "action_name": "identity.group_access.grant",
+          "authority_chain_digest": null,
+          "authority_delta": null,
+          "binding_key_id": "5bf6e3f72a2ea8d9",
+          "binding_project_anchor_hash": null,
+          "binding_session_event_hash": null,
+          "binding_session_id": null,
+          "binding_version": "v10",
+          "constraints": null,
+          "decision": "deny",
+          "decision_context": {
+            "approval": {
+              "source": "refused"
+            },
+            "authority": {
+              "issuer": "keel-api",
+              "key_id": "5bf6e3f72a2ea8d9",
+              "kind": "keel_decision_signature",
+              "reference": "enclosing_permit"
+            },
+            "connection": {
+              "path": "hosted"
+            },
+            "context_version": "keel.permit_decision_context.v2",
+            "environment": {
+              "credential_class": {
+                "reported_by": "issuer",
+                "value": "unknown"
+              },
+              "deployment_class": {
+                "reported_by": "issuer",
+                "value": "production"
+              },
+              "project_mode": {
+                "reported_by": "issuer",
+                "value": "live"
+              }
+            },
+            "evaluated_by": {
+              "deployment": "prod-us-1",
+              "kind": "hosted_service"
+            },
+            "mode": "online",
+            "policy_reference": {
+              "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "policy_id": "pol_7f3a",
+              "policy_revision": 12
+            },
+            "record_purpose": "authorization",
+            "software": {
+              "assurance": "self_reported",
+              "component": "hosted_decision_service",
+              "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "reported_by": "issuer",
+              "version": "2026.12.3"
+            },
+            "status": {
+              "accounting": "not_counted",
+              "disposition": "deny",
+              "effective_result": "refused",
+              "reason": "tool_not_permitted"
+            },
+            "time": {
+              "decision": {
+                "decided_at": "2026-12-17T14:02:11.482Z",
+                "kind": "decision_time"
+              },
+              "recorded_at": "2026-12-17T14:02:11.519Z"
+            }
+          },
+          "delegation_policy_hash": null,
+          "exact_action": null,
+          "expires_at": "2026-11-13T10:05:00+00:00",
+          "final_request_hash": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+          "inherits_from": null,
+          "is_dry_run": false,
+          "issued_at": "2026-11-13T10:00:00+00:00",
+          "model": "okta",
+          "operation": "identity.group_access.grant",
+          "org_id": null,
+          "parent_permit_id": null,
+          "permit_chain_role": "session_root",
+          "permit_id": "10000000-0000-4000-8000-0000000005a8",
+          "policy_id": "policy_okta_grants",
+          "policy_snapshot_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "policy_version": "2026-11-13",
+          "project_id": "00000000-0000-0000-0000-000000000041",
+          "provider": "mcp",
+          "quota_reservation_id": null,
+          "reason": "policy_deny",
+          "request_fingerprint": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "resource_attributes_canonical_hash": "b745abe0e3f5a2c338dfd09a4fbd7e7dc3a98f08bc9150a5d366a2662721f307",
+          "routing": null,
+          "spend_scope_hash": null,
+          "standing_approval_version_id": null,
+          "subject_id": "40000000-0000-4000-8000-000000000007",
+          "subject_type": "agent",
+          "terms_digest": null
+        },
+        "resource_attributes_json": {
+          "connector_identity": "okta",
+          "operation": "identity.group_access.grant"
+        }
+      },
+      "expected": {
+        "decision_context": "recorded",
+        "reason_code": "PERMIT_DECISION_SUPPORTED",
+        "verdict": "supported"
+      },
+      "name": "v10_deny",
+      "note": "online deny"
+    },
+    {
+      "evidence": {
+        "artifact_type": "permit_decision_binding",
+        "artifact_version": "permit.decision.v1",
+        "binding_canonical_hash": "0ef67fae5e6563baeb2a3d3642c3dfe216c226c013bd20699c0d79171f953ef3",
+        "binding_issued_at": "2026-11-13T10:00:00+00:00",
+        "binding_signature": "ed25519:3aJSwCFNm3f2WvGOeqH2z33tt5QEI81LR8MaXPUT9hL6bc6nWcUEHjPGYWY8fsxdI+ZOP64Fj4oH7CU6oDs4CA==",
+        "canonical_payload": {
+          "account_id": "50000000-0000-4000-8000-000000000001",
+          "action_name": "identity.group_access.grant",
+          "authority_chain_digest": null,
+          "authority_delta": null,
+          "binding_key_id": "5bf6e3f72a2ea8d9",
+          "binding_project_anchor_hash": null,
+          "binding_session_event_hash": null,
+          "binding_session_id": null,
+          "binding_version": "v10",
+          "constraints": null,
+          "decision": "allow",
+          "decision_context": {
+            "approval": {
+              "reviewed_at": "2026-12-17T14:09:40Z",
+              "source": "keel_dashboard"
+            },
+            "authority": {
+              "issuer": "keel-api",
+              "key_id": "5bf6e3f72a2ea8d9",
+              "kind": "keel_decision_signature",
+              "reference": "enclosing_permit"
+            },
+            "connection": {
+              "path": "hosted"
+            },
+            "context_version": "keel.permit_decision_context.v2",
+            "environment": {
+              "credential_class": {
+                "reported_by": "issuer",
+                "value": "unknown"
+              },
+              "deployment_class": {
+                "reported_by": "issuer",
+                "value": "production"
+              },
+              "project_mode": {
+                "reported_by": "issuer",
+                "value": "live"
+              }
+            },
+            "evaluated_by": {
+              "deployment": "prod-us-1",
+              "kind": "hosted_service"
+            },
+            "mode": "online",
+            "policy_reference": {
+              "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "policy_id": "pol_7f3a",
+              "policy_revision": 12
+            },
+            "record_purpose": "authorization",
+            "software": {
+              "assurance": "self_reported",
+              "component": "hosted_decision_service",
+              "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "reported_by": "issuer",
+              "version": "2026.12.3"
+            },
+            "status": {
+              "accounting": "counted",
+              "disposition": "review",
+              "effective_result": "allowed",
+              "reason": "amount_over_threshold"
+            },
+            "time": {
+              "decision": {
+                "decided_at": "2026-12-17T14:02:11.482Z",
+                "kind": "decision_time"
+              },
+              "recorded_at": "2026-12-17T14:09:40.211Z"
+            }
+          },
+          "delegation_policy_hash": null,
+          "exact_action": null,
+          "expires_at": "2026-11-13T10:05:00+00:00",
+          "final_request_hash": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+          "inherits_from": null,
+          "is_dry_run": false,
+          "issued_at": "2026-11-13T10:00:00+00:00",
+          "model": "okta",
+          "operation": "identity.group_access.grant",
+          "org_id": null,
+          "parent_permit_id": null,
+          "permit_chain_role": "session_root",
+          "permit_id": "10000000-0000-4000-8000-0000000005a8",
+          "policy_id": "policy_okta_grants",
+          "policy_snapshot_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "policy_version": "2026-11-13",
+          "project_id": "00000000-0000-0000-0000-000000000041",
+          "provider": "mcp",
+          "quota_reservation_id": null,
+          "reason": "policy_allow",
+          "request_fingerprint": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "resource_attributes_canonical_hash": "b745abe0e3f5a2c338dfd09a4fbd7e7dc3a98f08bc9150a5d366a2662721f307",
+          "routing": null,
+          "spend_scope_hash": null,
+          "standing_approval_version_id": null,
+          "subject_id": "40000000-0000-4000-8000-000000000007",
+          "subject_type": "agent",
+          "terms_digest": null
+        },
+        "resource_attributes_json": {
+          "connector_identity": "okta",
+          "operation": "identity.group_access.grant"
+        }
+      },
+      "expected": {
+        "decision_context": "recorded",
+        "reason_code": "PERMIT_DECISION_SUPPORTED",
+        "verdict": "supported"
+      },
+      "name": "v10_reviewed_allow",
+      "note": "reviewed allow: the block keeps disposition review"
+    },
+    {
+      "evidence": {
+        "artifact_type": "permit_decision_binding",
+        "artifact_version": "permit.decision.v1",
+        "binding_canonical_hash": "1c8f5c56da4d61a06254ef81addf9737f555833e7f6ec69352c89fdf08b008ab",
+        "binding_issued_at": "2026-11-13T10:00:00+00:00",
+        "binding_signature": "ed25519:C0ukkyKHIuUCC62b5a4LQ/5p4/MpS+yd0GN5PnoBSYQuVEfc4YWqp1yIlEfBqsnn+FujPyREgZVFPv/oIe37Aw==",
+        "canonical_payload": {
+          "account_id": "50000000-0000-4000-8000-000000000001",
+          "action_name": "identity.group_access.grant",
+          "authority_chain_digest": null,
+          "authority_delta": null,
+          "binding_key_id": "5bf6e3f72a2ea8d9",
+          "binding_project_anchor_hash": null,
+          "binding_session_event_hash": null,
+          "binding_session_id": null,
+          "binding_version": "v10",
+          "constraints": null,
+          "decision": "allow",
+          "decision_context": {
+            "approval": {
+              "source": "within_policy"
+            },
+            "authority": {
+              "issuer": "keel-api",
+              "key_id": "5bf6e3f72a2ea8d9",
+              "kind": "keel_decision_signature",
+              "reference": "enclosing_permit"
+            },
+            "connection": {
+              "path": "hosted"
+            },
+            "context_version": "keel.permit_decision_context.v2",
+            "environment": {
+              "credential_class": {
+                "reported_by": "issuer",
+                "value": "unknown"
+              },
+              "deployment_class": {
+                "reported_by": "issuer",
+                "value": "production"
+              },
+              "project_mode": {
+                "reported_by": "issuer",
+                "value": "live"
+              }
+            },
+            "evaluated_by": {
+              "deployment": "prod-us-1",
+              "kind": "hosted_service"
+            },
+            "mode": "online",
+            "policy_reference": {
+              "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "policy_id": "pol_7f3a",
+              "policy_revision": 12
+            },
+            "record_purpose": "authorization",
+            "software": {
+              "assurance": "self_reported",
+              "component": "hosted_decision_service",
+              "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "reported_by": "issuer",
+              "version": "2026.12.3"
+            },
+            "status": {
+              "accounting": "counted",
+              "disposition": "allow",
+              "effective_result": "allowed"
+            },
+            "time": {
+              "decision": {
+                "decided_at": "2026-12-17T14:02:11.482Z",
+                "kind": "decision_time"
+              },
+              "recorded_at": "2026-12-17T14:02:11.519Z"
+            }
+          },
+          "delegation_policy_hash": null,
+          "exact_action": {
+            "arguments_commitment": null,
+            "schema_digest": null,
+            "target": null,
+            "tool": "records.read",
+            "tool_version": "1"
+          },
+          "expires_at": "2026-11-13T10:05:00+00:00",
+          "final_request_hash": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+          "inherits_from": null,
+          "is_dry_run": false,
+          "issued_at": "2026-11-13T10:00:00+00:00",
+          "model": "okta",
+          "operation": "identity.group_access.grant",
+          "org_id": null,
+          "parent_permit_id": null,
+          "permit_chain_role": "session_root",
+          "permit_id": "10000000-0000-4000-8000-0000000005a8",
+          "policy_id": "policy_okta_grants",
+          "policy_snapshot_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "policy_version": "2026-11-13",
+          "project_id": "00000000-0000-0000-0000-000000000041",
+          "provider": "mcp",
+          "quota_reservation_id": null,
+          "reason": "policy_allow",
+          "request_fingerprint": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "resource_attributes_canonical_hash": "b745abe0e3f5a2c338dfd09a4fbd7e7dc3a98f08bc9150a5d366a2662721f307",
+          "routing": null,
+          "spend_scope_hash": null,
+          "standing_approval_version_id": null,
+          "subject_id": "40000000-0000-4000-8000-000000000007",
+          "subject_type": "agent",
+          "terms_digest": null
+        },
+        "resource_attributes_json": {
+          "connector_identity": "okta",
+          "operation": "identity.group_access.grant"
+        }
+      },
+      "expected": {
+        "decision_context": "recorded",
+        "reason_code": "PERMIT_DECISION_SUPPORTED",
+        "verdict": "supported"
+      },
+      "name": "v10_exact_action",
+      "note": "v10 with an exact action envelope"
+    },
+    {
+      "evidence": {
+        "artifact_type": "permit_decision_binding",
+        "artifact_version": "permit.decision.v1",
+        "binding_canonical_hash": "ef736e8bb99301979a3e2ed5461a9fcaec144ab1d8fe053155761b97a04332b4",
+        "binding_issued_at": "2026-11-13T10:00:00+00:00",
+        "binding_signature": "ed25519:/JRxM1GTpI91G9C6kOKo0t/bIKbYtc2eE3QCY9ycLG4rPQWNUj8LAvBNWOtnoDzNm4gY5O4N6p40MUjgm4cGCg==",
+        "canonical_payload": {
+          "account_id": "50000000-0000-4000-8000-000000000001",
+          "action_name": "identity.group_access.grant",
+          "authority_chain_digest": null,
+          "authority_delta": null,
+          "binding_key_id": "5bf6e3f72a2ea8d9",
+          "binding_project_anchor_hash": null,
+          "binding_session_event_hash": null,
+          "binding_session_id": null,
+          "binding_version": "v9",
+          "constraints": null,
+          "decision": "allow",
+          "delegation_policy_hash": null,
+          "exact_action": {
+            "arguments_commitment": null,
+            "schema_digest": null,
+            "target": null,
+            "tool": "records.read",
+            "tool_version": null
+          },
+          "expires_at": "2026-11-13T10:05:00+00:00",
+          "final_request_hash": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+          "inherits_from": null,
+          "is_dry_run": false,
+          "issued_at": "2026-11-13T10:00:00+00:00",
+          "model": "okta",
+          "operation": "identity.group_access.grant",
+          "org_id": null,
+          "parent_permit_id": null,
+          "permit_chain_role": "session_root",
+          "permit_id": "10000000-0000-4000-8000-0000000005a8",
+          "policy_id": "policy_okta_grants",
+          "policy_snapshot_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "policy_version": "2026-11-13",
+          "project_id": "00000000-0000-0000-0000-000000000041",
+          "provider": "mcp",
+          "quota_reservation_id": null,
+          "reason": "policy_allow",
+          "request_fingerprint": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "resource_attributes_canonical_hash": "b745abe0e3f5a2c338dfd09a4fbd7e7dc3a98f08bc9150a5d366a2662721f307",
+          "routing": null,
+          "spend_scope_hash": null,
+          "subject_id": "40000000-0000-4000-8000-000000000007",
+          "subject_type": "agent"
+        },
+        "resource_attributes_json": {
+          "connector_identity": "okta",
+          "operation": "identity.group_access.grant"
+        }
+      },
+      "expected": {
+        "decision_context": "not_recorded",
+        "reason_code": "PERMIT_DECISION_SUPPORTED",
+        "verdict": "supported"
+      },
+      "name": "legacy_v9",
+      "note": "a valid v9 binding has no context block"
+    },
+    {
+      "evidence": {
+        "artifact_type": "permit_decision_binding",
+        "artifact_version": "permit.decision.v1",
+        "binding_canonical_hash": "582463056ac422043c8cefe95b84ed2c744f887b8de46a15a1a46c0699653d3f",
+        "binding_issued_at": "2026-11-13T10:00:00+00:00",
+        "binding_signature": "ed25519:8S1TbnXl3m1j6ZxIvlAOoCjSwo138T5XrsJ2P7sEWHxyLqcPCCOQNf2p0Cv3Wd/1MsbGXBi1X0wUqYDgi3tEBg==",
+        "canonical_payload": {
+          "account_id": "50000000-0000-4000-8000-000000000001",
+          "action_name": "identity.group_access.grant",
+          "authority_chain_digest": null,
+          "authority_delta": null,
+          "binding_key_id": "5bf6e3f72a2ea8d9",
+          "binding_project_anchor_hash": null,
+          "binding_session_event_hash": null,
+          "binding_session_id": null,
+          "binding_version": "v10",
+          "constraints": null,
+          "decision": "allow",
+          "decision_context": {
+            "anchor": {
+              "kind": "file"
+            },
+            "approval": {
+              "source": "within_lease"
+            },
+            "authority": {
+              "issuer": "keel-api",
+              "key_id": "keel-lease-2026-11",
+              "kind": "keel_signed_lease",
+              "reference": {
+                "lease_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                "lease_epoch": 3,
+                "lease_id": "lease_01JF8Q4K"
+              }
+            },
+            "connection": {
+              "last_contact": {
+                "at": "2026-12-17T08:51:30Z",
+                "clock_source": "keel_signed_response",
+                "status": "known"
+              },
+              "path": "lease"
+            },
+            "context_version": "keel.permit_decision_context.v2",
+            "environment": {
+              "credential_class": {
+                "reported_by": "site",
+                "value": "not_applicable"
+              },
+              "deployment_class": {
+                "reported_by": "site",
+                "value": "unknown"
+              },
+              "project_mode": {
+                "reported_by": "site",
+                "value": "live"
+              }
+            },
+            "evaluated_by": {
+              "enforcer_id": "enf_01JF8Q2W",
+              "kind": "site_enforcer",
+              "site": "plant-north"
+            },
+            "mode": "offline",
+            "policy_reference": {
+              "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "policy_id": "pol_7f3a",
+              "policy_revision": 12
+            },
+            "record_purpose": "offline_observation",
+            "software": {
+              "assurance": "self_reported",
+              "component": "site_enforcer",
+              "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "reported_by": "site",
+              "version": "0.9.2"
+            },
+            "status": {
+              "accounting": "counted",
+              "disposition": "allow",
+              "effective_result": "allowed_by_site_under_lease"
+            },
+            "time": {
+              "decision": {
+                "clock_source": "site_clock_with_signed_floor",
+                "kind": "site_reported_bounds",
+                "not_after": "2026-12-17T09:14:03Z",
+                "not_before": "2026-12-17T09:14:02Z",
+                "reported_by": "site"
+              },
+              "recorded_at": "2026-12-17T16:40:55.004Z"
+            }
+          },
+          "delegation_policy_hash": null,
+          "exact_action": null,
+          "expires_at": "2026-11-13T10:05:00+00:00",
+          "final_request_hash": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+          "inherits_from": null,
+          "is_dry_run": false,
+          "issued_at": "2026-11-13T10:00:00+00:00",
+          "model": "okta",
+          "operation": "identity.group_access.grant",
+          "org_id": null,
+          "parent_permit_id": null,
+          "permit_chain_role": "session_root",
+          "permit_id": "10000000-0000-4000-8000-0000000005a8",
+          "policy_id": "policy_okta_grants",
+          "policy_snapshot_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "policy_version": "2026-11-13",
+          "project_id": "00000000-0000-0000-0000-000000000041",
+          "provider": "mcp",
+          "quota_reservation_id": null,
+          "reason": "policy_allow",
+          "request_fingerprint": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "resource_attributes_canonical_hash": "b745abe0e3f5a2c338dfd09a4fbd7e7dc3a98f08bc9150a5d366a2662721f307",
+          "routing": null,
+          "spend_scope_hash": null,
+          "standing_approval_version_id": null,
+          "subject_id": "40000000-0000-4000-8000-000000000007",
+          "subject_type": "agent",
+          "terms_digest": null
+        },
+        "resource_attributes_json": {
+          "connector_identity": "okta",
+          "operation": "identity.group_access.grant"
+        }
+      },
+      "expected": {
+        "reason_code": "PERMIT_DECISION_SCHEMA_INVALID",
+        "verdict": "disproved"
+      },
+      "name": "v10_offline_context",
+      "note": "an offline observation block cannot sit in an online binding"
+    },
+    {
+      "evidence": {
+        "artifact_type": "permit_decision_binding",
+        "artifact_version": "permit.decision.v1",
+        "binding_canonical_hash": "a4fa0a057c28cb6e3b1daf3a6798d9f2dce74786e43d8bb387e2e4feac11ac6e",
+        "binding_issued_at": "2026-11-13T10:00:00+00:00",
+        "binding_signature": "ed25519:KJaRuSMUZbpqwfdDp38o9rjPrzaVnA2LKTxXWsj37f+BmdvMdixKZ88qxQZ1h8miQzB+VWaFaNFu+n20BpMfCA==",
+        "canonical_payload": {
+          "account_id": "50000000-0000-4000-8000-000000000001",
+          "action_name": "identity.group_access.grant",
+          "authority_chain_digest": null,
+          "authority_delta": null,
+          "binding_key_id": "5bf6e3f72a2ea8d9",
+          "binding_project_anchor_hash": null,
+          "binding_session_event_hash": null,
+          "binding_session_id": null,
+          "binding_version": "v10",
+          "constraints": null,
+          "decision": "allow",
+          "decision_context": {
+            "approval": {
+              "source": "within_policy"
+            },
+            "authority": {
+              "issuer": "keel-api",
+              "key_id": "0000000000000000",
+              "kind": "keel_decision_signature",
+              "reference": "enclosing_permit"
+            },
+            "connection": {
+              "path": "hosted"
+            },
+            "context_version": "keel.permit_decision_context.v2",
+            "environment": {
+              "credential_class": {
+                "reported_by": "issuer",
+                "value": "unknown"
+              },
+              "deployment_class": {
+                "reported_by": "issuer",
+                "value": "production"
+              },
+              "project_mode": {
+                "reported_by": "issuer",
+                "value": "live"
+              }
+            },
+            "evaluated_by": {
+              "deployment": "prod-us-1",
+              "kind": "hosted_service"
+            },
+            "mode": "online",
+            "policy_reference": {
+              "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "policy_id": "pol_7f3a",
+              "policy_revision": 12
+            },
+            "record_purpose": "authorization",
+            "software": {
+              "assurance": "self_reported",
+              "component": "hosted_decision_service",
+              "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "reported_by": "issuer",
+              "version": "2026.12.3"
+            },
+            "status": {
+              "accounting": "counted",
+              "disposition": "allow",
+              "effective_result": "allowed"
+            },
+            "time": {
+              "decision": {
+                "decided_at": "2026-12-17T14:02:11.482Z",
+                "kind": "decision_time"
+              },
+              "recorded_at": "2026-12-17T14:02:11.519Z"
+            }
+          },
+          "delegation_policy_hash": null,
+          "exact_action": null,
+          "expires_at": "2026-11-13T10:05:00+00:00",
+          "final_request_hash": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+          "inherits_from": null,
+          "is_dry_run": false,
+          "issued_at": "2026-11-13T10:00:00+00:00",
+          "model": "okta",
+          "operation": "identity.group_access.grant",
+          "org_id": null,
+          "parent_permit_id": null,
+          "permit_chain_role": "session_root",
+          "permit_id": "10000000-0000-4000-8000-0000000005a8",
+          "policy_id": "policy_okta_grants",
+          "policy_snapshot_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "policy_version": "2026-11-13",
+          "project_id": "00000000-0000-0000-0000-000000000041",
+          "provider": "mcp",
+          "quota_reservation_id": null,
+          "reason": "policy_allow",
+          "request_fingerprint": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "resource_attributes_canonical_hash": "b745abe0e3f5a2c338dfd09a4fbd7e7dc3a98f08bc9150a5d366a2662721f307",
+          "routing": null,
+          "spend_scope_hash": null,
+          "standing_approval_version_id": null,
+          "subject_id": "40000000-0000-4000-8000-000000000007",
+          "subject_type": "agent",
+          "terms_digest": null
+        },
+        "resource_attributes_json": {
+          "connector_identity": "okta",
+          "operation": "identity.group_access.grant"
+        }
+      },
+      "expected": {
+        "reason_code": "PERMIT_DECISION_SCHEMA_INVALID",
+        "verdict": "disproved"
+      },
+      "name": "v10_context_names_another_key",
+      "note": "the block's authority names another key"
+    },
+    {
+      "evidence": {
+        "artifact_type": "permit_decision_binding",
+        "artifact_version": "permit.decision.v1",
+        "binding_canonical_hash": "06a8cc0b6777f6ff02faadae84f3e278793e97487c5330c3e9ee65ffdb59ef89",
+        "binding_issued_at": "2026-11-13T10:00:00+00:00",
+        "binding_signature": "ed25519:QFGM8bp/TGPU1LwdVbDMQrDo08gK/dggB+Fh7TXffFcH4Qkf8eK+3tQQfrhYTbQSUYhy7enTzA15G4vB8zAPBg==",
+        "canonical_payload": {
+          "account_id": "50000000-0000-4000-8000-000000000001",
+          "action_name": "identity.group_access.grant",
+          "authority_chain_digest": null,
+          "authority_delta": null,
+          "binding_key_id": "5bf6e3f72a2ea8d9",
+          "binding_project_anchor_hash": null,
+          "binding_session_event_hash": null,
+          "binding_session_id": null,
+          "binding_version": "v10",
+          "constraints": {
+            "decision_context": {
+              "mode": "online"
+            }
+          },
+          "decision": "allow",
+          "decision_context": {
+            "approval": {
+              "source": "within_policy"
+            },
+            "authority": {
+              "issuer": "keel-api",
+              "key_id": "5bf6e3f72a2ea8d9",
+              "kind": "keel_decision_signature",
+              "reference": "enclosing_permit"
+            },
+            "connection": {
+              "path": "hosted"
+            },
+            "context_version": "keel.permit_decision_context.v2",
+            "environment": {
+              "credential_class": {
+                "reported_by": "issuer",
+                "value": "unknown"
+              },
+              "deployment_class": {
+                "reported_by": "issuer",
+                "value": "production"
+              },
+              "project_mode": {
+                "reported_by": "issuer",
+                "value": "live"
+              }
+            },
+            "evaluated_by": {
+              "deployment": "prod-us-1",
+              "kind": "hosted_service"
+            },
+            "mode": "online",
+            "policy_reference": {
+              "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "policy_id": "pol_7f3a",
+              "policy_revision": 12
+            },
+            "record_purpose": "authorization",
+            "software": {
+              "assurance": "self_reported",
+              "component": "hosted_decision_service",
+              "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "reported_by": "issuer",
+              "version": "2026.12.3"
+            },
+            "status": {
+              "accounting": "counted",
+              "disposition": "allow",
+              "effective_result": "allowed"
+            },
+            "time": {
+              "decision": {
+                "decided_at": "2026-12-17T14:02:11.482Z",
+                "kind": "decision_time"
+              },
+              "recorded_at": "2026-12-17T14:02:11.519Z"
+            }
+          },
+          "delegation_policy_hash": null,
+          "exact_action": null,
+          "expires_at": "2026-11-13T10:05:00+00:00",
+          "final_request_hash": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+          "inherits_from": null,
+          "is_dry_run": false,
+          "issued_at": "2026-11-13T10:00:00+00:00",
+          "model": "okta",
+          "operation": "identity.group_access.grant",
+          "org_id": null,
+          "parent_permit_id": null,
+          "permit_chain_role": "session_root",
+          "permit_id": "10000000-0000-4000-8000-0000000005a8",
+          "policy_id": "policy_okta_grants",
+          "policy_snapshot_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "policy_version": "2026-11-13",
+          "project_id": "00000000-0000-0000-0000-000000000041",
+          "provider": "mcp",
+          "quota_reservation_id": null,
+          "reason": "policy_allow",
+          "request_fingerprint": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "resource_attributes_canonical_hash": "b745abe0e3f5a2c338dfd09a4fbd7e7dc3a98f08bc9150a5d366a2662721f307",
+          "routing": null,
+          "spend_scope_hash": null,
+          "standing_approval_version_id": null,
+          "subject_id": "40000000-0000-4000-8000-000000000007",
+          "subject_type": "agent",
+          "terms_digest": null
+        },
+        "resource_attributes_json": {
+          "connector_identity": "okta",
+          "operation": "identity.group_access.grant"
+        }
+      },
+      "expected": {
+        "reason_code": "PERMIT_DECISION_SCHEMA_INVALID",
+        "verdict": "disproved"
+      },
+      "name": "v10_context_in_constraints",
+      "note": "v10 carries the block at the top level only"
+    },
+    {
+      "evidence": {
+        "artifact_type": "permit_decision_binding",
+        "artifact_version": "permit.decision.v1",
+        "binding_canonical_hash": "acbdee8ce178f2067071079bfde35113a80f13896601fa195e2a63579833ad93",
+        "binding_issued_at": "2026-11-13T10:00:00+00:00",
+        "binding_signature": "ed25519:aDMi0yVY1KnU7ZogNPxz5JeipzxN3j0/NM05xHkDvdHJRve1yBNijG3uD7MiJes3WJhnlKXglKDg6vLd8CmQBA==",
+        "canonical_payload": {
+          "account_id": "50000000-0000-4000-8000-000000000001",
+          "action_name": "identity.group_access.grant",
+          "authority_chain_digest": null,
+          "authority_delta": null,
+          "binding_key_id": "5bf6e3f72a2ea8d9",
+          "binding_project_anchor_hash": null,
+          "binding_session_event_hash": null,
+          "binding_session_id": null,
+          "binding_version": "v10",
+          "constraints": null,
+          "decision": "allow",
+          "decision_context": {
+            "approval": {
+              "source": "within_policy"
+            },
+            "authority": {
+              "issuer": "keel-api",
+              "key_id": "5bf6e3f72a2ea8d9",
+              "kind": "keel_decision_signature",
+              "reference": "enclosing_permit"
+            },
+            "connection": {
+              "link_down_since": "2026-12-17T08:00:00Z",
+              "path": "hosted"
+            },
+            "context_version": "keel.permit_decision_context.v2",
+            "environment": {
+              "credential_class": {
+                "reported_by": "issuer",
+                "value": "unknown"
+              },
+              "deployment_class": {
+                "reported_by": "issuer",
+                "value": "production"
+              },
+              "project_mode": {
+                "reported_by": "issuer",
+                "value": "live"
+              }
+            },
+            "evaluated_by": {
+              "deployment": "prod-us-1",
+              "kind": "hosted_service"
+            },
+            "mode": "online",
+            "policy_reference": {
+              "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "policy_id": "pol_7f3a",
+              "policy_revision": 12
+            },
+            "record_purpose": "authorization",
+            "software": {
+              "assurance": "self_reported",
+              "component": "hosted_decision_service",
+              "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "reported_by": "issuer",
+              "version": "2026.12.3"
+            },
+            "status": {
+              "accounting": "counted",
+              "disposition": "allow",
+              "effective_result": "allowed"
+            },
+            "time": {
+              "decision": {
+                "decided_at": "2026-12-17T14:02:11.482Z",
+                "kind": "decision_time"
+              },
+              "recorded_at": "2026-12-17T14:02:11.519Z"
+            }
+          },
+          "delegation_policy_hash": null,
+          "exact_action": null,
+          "expires_at": "2026-11-13T10:05:00+00:00",
+          "final_request_hash": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+          "inherits_from": null,
+          "is_dry_run": false,
+          "issued_at": "2026-11-13T10:00:00+00:00",
+          "model": "okta",
+          "operation": "identity.group_access.grant",
+          "org_id": null,
+          "parent_permit_id": null,
+          "permit_chain_role": "session_root",
+          "permit_id": "10000000-0000-4000-8000-0000000005a8",
+          "policy_id": "policy_okta_grants",
+          "policy_snapshot_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "policy_version": "2026-11-13",
+          "project_id": "00000000-0000-0000-0000-000000000041",
+          "provider": "mcp",
+          "quota_reservation_id": null,
+          "reason": "policy_allow",
+          "request_fingerprint": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "resource_attributes_canonical_hash": "b745abe0e3f5a2c338dfd09a4fbd7e7dc3a98f08bc9150a5d366a2662721f307",
+          "routing": null,
+          "spend_scope_hash": null,
+          "standing_approval_version_id": null,
+          "subject_id": "40000000-0000-4000-8000-000000000007",
+          "subject_type": "agent",
+          "terms_digest": null
+        },
+        "resource_attributes_json": {
+          "connector_identity": "okta",
+          "operation": "identity.group_access.grant"
+        }
+      },
+      "expected": {
+        "reason_code": "PERMIT_DECISION_SCHEMA_INVALID",
+        "verdict": "disproved"
+      },
+      "name": "v10_context_link_down_since",
+      "note": "v2 has no link_down_since"
+    },
+    {
+      "evidence": {
+        "artifact_type": "permit_decision_binding",
+        "artifact_version": "permit.decision.v1",
+        "binding_canonical_hash": "ff873d8d4371b5f0106efb090d5ba3cef1474bcee8377113c483278c71568071",
+        "binding_issued_at": "2026-11-13T10:00:00+00:00",
+        "binding_signature": "ed25519:ZecAAr9B9xtwh+7EMSIZkmo/VuE3kSU69Ftamn3L6NMAbO6wE5IFcIlNiMb1NEiuoIurCqVvdkAKXGZUZj69Dg==",
+        "canonical_payload": {
+          "account_id": "50000000-0000-4000-8000-000000000001",
+          "action_name": "identity.group_access.grant",
+          "authority_chain_digest": null,
+          "authority_delta": null,
+          "binding_key_id": "5bf6e3f72a2ea8d9",
+          "binding_project_anchor_hash": null,
+          "binding_session_event_hash": null,
+          "binding_session_id": null,
+          "binding_version": "v10",
+          "constraints": null,
+          "decision": "allow",
+          "decision_context": {
+            "approval": {
+              "source": "refused"
+            },
+            "authority": {
+              "issuer": "keel-api",
+              "key_id": "5bf6e3f72a2ea8d9",
+              "kind": "keel_decision_signature",
+              "reference": "enclosing_permit"
+            },
+            "connection": {
+              "path": "hosted"
+            },
+            "context_version": "keel.permit_decision_context.v2",
+            "environment": {
+              "credential_class": {
+                "reported_by": "issuer",
+                "value": "unknown"
+              },
+              "deployment_class": {
+                "reported_by": "issuer",
+                "value": "production"
+              },
+              "project_mode": {
+                "reported_by": "issuer",
+                "value": "live"
+              }
+            },
+            "evaluated_by": {
+              "deployment": "prod-us-1",
+              "kind": "hosted_service"
+            },
+            "mode": "online",
+            "policy_reference": {
+              "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "policy_id": "pol_7f3a",
+              "policy_revision": 12
+            },
+            "record_purpose": "authorization",
+            "software": {
+              "assurance": "self_reported",
+              "component": "hosted_decision_service",
+              "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "reported_by": "issuer",
+              "version": "2026.12.3"
+            },
+            "status": {
+              "accounting": "not_counted",
+              "disposition": "deny",
+              "effective_result": "refused",
+              "reason": "tool_not_permitted"
+            },
+            "time": {
+              "decision": {
+                "decided_at": "2026-12-17T14:02:11.482Z",
+                "kind": "decision_time"
+              },
+              "recorded_at": "2026-12-17T14:02:11.519Z"
+            }
+          },
+          "delegation_policy_hash": null,
+          "exact_action": null,
+          "expires_at": "2026-11-13T10:05:00+00:00",
+          "final_request_hash": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+          "inherits_from": null,
+          "is_dry_run": false,
+          "issued_at": "2026-11-13T10:00:00+00:00",
+          "model": "okta",
+          "operation": "identity.group_access.grant",
+          "org_id": null,
+          "parent_permit_id": null,
+          "permit_chain_role": "session_root",
+          "permit_id": "10000000-0000-4000-8000-0000000005a8",
+          "policy_id": "policy_okta_grants",
+          "policy_snapshot_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "policy_version": "2026-11-13",
+          "project_id": "00000000-0000-0000-0000-000000000041",
+          "provider": "mcp",
+          "quota_reservation_id": null,
+          "reason": "policy_allow",
+          "request_fingerprint": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "resource_attributes_canonical_hash": "b745abe0e3f5a2c338dfd09a4fbd7e7dc3a98f08bc9150a5d366a2662721f307",
+          "routing": null,
+          "spend_scope_hash": null,
+          "standing_approval_version_id": null,
+          "subject_id": "40000000-0000-4000-8000-000000000007",
+          "subject_type": "agent",
+          "terms_digest": null
+        },
+        "resource_attributes_json": {
+          "connector_identity": "okta",
+          "operation": "identity.group_access.grant"
+        }
+      },
+      "expected": {
+        "reason_code": "PERMIT_DECISION_SCHEMA_INVALID",
+        "verdict": "disproved"
+      },
+      "name": "v10_disposition_contradicts_decision",
+      "note": "a deny block on an allow binding"
+    },
+    {
+      "evidence": {
+        "artifact_type": "permit_decision_binding",
+        "artifact_version": "permit.decision.v1",
+        "binding_canonical_hash": "a035a34779ee84e7bbbc618904c813bad6717c8bd713ab5f651996284fd96632",
+        "binding_issued_at": "2026-11-13T10:00:00+00:00",
+        "binding_signature": "ed25519:VL+bQXYNGSdooAU5qCrcsstUsm5KVb4OKvH576T5zzeDCyRJT6FZ8aMu53Oo/xjVaEgdZWcQ/eIX3cuWnq6hAg==",
+        "canonical_payload": {
+          "account_id": "50000000-0000-4000-8000-000000000001",
+          "action_name": "identity.group_access.grant",
+          "authority_chain_digest": null,
+          "authority_delta": null,
+          "binding_key_id": "5bf6e3f72a2ea8d9",
+          "binding_project_anchor_hash": null,
+          "binding_session_event_hash": null,
+          "binding_session_id": null,
+          "binding_version": "v10",
+          "constraints": null,
+          "decision": "allow",
+          "decision_context": {
+            "approval": {
+              "source": "within_policy"
+            },
+            "authority": {
+              "issuer": "keel-api",
+              "key_id": "5bf6e3f72a2ea8d9",
+              "kind": "keel_decision_signature",
+              "reference": "enclosing_permit"
+            },
+            "connection": {
+              "path": "hosted"
+            },
+            "context_version": "keel.permit_decision_context.v2",
+            "environment": {
+              "credential_class": {
+                "reported_by": "issuer",
+                "value": "unknown"
+              },
+              "deployment_class": {
+                "reported_by": "issuer",
+                "value": "production"
+              },
+              "project_mode": {
+                "reported_by": "issuer",
+                "value": "live"
+              }
+            },
+            "evaluated_by": {
+              "deployment": "prod-us-1",
+              "kind": "hosted_service"
+            },
+            "mode": "online",
+            "policy_reference": {
+              "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "policy_id": "pol_7f3a",
+              "policy_revision": 12
+            },
+            "record_purpose": "authorization",
+            "software": {
+              "assurance": "self_reported",
+              "component": "hosted_decision_service",
+              "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "reported_by": "issuer",
+              "version": "2026.12.3"
+            },
+            "status": {
+              "accounting": "counted",
+              "disposition": "allow",
+              "effective_result": "allowed"
+            },
+            "time": {
+              "decision": {
+                "decided_at": "2026-12-17T14:02:11.482Z",
+                "kind": "decision_time"
+              },
+              "recorded_at": "2026-12-17T14:02:11.519Z"
+            }
+          },
+          "delegation_policy_hash": null,
+          "exact_action": null,
+          "expires_at": "2026-11-13T10:05:00+00:00",
+          "final_request_hash": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+          "inherits_from": null,
+          "is_dry_run": false,
+          "issued_at": "2026-11-13T10:00:00+00:00",
+          "model": "okta",
+          "operation": "identity.group_access.grant",
+          "org_id": null,
+          "parent_permit_id": null,
+          "permit_chain_role": "session_root",
+          "permit_id": "10000000-0000-4000-8000-0000000005a8",
+          "policy_id": "policy_okta_grants",
+          "policy_snapshot_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "policy_version": "2026-11-13",
+          "project_id": "00000000-0000-0000-0000-000000000041",
+          "provider": "mcp",
+          "quota_reservation_id": null,
+          "reason": "policy_allow",
+          "request_fingerprint": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "resource_attributes_canonical_hash": "b745abe0e3f5a2c338dfd09a4fbd7e7dc3a98f08bc9150a5d366a2662721f307",
+          "routing": null,
+          "spend_scope_hash": null,
+          "standing_approval_version_id": null,
+          "subject_id": "40000000-0000-4000-8000-000000000007",
+          "subject_type": "agent",
+          "terms_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "resource_attributes_json": {
+          "connector_identity": "okta",
+          "operation": "identity.group_access.grant"
+        }
+      },
+      "expected": {
+        "reason_code": "PERMIT_DECISION_SCHEMA_INVALID",
+        "verdict": "disproved"
+      },
+      "name": "v10_standing_approval_half_set",
+      "note": "terms_digest without standing_approval_version_id"
+    },
+    {
+      "evidence": {
+        "artifact_type": "permit_decision_binding",
+        "artifact_version": "permit.decision.v1",
+        "binding_canonical_hash": "9d1a80cfe0ef383e092ae582c1eea2ac39d73cb77ef4ee584c40a4f8e35e4d9e",
+        "binding_issued_at": "2026-11-13T10:00:00+00:00",
+        "binding_signature": "ed25519:XWJjDWM7qYTrO00hHaGIyPArqmy4kUjWPFnqwtJnoLGNuOp8I9SlP0LXqdiF1cpw0z7mCjLThsnYPPRqkPBhAw==",
+        "canonical_payload": {
+          "account_id": "50000000-0000-4000-8000-000000000001",
+          "action_name": "identity.group_access.grant",
+          "authority_chain_digest": null,
+          "authority_delta": null,
+          "binding_key_id": "5bf6e3f72a2ea8d9",
+          "binding_project_anchor_hash": null,
+          "binding_session_event_hash": null,
+          "binding_session_id": null,
+          "binding_version": "v10",
+          "constraints": null,
+          "decision": "allow",
+          "delegation_policy_hash": null,
+          "exact_action": null,
+          "expires_at": "2026-11-13T10:05:00+00:00",
+          "final_request_hash": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+          "inherits_from": null,
+          "is_dry_run": false,
+          "issued_at": "2026-11-13T10:00:00+00:00",
+          "model": "okta",
+          "operation": "identity.group_access.grant",
+          "org_id": null,
+          "parent_permit_id": null,
+          "permit_chain_role": "session_root",
+          "permit_id": "10000000-0000-4000-8000-0000000005a8",
+          "policy_id": "policy_okta_grants",
+          "policy_snapshot_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "policy_version": "2026-11-13",
+          "project_id": "00000000-0000-0000-0000-000000000041",
+          "provider": "mcp",
+          "quota_reservation_id": null,
+          "reason": "policy_allow",
+          "request_fingerprint": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "resource_attributes_canonical_hash": "b745abe0e3f5a2c338dfd09a4fbd7e7dc3a98f08bc9150a5d366a2662721f307",
+          "routing": null,
+          "spend_scope_hash": null,
+          "standing_approval_version_id": null,
+          "subject_id": "40000000-0000-4000-8000-000000000007",
+          "subject_type": "agent",
+          "terms_digest": null
+        },
+        "resource_attributes_json": {
+          "connector_identity": "okta",
+          "operation": "identity.group_access.grant"
+        }
+      },
+      "expected": {
+        "reason_code": "PERMIT_DECISION_EVIDENCE_MISSING",
+        "verdict": "insufficient_evidence"
+      },
+      "name": "v10_without_context_field",
+      "note": "the decision_context field is missing"
+    },
+    {
+      "evidence": {
+        "artifact_type": "permit_decision_binding",
+        "artifact_version": "permit.decision.v1",
+        "binding_canonical_hash": "0f93abf49c4e43de4eb7d833a843867eabdbb2c54d53b59a234b00479dbb15ae",
+        "binding_issued_at": "2026-11-13T10:00:00+00:00",
+        "binding_signature": "ed25519:GVU7cysnpPGHHPZZAevU71zRaw+ZstvdHZ5CF8CBLPepqbuj8mGI1uDvNPt//EKnv/TMCsyuLdrbEco3XYoDDw==",
+        "canonical_payload": {
+          "account_id": "50000000-0000-4000-8000-000000000001",
+          "action_name": "identity.group_access.grant",
+          "authority_chain_digest": null,
+          "authority_delta": null,
+          "binding_key_id": "5bf6e3f72a2ea8d9",
+          "binding_project_anchor_hash": null,
+          "binding_session_event_hash": null,
+          "binding_session_id": null,
+          "binding_version": "v11",
+          "constraints": null,
+          "decision": "allow",
+          "decision_context": {
+            "approval": {
+              "source": "within_policy"
+            },
+            "authority": {
+              "issuer": "keel-api",
+              "key_id": "5bf6e3f72a2ea8d9",
+              "kind": "keel_decision_signature",
+              "reference": "enclosing_permit"
+            },
+            "connection": {
+              "path": "hosted"
+            },
+            "context_version": "keel.permit_decision_context.v2",
+            "environment": {
+              "credential_class": {
+                "reported_by": "issuer",
+                "value": "unknown"
+              },
+              "deployment_class": {
+                "reported_by": "issuer",
+                "value": "production"
+              },
+              "project_mode": {
+                "reported_by": "issuer",
+                "value": "live"
+              }
+            },
+            "evaluated_by": {
+              "deployment": "prod-us-1",
+              "kind": "hosted_service"
+            },
+            "mode": "online",
+            "policy_reference": {
+              "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "policy_id": "pol_7f3a",
+              "policy_revision": 12
+            },
+            "record_purpose": "authorization",
+            "software": {
+              "assurance": "self_reported",
+              "component": "hosted_decision_service",
+              "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "reported_by": "issuer",
+              "version": "2026.12.3"
+            },
+            "status": {
+              "accounting": "counted",
+              "disposition": "allow",
+              "effective_result": "allowed"
+            },
+            "time": {
+              "decision": {
+                "decided_at": "2026-12-17T14:02:11.482Z",
+                "kind": "decision_time"
+              },
+              "recorded_at": "2026-12-17T14:02:11.519Z"
+            }
+          },
+          "delegation_policy_hash": null,
+          "exact_action": null,
+          "expires_at": "2026-11-13T10:05:00+00:00",
+          "final_request_hash": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+          "inherits_from": null,
+          "is_dry_run": false,
+          "issued_at": "2026-11-13T10:00:00+00:00",
+          "model": "okta",
+          "operation": "identity.group_access.grant",
+          "org_id": null,
+          "parent_permit_id": null,
+          "permit_chain_role": "session_root",
+          "permit_id": "10000000-0000-4000-8000-0000000005a8",
+          "policy_id": "policy_okta_grants",
+          "policy_snapshot_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "policy_version": "2026-11-13",
+          "project_id": "00000000-0000-0000-0000-000000000041",
+          "provider": "mcp",
+          "quota_reservation_id": null,
+          "reason": "policy_allow",
+          "request_fingerprint": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "resource_attributes_canonical_hash": "b745abe0e3f5a2c338dfd09a4fbd7e7dc3a98f08bc9150a5d366a2662721f307",
+          "routing": null,
+          "spend_scope_hash": null,
+          "standing_approval_version_id": null,
+          "subject_id": "40000000-0000-4000-8000-000000000007",
+          "subject_type": "agent",
+          "terms_digest": null
+        }
+      },
+      "expected": {
+        "reason_code": "PERMIT_DECISION_UNSUPPORTED_BINDING_VERSION",
+        "verdict": "unverifiable_scope"
+      },
+      "name": "unknown_binding_version",
+      "note": "an unknown version is unsupported, never read as v1"
+    }
+  ],
+  "note": "Permit binding v10: every v7 field, exact_action (v9 envelope or null), standing_approval_version_id and terms_digest (both set or both null), and a keel.permit_decision_context.v2 block (online, record_purpose authorization, authority the enclosing Permit's binding key) at the top level of the canonical payload. RFC 8785 bytes. Legacy v1-v9 carry no block: the view says the context was not recorded.",
+  "public_key": "ed25519:8M7FEjiyiTE0rmCQIFh7cIO0p8MuYgvhzG/6RXW5S/8="
+}

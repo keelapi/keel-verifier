@@ -496,3 +496,12 @@ def test_failed_view_names_the_mode_and_current_revocation_status(capsys):
     decision = lines.index("Decision   Signed decision not established.")
     assert lines[decision + 1] == "Mode       Online"
     assert "  Revocation: current status unknown" in lines
+
+
+def test_legacy_binding_says_its_decision_context_was_not_recorded(capsys):
+    from keel_verifier.permit_presentation import render_evidence_contract
+
+    report = invoke(capsys, FIXTURES / "verified/permit.json")
+    lines = render_evidence_contract(report, {}).splitlines()
+    mode = lines.index("Mode       Online")
+    assert lines[mode + 1] == "  Context  Online binding verified. Decision context was not recorded."

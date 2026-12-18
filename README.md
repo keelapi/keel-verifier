@@ -725,3 +725,39 @@ instead. It prints three claims:
 A journal shows what the site's enforcer key signed. It does not show that the
 site was honest, or that a call's effect happened. Exit code 0 means every claim is
 supported, 1 that one is disproved, 2 that evidence is insufficient.
+
+### Offline observations
+
+When a site's journal comes home, Keel signs a `keel.offline_observation.v1` record
+for each accepted allow, deny, review or throttle. It records the site's answer and
+how it was accounted; it is never a Keel decision and authorizes nothing online.
+`keel-verify offline-observation observation.json --key-manifest keys.json` checks
+one record, given alone, as keel-api's read view, or as
+`{"observation": ..., "lease": <lease bundle>, "entry": <journal entry>}`. It prints
+the claim `offline.observation.v1`:
+
+- `record`: the record is signed by the Keel key it names, active when the record
+  was accepted, and is well formed (status `offline_observed`, execution
+  `not_checked`, a charge that fits the decision).
+- `lease`: the lease verifies as under `offline.lease.v1`, and the record names it by
+  digest, id, project, epoch, enforcer and agent.
+- `entry`: the lease's enforcer key signs the entry, the record names it by digest,
+  and the record reports its sequence, decision, reason, site, time and holder proof.
+- `rules`: the holder proof, the lease's time, the tool pins and a replay of the
+  lease's rules that needs no history agree with the decision. A throttle must be one
+  that a rate rule of the policy can give.
+
+A record without its lease and entry is `insufficient_evidence`. Continuity, rate
+history and accounting require the journal export (`keel-verify offline`); the result
+says so, reports the revocation status as current status unknown, and never checks
+execution. `--text` prints the offline view: the Decision line ends "Signed by site
+enforcer", then `Mode       Offline`. Exit codes are as above.
+
+### Decision context
+
+A Permit binding v10 signs a `keel.permit_decision_context.v2` block (keel-permit's
+`permit-decision-context-v2.schema.json`, bundled) at the top level of its canonical
+payload. It must be online, for authorization, and name the Permit's own binding key
+as its authority. The verified Permit view shows it under the Mode line. A binding
+from v1 to v9 has no block, and its view says "Online binding verified. Decision
+context was not recorded."; nothing is inferred.

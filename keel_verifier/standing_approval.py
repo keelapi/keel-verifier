@@ -243,10 +243,26 @@ def parse_receipt_block(block: Any) -> StandingApprovalReceipt:
     )
 
 
-def signed_binding_error(canonical_payload: Mapping[str, Any]) -> str | None:
-    """Return why a signed v8 payload is not a valid covered binding, if it isn't."""
+def signs_standing_approval(canonical_payload: Mapping[str, Any]) -> bool:
+    """True when the signed binding names the covering standing approval: every v8, and a v10
+    whose standing_approval_version_id is set (v10 carries both fields, null when uncovered)."""
 
-    if canonical_payload.get("binding_version") != STANDING_APPROVAL_BINDING_VERSION:
+    version = canonical_payload.get("binding_version")
+    return version == STANDING_APPROVAL_BINDING_VERSION or (
+        version == "v10" and canonical_payload.get("standing_approval_version_id") is not None
+    )
+
+
+def signed_binding_error(canonical_payload: Mapping[str, Any]) -> str | None:
+    """Return why a signed v8 payload is not a valid covered binding, if it isn't.
+
+    A v10 that names a standing approval is held to the same rules.
+    """
+
+    if canonical_payload.get("binding_version") == "v10" and canonical_payload.get("terms_digest") is not None \
+            and canonical_payload.get("standing_approval_version_id") is None:
+        return "canonical_payload.standing_approval_version_id and terms_digest must be set together on v10"
+    if not signs_standing_approval(canonical_payload):
         return None
     if not _is_uuid(canonical_payload.get("standing_approval_version_id")):
         return (
@@ -309,7 +325,7 @@ def check_against_signed(
             ),
         )
     parsed = parse_receipt_block(block)
-    if canonical_payload.get("binding_version") == STANDING_APPROVAL_BINDING_VERSION:
+    if signs_standing_approval(canonical_payload):
         for field, signed_value, receipt_value in (
             (
                 "standing_approval_version_id",
@@ -389,7 +405,7 @@ def does_not_establish(
     receipt: StandingApprovalReceipt | None,
 ) -> list[str]:
     values = [STANDING_APPROVAL_NOT_HUMAN_REVIEWED, STANDING_APPROVAL_TERMS_NOT_ESTABLISHED]
-    if canonical_payload.get("binding_version") != STANDING_APPROVAL_BINDING_VERSION:
+    if not signs_standing_approval(canonical_payload):
         values.append(STANDING_APPROVAL_VERSION_UNSIGNED)
     values.append(STANDING_APPROVAL_FACTS_NOT_ESTABLISHED)
     return values
@@ -406,7 +422,7 @@ def coverage_view(
     (and, on v8, matched the signed ones).
     """
 
-    is_v8 = canonical_payload.get("binding_version") == STANDING_APPROVAL_BINDING_VERSION
+    is_v8 = signs_standing_approval(canonical_payload)
     signed_version_id = (
         str(canonical_payload.get("standing_approval_version_id")) if is_v8 else None
     )

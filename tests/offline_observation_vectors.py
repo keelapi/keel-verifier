@@ -1,0 +1,208 @@
+"""Offline observation vectors: keel-api's keel.offline_observation.v1 record, with its lease and entry.
+
+Run ``python tests/offline_observation_vectors.py`` to regenerate
+``tests/vectors/offline_observation/vectors.json``. Keys are the offline fixture seeds. Each case is a
+reader input and the verdict, with each part's reason code, that ``offline.observation.v1`` must give.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parent
+for path in (ROOT.parent, ROOT):
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
+
+import offline_fixtures as fx  # noqa: E402
+from keel_verifier import inspection  # noqa: E402
+
+OUT = ROOT / "vectors" / "offline_observation" / "vectors.json"
+ACCEPTED = fx.NOT_BEFORE + 3_600_000
+OBSERVATION_ID = "7a1d0c2e-0000-4000-8000-00000000ab01"
+LEDGER_EVENT = "7a1d0c2e-0000-4000-8000-00000000ab02"
+
+
+def record(bundle: dict, entry: dict, *, signer: str = "issuer", **changes: Any) -> dict[str, Any]:
+    """The record keel-api writes for an accepted entry (app/services/offline_observations.py)."""
+
+    lease, payload = bundle["lease"]["payload"], entry["payload"]
+    allow = payload["decision"] == "allow"
+    bound = lambda value: value if type(value) is int and value > 0 else None  # noqa: E731
+    body: dict[str, Any] = {
+        "type": "keel.offline_observation.v1", "purpose": "offline_observation", "id": OBSERVATION_ID,
+        "project": lease["project"], "source": f"offline/{lease['id']}/{payload['sequence']}",
+        "lease_id": lease["id"], "lease_digest": inspection.digest(bundle["lease"]),
+        "sequence": payload["sequence"], "entry_digest": inspection.digest(entry), "status": "offline_observed",
+        "observed_decision": payload["decision"], "reason": payload.get("reason"),
+        "holder": payload["holder"], "holder_proof": "verified" if payload.get("proof_valid") is True else "unverified",
+        "enforcer": payload["enforcer"], "site": payload["site"], "epoch": lease["epoch"],
+        "site_time": {"lower": bound(payload.get("lower_time")), "upper": bound(payload.get("upper_time"))},
+        "accepted_at": ACCEPTED,
+        "charge": {"kind": "settled" if allow else "none", "calls": int(allow),
+                   "ledger_event_id": LEDGER_EVENT if allow else None},
+        "execution": "not_checked", "issuer_key_id": fx.key_id(signer),
+    }
+    for path, value in changes.items():
+        target = body
+        *parents, last = path.split("__")
+        for part in parents:
+            target = target[part]
+        if value is _DROP:
+            target.pop(last)
+        else:
+            target[last] = value
+    return fx.sign(signer, body)
+
+
+_DROP = object()
+
+
+def _scenario():
+    bundle = fx.lease_bundle()
+    lease = bundle["lease"]["payload"]
+    journal = fx.Journal(lease)
+    at = fx.NOT_BEFORE + 10_000
+    entries = {
+        "allow": journal.allow("database.rows.read", {"table": "orders", "row_limit": 10}, at=at),
+        "deny": journal.refuse("deny", "policy_denied", "database.rows.read", {"table": "orders", "row_limit": 80},
+                               at=at + 1_000, rule_index=1),
+        "review": journal.refuse("review", "pending", "database.rows.read", {"table": "payroll", "row_limit": 5},
+                                 at=at + 2_000, rule_index=3),
+        "throttle": journal.refuse("throttle", "rate_exceeded", "ticket.create", {"title": "restock"},
+                                   at=at + 3_000, rule_index=2),
+    }
+    return bundle, lease, journal, entries
+
+
+def _case(name: str, note: str, document: Any, verdict: str, parts: dict[str, str]) -> dict[str, Any]:
+    return {"name": name, "note": note, "input": document, "expected": {"verdict": verdict, "parts": parts}}
+
+
+ALL_OK = {"record": "OFFLINE_OBSERVATION_SIGNED", "lease": "OFFLINE_OBSERVATION_LEASE_MATCHED",
+          "entry": "OFFLINE_OBSERVATION_ENTRY_MATCHED", "rules": "OFFLINE_OBSERVATION_RULES_REPLAYED"}
+
+
+def build() -> dict[str, Any]:
+    bundle, lease, journal, entries = _scenario()
+    full = lambda kind, **kw: {"observation": record(bundle, entries[kind], **kw), "lease": bundle,  # noqa: E731
+                               "entry": entries[kind]}
+    cases = [_case(f"{kind}_with_lease_and_entry", f"an accepted {kind}, with its lease and entry", full(kind),
+                   "supported", ALL_OK) for kind in ("allow", "deny", "review", "throttle")]
+    alone = record(bundle, entries["allow"])
+    view = {"id": OBSERVATION_ID, "object": "offline_observation", "status": "offline_observed", "mode": "offline",
+            "record": alone}
+    missing = {"record": "OFFLINE_OBSERVATION_SIGNED", "lease": "OFFLINE_OBSERVATION_LEASE_NOT_SUPPLIED",
+               "entry": "OFFLINE_OBSERVATION_ENTRY_NOT_SUPPLIED", "rules": "OFFLINE_OBSERVATION_RULES_UNCHECKED"}
+    cases += [
+        _case("record_alone", "a record alone proves only that Keel accepted it", alone,
+              "insufficient_evidence", missing),
+        _case("read_view", "keel-api's read view carries the record", view, "insufficient_evidence", missing),
+    ]
+    # A deny the policy does not give: the site refused a call the rules allow.
+    wrong = fx.Journal(lease)
+    bad_deny = wrong.refuse("deny", "policy_denied", "database.rows.read", {"table": "orders", "row_limit": 10},
+                            at=fx.NOT_BEFORE + 10_000, rule_index=1)
+    # An allow the policy does not give (row_limit over the deny rule).
+    wrong_allow = fx.Journal(lease).allow("database.rows.read", {"table": "orders", "row_limit": 80},
+                                          at=fx.NOT_BEFORE + 10_000)
+    # A throttle by a rule that cannot throttle this tool.
+    wrong_throttle = fx.Journal(lease).refuse("throttle", "rate_exceeded", "database.rows.read",
+                                              {"table": "orders", "row_limit": 10},
+                                              at=fx.NOT_BEFORE + 10_000, rule_index=2)
+    unpinned = fx.Journal(lease).allow("database.rows.read", {"table": "orders", "row_limit": 10},
+                                       at=fx.NOT_BEFORE + 10_000, pin={"destination": "https://elsewhere.test/mcp"})
+    other_signer = copy.deepcopy(entries["allow"])
+    other_signer["signature"] = fx.sign("other", other_signer["payload"])["signature"]
+    org_grant_bundle = fx.lease_bundle(fx.lease_payload(edge=fx.grant(named="other")), edge=fx.grant(named="other"))
+    org_entry = fx.Journal(org_grant_bundle["lease"]["payload"]).allow(
+        "database.rows.read", {"table": "orders", "row_limit": 10}, at=fx.NOT_BEFORE + 10_000)
+
+    def only(kind, part, code, verdict="disproved", **parts):
+        expected = dict(ALL_OK)
+        expected.update(parts)
+        expected[part] = code
+        return expected
+
+    cases += [
+        _case("record_signed_by_another_key", "the record's signature is not by the key it names",
+              {"observation": {**alone, "signature": fx.sign("other", alone["payload"])["signature"]}},
+              "disproved", {"record": "OFFLINE_OBSERVATION_SIGNATURE_INVALID"}),
+        _case("record_names_unknown_key", "the record names a key that is not pinned",
+              {"observation": record(bundle, entries["allow"], signer="other")},
+              "insufficient_evidence", {"record": "OFFLINE_OBSERVATION_SIGNER_UNVERIFIED"}),
+        _case("record_signed_before_its_key", "the key was not active when the record was accepted",
+              {"observation": record(bundle, entries["allow"], accepted_at=1_700_000_000_000)},
+              "insufficient_evidence", {"record": "OFFLINE_OBSERVATION_SIGNER_UNVERIFIED"}),
+        _case("record_claims_a_permit_status", "an observation is never a Permit",
+              {"observation": record(bundle, entries["allow"], status="allowed")},
+              "disproved", {"record": "OFFLINE_OBSERVATION_MALFORMED"}),
+        _case("record_claims_execution", "execution is never checked",
+              {"observation": record(bundle, entries["allow"], execution="succeeded")},
+              "disproved", {"record": "OFFLINE_OBSERVATION_MALFORMED"}),
+        _case("record_with_extra_field", "the field set is fixed",
+              {"observation": record(bundle, entries["allow"], authorized=True)},
+              "disproved", {"record": "OFFLINE_OBSERVATION_FIELDS"}),
+        _case("deny_charged", "only an allow can be charged",
+              {"observation": record(bundle, entries["deny"], charge__kind="settled", charge__calls=1,
+                                     charge__ledger_event_id=LEDGER_EVENT)},
+              "disproved", {"record": "OFFLINE_OBSERVATION_CHARGE"}),
+        _case("record_names_another_lease", "the lease digest is not the supplied lease's",
+              full("allow", lease_digest="0" * 64), "disproved",
+              only("allow", "lease", "OFFLINE_OBSERVATION_LEASE_MISMATCH",
+                   entry="OFFLINE_OBSERVATION_ENTRY_UNCHECKED", rules="OFFLINE_OBSERVATION_RULES_UNCHECKED")),
+        _case("lease_grant_signer_unverified", "the lease's grant names a signer that is not pinned",
+              {"observation": record(org_grant_bundle, org_entry), "lease": org_grant_bundle, "entry": org_entry},
+              "insufficient_evidence",
+              only("allow", "lease", "OFFLINE_LEASE_GRANT_SIGNER_UNVERIFIED",
+                   entry="OFFLINE_OBSERVATION_ENTRY_UNCHECKED", rules="OFFLINE_OBSERVATION_RULES_UNCHECKED")),
+        _case("entry_not_signed_by_enforcer", "the entry is not the site enforcer's",
+              {"observation": record(bundle, other_signer), "lease": bundle, "entry": other_signer}, "disproved",
+              only("allow", "entry", "OFFLINE_OBSERVATION_ENTRY_SIGNATURE_INVALID",
+                   rules="OFFLINE_OBSERVATION_RULES_UNCHECKED")),
+        _case("entry_is_another_entry", "the record names another entry",
+              {"observation": record(bundle, entries["allow"]), "lease": bundle, "entry": entries["deny"]},
+              "disproved", only("allow", "entry", "OFFLINE_OBSERVATION_ENTRY_DIGEST",
+                                rules="OFFLINE_OBSERVATION_RULES_UNCHECKED")),
+        _case("record_misreports_decision", "the record says allow; the entry it names is a deny",
+              full("deny", observed_decision="allow"), "disproved",
+              only("deny", "entry", "OFFLINE_OBSERVATION_ENTRY_MISMATCH", rules="OFFLINE_OBSERVATION_RULES_UNCHECKED")),
+        _case("record_misreports_holder_proof", "the record says unverified; the entry's proof is valid",
+              full("allow", holder_proof="unverified"), "disproved",
+              only("allow", "entry", "OFFLINE_OBSERVATION_ENTRY_MISMATCH", rules="OFFLINE_OBSERVATION_RULES_UNCHECKED")),
+        _case("allow_the_policy_does_not_give", "the deny rule applies, yet the site allowed",
+              {"observation": record(bundle, wrong_allow), "lease": bundle, "entry": wrong_allow}, "disproved",
+              only("allow", "rules", "OFFLINE_OBSERVATION_DECISION_NOT_GIVEN")),
+        _case("deny_the_policy_does_not_give", "the rules allow, yet the site denied on policy",
+              {"observation": record(bundle, bad_deny), "lease": bundle, "entry": bad_deny}, "disproved",
+              only("deny", "rules", "OFFLINE_OBSERVATION_DECISION_NOT_GIVEN")),
+        _case("throttle_no_rate_rule_gives", "the named rate rule does not cover this tool",
+              {"observation": record(bundle, wrong_throttle), "lease": bundle, "entry": wrong_throttle},
+              "disproved", only("throttle", "rules", "OFFLINE_OBSERVATION_DECISION_NOT_GIVEN")),
+        _case("allow_without_its_pin", "the allow names a destination other than the tool's pin",
+              {"observation": record(bundle, unpinned), "lease": bundle, "entry": unpinned}, "disproved",
+              only("allow", "rules", "OFFLINE_OBSERVATION_PIN_MISMATCH")),
+    ]
+    return {
+        "note": "keel.offline_observation.v1 (keel-api offline_observations.py): Keel's signed record that it "
+                "accepted one site decision. offline.observation.v1 checks the record, and with the lease bundle "
+                "and journal entry, the enforcer signature, pins and a replay of the rules that needs no history. "
+                "Continuity, rate history and accounting require the journal export.",
+        "key_manifest": fx.manifest(),
+        "cases": cases,
+    }
+
+
+def render() -> bytes:
+    return (json.dumps(build(), indent=2, sort_keys=True) + "\n").encode()
+
+
+if __name__ == "__main__":
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    OUT.write_bytes(render())
+    print(OUT, hashlib.sha256(OUT.read_bytes()).hexdigest())

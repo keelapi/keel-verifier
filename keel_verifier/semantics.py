@@ -284,6 +284,7 @@ BUILTIN_CLAIMS = frozenset({
     "offline.lease.v1",
     "offline.journal.v1",
     "offline.accounting.v1",
+    "offline.observation.v1",
 })
 
 # Claims whose semantics are resolved from the exact evidence pack's

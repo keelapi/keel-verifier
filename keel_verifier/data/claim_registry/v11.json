@@ -3,7 +3,7 @@
   "$id": "https://github.com/keelapi/keel-permit/blob/main/claim_registry/v11.json",
   "title": "Verifier Claim Registry - v11",
   "version": "verifier-claims.v11",
-  "description": "Offline enforcement: signed leases, site journals and their charges to the signed budget ledger.",
+  "description": "Offline enforcement: signed leases, site journals and their charges to the signed budget ledger; and one offline observation, Keel's signed record of an accepted site decision.",
   "extends": {
     "artifact_id": "keel.verifier_claim_registry.v10",
     "version": "verifier-claims.v10",
@@ -63,6 +63,24 @@
         "that the reserve and release entries carry signed running balances; they are checked against the lease only",
         "which close wrote a remainder charge that carries no close marker; it is inferred from the journal, and the result reports close_kind_source as inferred_from_journal",
         "that a settlement during a lease belongs to the reservation it is paired with; a money-only settlement is paired with a commit, inside the lease, of a reservation made before it, one settlement per reservation"
+      ],
+      "verdict_enum": [
+        "supported",
+        "disproved",
+        "insufficient_evidence",
+        "unverifiable_scope"
+      ]
+    },
+    {
+      "name": "offline.observation.v1",
+      "assertion": "A keel.offline_observation.v1 record is signed by the pinned Keel Permit key it names, active when the record was accepted, over the fixed field set with status offline_observed, execution not_checked and a charge that fits its decision. With the lease bundle, the lease verifies under offline.lease.v1 and is the lease the record names by digest, id, project, epoch, enforcer and agent. With the journal entry, the lease's enforcer key signs it, it is the entry the record names by digest, and the record reports its sequence, decision, reason, site, time bounds and holder proof. With both, the holder proof, the lease's time, the tool pins and a replay of the lease's rules that needs no history agree with the decision; a throttle must be one that a rate rule of the policy can give.",
+      "required_evidence": "The signed observation record and a key manifest with Keel's Permit keys; the lease bundle and the site enforcer's journal entry for anything beyond the record.",
+      "does_not_establish": [
+        "that the action ran; execution is not checked",
+        "the lease's current revocation status",
+        "continuity of the site journal, its rate history or its accounting; those require the journal export (offline.journal.v1, offline.accounting.v1)",
+        "any online authority; an observation records the site's answer and is never a Keel decision",
+        "the decision context; the record carries none"
       ],
       "verdict_enum": [
         "supported",

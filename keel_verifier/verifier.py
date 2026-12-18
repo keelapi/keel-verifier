@@ -987,6 +987,15 @@ _PERMIT_DECISION_CANONICAL_FIELDS_BY_VERSION = {
     "v7": _PERMIT_DECISION_V7_CANONICAL_FIELDS,
     "v8": _PERMIT_DECISION_V8_CANONICAL_FIELDS,
     "v9": (*_PERMIT_DECISION_V7_CANONICAL_FIELDS, "exact_action"),
+    # v10 (keel-api integration/offline-p5-proof): every v7 field, the v9 exact action or null,
+    # v8's standing approval (both set or both null) and the signed decision context.
+    "v10": (
+        *_PERMIT_DECISION_V7_CANONICAL_FIELDS,
+        "exact_action",
+        "standing_approval_version_id",
+        "terms_digest",
+        "decision_context",
+    ),
 }
 _PERMIT_REVOKED_REQUIRED_FIELDS = (
     "permit_id",
@@ -5110,7 +5119,7 @@ def _adjudicate_permit_authority_chain_v1(
     chain_digest = _authority_digest(permit)
     # v8 is v7 plus the covering standing approval; it carries the same
     # authority-chain subject fields.
-    if binding_version not in {"v7", "v8", "v9"}:
+    if binding_version not in {"v7", "v8", "v9", "v10"}:
         return _authority_chain_claim(
             input_doc=input_doc,
             verdict=_authority_code_verdict("authority_chain.typed_absence"),
@@ -7022,7 +7031,7 @@ def _permit_v2_canonical_bytes(
     envelope_version: str | None,
     payload: Mapping[str, Any],
 ) -> bytes:
-    if str(envelope_version or "").strip() in {"v5", "v6", "v7", "v8", "v9"}:
+    if str(envelope_version or "").strip() in {"v5", "v6", "v7", "v8", "v9", "v10"}:
         return rfc8785.dumps(dict(payload))
     return _canonical_json_bytes(dict(payload))
 
@@ -7055,7 +7064,7 @@ def _permit_v2_account_id(
         manifest,
         ("account_id", "organization_id", "org_id", "tenant_id", "project_id"),
     )
-    if envelope_version in {"v7", "v8", "v9"}:
+    if envelope_version in {"v7", "v8", "v9", "v10"}:
         canonical_payload = permit.get("canonical_payload")
         signed_id, signed_field = _permit_v2_identity_value(
             canonical_payload if isinstance(canonical_payload, Mapping) else None,
@@ -8320,6 +8329,27 @@ _PERMIT_DECISION_ENVELOPE_PAYLOAD_DUPLICATES = (
 )
 
 
+def _v10_decision_context_error(canonical_payload: Mapping[str, Any]) -> str | None:
+    """A v10 binding signs an online keel.permit_decision_context.v2 block that names this Permit's
+    own decision signature as its authority (by the binding key) and nothing else."""
+
+    from .decision_context import valid_context_v2
+
+    context = canonical_payload.get("decision_context")
+    if not valid_context_v2(context, mode="online") or context.get("record_purpose") != "authorization":
+        return "v10 decision_context is not a valid online permit-decision-context-v2 block"
+    authority = context["authority"]
+    if authority.get("reference") != "enclosing_permit" or authority.get("key_id") != canonical_payload.get(
+        "binding_key_id"
+    ):
+        return "v10 decision_context authority does not name this Permit's binding key"
+    # keel-api fixes the block when it binds the Permit: a reviewed Permit later signed as allow keeps review.
+    allowed = {"allow": {"allow", "review"}, "deny": {"deny", "throttle"}, "challenge": {"review"}}
+    if context["status"]["disposition"] not in allowed.get(canonical_payload.get("decision"), set()):
+        return "v10 decision_context disposition cannot have led to the signed decision"
+    return None
+
+
 def _permit_decision_schema_error(evidence: dict[str, Any]) -> str | None:
     if evidence.get("artifact_type") != PERMIT_DECISION_ARTIFACT_TYPE:
         return "artifact_type must be permit_decision_binding"
@@ -8350,7 +8380,7 @@ def _permit_decision_schema_error(evidence: dict[str, Any]) -> str | None:
     for field in ("permit_id", "project_id", "issued_at", "binding_key_id"):
         if not _is_nonempty_str(canonical_payload.get(field)):
             return f"canonical_payload.{field} must be a non-empty string"
-    if binding_version in {"v7", "v8", "v9"}:
+    if binding_version in {"v7", "v8", "v9", "v10"}:
         if not _is_nonempty_str(canonical_payload.get("subject_id")):
             return "canonical_payload.subject_id must be a non-empty string"
         if canonical_payload.get("subject_type") not in {
@@ -8367,7 +8397,13 @@ def _permit_decision_schema_error(evidence: dict[str, Any]) -> str | None:
             if value is not None and not _is_uuid_text(value):
                 return f"canonical_payload.{field} must be a UUID string or null"
     constraints = canonical_payload.get("constraints")
-    if isinstance(constraints, dict) and "decision_context" in constraints:
+    if binding_version == "v10":
+        error = _v10_decision_context_error(canonical_payload)
+        if error is not None:
+            return error
+        if isinstance(constraints, dict) and "decision_context" in constraints:
+            return "v10 carries its decision context at the top level, never in constraints"
+    elif isinstance(constraints, dict) and "decision_context" in constraints:
         from .decision_context import valid_context
 
         if not valid_context(constraints["decision_context"], mode="online"):
@@ -8376,6 +8412,12 @@ def _permit_decision_schema_error(evidence: dict[str, Any]) -> str | None:
         canonical_payload.get("exact_action")
     ):
         return "v9 exact_action envelope is malformed"
+    if (
+        binding_version == "v10"
+        and canonical_payload.get("exact_action") is not None
+        and not exact_action_is_well_formed(canonical_payload.get("exact_action"))
+    ):
+        return "v10 exact_action envelope is malformed"
     standing_approval_error = _standing_approval.signed_binding_error(canonical_payload)
     if standing_approval_error is not None:
         return standing_approval_error
@@ -8631,7 +8673,7 @@ def _permit_decision_binding_recompute_checks(
         if actual_hash != expected_hash:
             reason = (
                 f"permit.binding.{version}.wire_body_hash_mismatch"
-                if version in {"v5", "v6", "v7", "v8", "v9"}
+                if version in {"v5", "v6", "v7", "v8", "v9", "v10"}
                 else "permit.binding.wire_body_hash_mismatch"
             )
             return _PermitDecisionBindingFailure(
@@ -8656,12 +8698,12 @@ def _permit_decision_binding_recompute_checks(
             if unbound_paths:
                 boundary.append(_permit_decision_wire_body_boundary(unbound_paths))
 
-    if version not in {"v3", "v4", "v5", "v6", "v7", "v8", "v9"}:
+    if version not in {"v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10"}:
         return None
 
     resource_attributes, resource_failure = _permit_decision_resource_attributes(evidence)
 
-    if version in {"v6", "v7", "v8", "v9"}:
+    if version in {"v6", "v7", "v8", "v9", "v10"}:
         resource_attributes_canonical_hash = canonical_payload.get(
             "resource_attributes_canonical_hash"
         )
@@ -8712,7 +8754,7 @@ def _permit_decision_binding_recompute_checks(
         )
         if recomputed_spend_scope_hash != spend_scope_hash:
             spend_reason_version = (
-                str(version) if version in {"v5", "v6", "v7", "v8", "v9"} else "v3"
+                str(version) if version in {"v5", "v6", "v7", "v8", "v9", "v10"} else "v3"
             )
             return _PermitDecisionBindingFailure(
                 verdict="disproved",
@@ -8728,7 +8770,7 @@ def _permit_decision_binding_recompute_checks(
                 ],
             )
 
-    if version not in {"v4", "v5", "v6", "v7", "v8", "v9"}:
+    if version not in {"v4", "v5", "v6", "v7", "v8", "v9", "v10"}:
         return None
 
     delegation_policy_hash = canonical_payload.get("delegation_policy_hash")
@@ -8742,7 +8784,7 @@ def _permit_decision_binding_recompute_checks(
     )
     if recomputed_delegation_policy_hash != delegation_policy_hash:
         delegation_reason_version = (
-            str(version) if version in {"v5", "v6", "v7", "v8", "v9"} else "v4"
+            str(version) if version in {"v5", "v6", "v7", "v8", "v9", "v10"} else "v4"
         )
         return _PermitDecisionBindingFailure(
             verdict="disproved",
@@ -8965,6 +9007,12 @@ def _adjudicate_permit_decision_v1(
         from .decision_context import present_context
 
         binding_message += ". Issuer statement: " + present_context(context)
+    elif canonical_payload.get("binding_version") == "v10":
+        from .decision_context import present_context_v2
+
+        binding_message += ". Decision context: " + " ".join(
+            present_context_v2(canonical_payload["decision_context"])
+        )
     # Managed MCP classification basis (keel.mcp_classification_basis.v1),
     # signed inside the Permit constraints. Strict per-artifact version
     # interpretation: an unknown version is refused, never reinterpreted.
@@ -11494,6 +11542,28 @@ def _standing_approval_permit_view(document: Any) -> dict[str, Any] | None:
     return _standing_approval.coverage_view(canonical, receipt)
 
 
+def _permit_decision_context_view(canonical: Mapping[str, Any]) -> dict[str, Any]:
+    """The signed decision context of a verified binding, or the statement that none was recorded.
+
+    v10 signs a permit-decision-context-v2 block at the top level. An older binding may carry a v1
+    block in its constraints (validated when the binding was checked). A valid binding with neither
+    is legacy: its context was not recorded, and nothing is inferred or added.
+    """
+
+    from .decision_context import NOT_RECORDED, present_context, present_context_v2, valid_context_v2
+
+    context = canonical.get("decision_context")
+    if canonical.get("binding_version") == "v10" and valid_context_v2(context, mode="online"):
+        return {"status": "recorded", "version": "keel.permit_decision_context.v2", "mode": "online",
+                "statement": present_context_v2(context)}
+    constraints = canonical.get("constraints")
+    legacy = constraints.get("decision_context") if isinstance(constraints, dict) else None
+    if isinstance(legacy, dict):
+        return {"status": "recorded", "version": "keel.permit_decision_context.v1", "mode": legacy.get("mode"),
+                "statement": [present_context(legacy)]}
+    return {"status": "not_recorded", "statement": [NOT_RECORDED]}
+
+
 def _attach_permit_view(
     artifact: dict[str, Any],
     claims: list[ClaimVerdict],
@@ -11519,6 +11589,7 @@ def _attach_permit_view(
                 coverage = _standing_approval_permit_view(export_document)
                 if coverage is not None:
                     view["standing_approval"] = coverage
+                view["decision_context"] = _permit_decision_context_view(canonical)
                 basis_block = _classification_basis.block_from_constraints(
                     canonical.get("constraints")
                 )
@@ -15513,7 +15584,7 @@ def _adjudicate_permit_co_signature_bundle_v1(
         # a requirement read from them would be attacker-authored, not signed.
         attributes_bound = (
             isinstance(canonical_payload, Mapping)
-            and canonical_payload.get("binding_version") in {"v6", "v7", "v8", "v9"}
+            and canonical_payload.get("binding_version") in {"v6", "v7", "v8", "v9", "v10"}
         )
         decision_attributes, attributes_failure = _permit_decision_resource_attributes(
             dict(permit_decision)
@@ -17326,6 +17397,9 @@ def _core_permit_report(args, bundle, artifact):
             coverage = _standing_approval_permit_view({"permit_decision": decision})
             if coverage is not None:
                 artifact["permit"]["standing_approval"] = coverage
+            canonical = decision.get("canonical_payload")
+            if claim.aggregate_verdict == "supported" and isinstance(canonical, dict):
+                artifact["permit"]["decision_context"] = _permit_decision_context_view(canonical)
     except EvidenceError as exc:
         artifact.update(evidence_verdict=exc.verdict, reason_code=exc.code)
         error = str(exc)
@@ -17554,6 +17628,10 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
                     coverage = _standing_approval_permit_view(body)
                     if coverage is not None:
                         exact_summary["standing_approval"] = coverage
+                    evidence, _ = _find_permit_decision_evidence(body)
+                    canonical = evidence.get("canonical_payload") if isinstance(evidence, dict) else None
+                    if isinstance(canonical, dict):
+                        exact_summary["decision_context"] = _permit_decision_context_view(canonical)
                 artifact.update(
                     {
                         "kind": "permit_exact",

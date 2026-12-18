@@ -59,6 +59,7 @@ LEGACY_COMMANDS = {
     "step-up-evidence",
     "inspection",
     "offline",
+    "offline-observation",
 }
 
 
@@ -752,6 +753,42 @@ def _inspection_command(args: argparse.Namespace) -> int:
     return {"verified": 0, "invalid": 1, "incomplete": 2}[result["verdict"]]
 
 
+def _offline_issuer_keys(args: argparse.Namespace, scratch: str) -> tuple[list, str]:
+    from keel_verifier.offline import issuer_keys_from_manifest, issuer_keys_from_public_key
+
+    if args.expected_public_key:
+        keys = issuer_keys_from_public_key(args.expected_public_key)
+        source = str(Path(scratch) / "expected-public-key.json")
+        Path(source).write_text(json.dumps({"keys": keys}), encoding="utf-8")
+        return keys, source
+    source = _key_manifest_source_for_args(args)
+    if source is None:
+        raise ValueError("no Keel public key available")
+    return issuer_keys_from_manifest(source), source
+
+
+def _offline_observation_command(args: argparse.Namespace) -> int:
+    from keel_verifier.offline_observation import verify_offline_observation
+
+    try:
+        _public_key_alias(args)
+        if sum(bool(value) for value in (args.expected_public_key, args.key_manifest, args.key_manifest_url)) > 1:
+            raise ValueError("pass only one of --expected-public-key, --key-manifest, --key-manifest-url")
+        document = json.loads(Path(args.observation).read_bytes())
+        with tempfile.TemporaryDirectory() as scratch:
+            keys, _source = _offline_issuer_keys(args, scratch)
+            result = verify_offline_observation(document, issuer_keys=keys)
+    except (OSError, ValueError, argparse.ArgumentTypeError) as exc:
+        print(json.dumps({"error": str(exc)}, indent=2, sort_keys=True))
+        return 1
+    if args.text:
+        print("\n".join(result["view"]))
+    else:
+        print(json.dumps(result, indent=2, sort_keys=True))
+    verdict = result["claims"][0]["verdict"]
+    return 1 if verdict == "disproved" else 0 if verdict == "supported" else 2
+
+
 def _offline_command(args: argparse.Namespace) -> int:
     from keel_verifier.offline import (
         issuer_keys_from_manifest,
@@ -818,6 +855,22 @@ def _build_parser() -> argparse.ArgumentParser:
     p_offline.add_argument("--public-key", help="Alias for --expected-public-key.")
     _add_key_manifest_args(p_offline)
     p_offline.set_defaults(func=_offline_command)
+
+    p_observation = sub.add_parser(
+        "offline-observation",
+        help="Verify one offline observation: Keel's signed record of an accepted site decision.",
+    )
+    p_observation.add_argument(
+        "observation",
+        help="keel.offline_observation.v1 record or read view, or {observation, lease, entry}",
+    )
+    p_observation.add_argument(
+        "--expected-public-key", help="ed25519:<base64> Keel Permit signing key the record must be signed with."
+    )
+    p_observation.add_argument("--public-key", help="Alias for --expected-public-key.")
+    p_observation.add_argument("--text", action="store_true", help="Print the person-facing statement.")
+    _add_key_manifest_args(p_observation)
+    p_observation.set_defaults(func=_offline_observation_command)
 
     p_export = sub.add_parser("export", help="Verify a signed compliance export.")
     p_export.add_argument("export_file_pos", nargs="?", metavar="EXPORT_FILE")
@@ -1425,8 +1478,10 @@ def _print_human(result: VerifyResult, export_path: str, stream) -> None:
             print(f"Online: {online['records']} records ({online['verified']} verified, "
                   f"{online['unsigned_legacy']} unsigned legacy, {online['unavailable']} unavailable, "
                   f"{online['invalid']} invalid)", file=stream)
-            print(f"Offline: {offline['records']} observations ({offline['unsupported']} not verified by this "
-                  "pack format)", file=stream)
+            print(f"Offline: {offline['records']} observations ({offline.get('observations_signed', 0)} signed by "
+                  f"Keel on acceptance, authorizing nothing online; {offline['unsupported']} not verified; "
+                  f"{offline.get('invalid', 0)} invalid; {offline.get('positions_without_observation', 0)} accepted "
+                  "actions without an observation)", file=stream)
             print(f"Unsupported: {counts['unsupported']['records']} records", file=stream)
         for record in result.artifact.get("records", []):
             mode = f", {record['mode']}" if record.get("mode") else ""

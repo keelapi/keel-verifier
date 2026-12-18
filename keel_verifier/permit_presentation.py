@@ -616,6 +616,9 @@ def render_evidence_contract(
         action = summary.get("authorized_action") or decision.get("action_name")
         lines.append(f"Decision   {choice.upper()} · {action} · {DECISION_PROVENANCE['online']}")
         lines.append(f"Mode       {MODE_LABELS['online']}")
+        context = summary.get("decision_context")
+        if isinstance(context, Mapping):
+            lines.extend(f"  Context  {line}" for line in context.get("statement", []))
         for label, key in (
             ("Permit", "permit_id"),
             ("Account", "account_id"),

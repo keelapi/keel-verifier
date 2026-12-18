@@ -208,7 +208,8 @@ def test_offline_observation_is_counted_apart_and_never_green():
     assert "not supported" in result.error
     counts = result.artifact["counts"]
     assert counts["online"]["records"] == 1 and counts["online"]["unsigned_legacy"] == 0
-    assert counts["offline"] == {"records": 1, "unsupported": 1}
+    assert counts["offline"] == {"records": 1, "observations_signed": 0, "unsupported": 1, "invalid": 0,
+                                 "positions_without_observation": 0}
     assert counts["unsupported"] == {"records": 1, "kinds": {"decision (offline_observed)": 1}}
     offline = result.artifact["records"][1]
     assert (offline["mode"], offline["coverage"], offline["grants_authority"]) == ("offline", "unsupported", False)
@@ -216,11 +217,11 @@ def test_offline_observation_is_counted_apart_and_never_green():
 
 
 def test_unknown_record_kind_is_unsupported():
-    unknown = {"id": "obs-1", "kind": "offline_observation", "observation": {"anything": True}}
+    unknown = {"id": "obs-1", "kind": "site_report", "observation": {"anything": True}}
     pack, public = _sign_record(_mixed_window(unknown))
     result = verify_decision_record_pack(pack, public_key=public)
     assert not result.ok
-    assert result.artifact["counts"]["unsupported"] == {"records": 1, "kinds": {"offline_observation": 1}}
+    assert result.artifact["counts"]["unsupported"] == {"records": 1, "kinds": {"site_report": 1}}
     assert result.artifact["records"][1]["coverage"] == "unsupported"
 
 
@@ -232,3 +233,100 @@ def test_offline_observation_with_a_decision_signature_fails_integrity():
     result = verify_decision_record_pack(pack, public_key=public)
     assert not result.ok
     assert "failed verification" in result.error
+
+
+def _observation_entry(window, *, coverage="signed", decision="allow", **changes):
+    """keel-api's offline_observation pack record, signed with the pack's Keel key."""
+
+    import offline_fixtures as fx
+    import offline_observation_vectors as ov
+
+    bundle = fx.lease_bundle()
+    entry = fx.Journal(bundle["lease"]["payload"]).allow(
+        "database.rows.read", {"table": "orders", "row_limit": 10}, at=fx.NOT_BEFORE + 10_000)
+    payload = ov.record(bundle, entry)["payload"]
+    payload.update(project=window["project_id"], issuer_key_id=window["key_id"],
+                   accepted_at=_ms(window["from"]) + 1_000, **changes)
+    key, _public = signing_key()
+    envelope = {"payload": payload, "signature": base64.b64encode(key.sign(rfc8785.dumps(payload))).decode()}
+    if coverage != "signed":
+        return {"id": payload["id"], "kind": "offline_observation", "coverage": coverage, "mode": "offline",
+                "authorizes_online": False, "observed_decision": decision, "recorded_at": window["from"]}
+    return {"id": payload["id"], "kind": "offline_observation", "coverage": "signed", "mode": "offline",
+            "authorizes_online": False, "source": payload["source"], "observation": envelope,
+            "record_digest": hashlib.sha256(rfc8785.dumps(payload)).hexdigest()}
+
+
+def _ms(text):
+    from datetime import datetime
+
+    return int(datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp() * 1000)
+
+
+def _offline_summary(signed, gaps=()):
+    return {"accepted_action_positions": signed + len(gaps), "signed_observations": signed,
+            "positions_without_observation": list(gaps), "imported_unsigned": 0, "reconciled": not gaps}
+
+
+def test_signed_offline_observation_verifies_and_authorizes_nothing():
+    window = _mixed_window()
+    window["records"].append(_observation_entry(window))
+    window["offline"] = _offline_summary(1)
+    pack, public = _sign_record(window)
+    result = verify_decision_record_pack(pack, public_key=public)
+    assert result.ok, result.error
+    counts = result.artifact["counts"]
+    assert counts["online"]["records"] == 1
+    assert counts["offline"] == {"records": 1, "observations_signed": 1, "unsupported": 0, "invalid": 0,
+                                 "positions_without_observation": 0}
+    record = result.artifact["records"][1]
+    assert (record["mode"], record["coverage"], record["grants_authority"], record["authorizes_online"]) == (
+        "offline", "signed", False, False)
+    assert record["observation"]["requires_journal_export"] == ["continuity", "rate_history", "accounting"]
+    covered = {question for question, answer in record["answers"].items() if answer["verdict"] == "verified"}
+    assert covered == {"tamper_evidence", "offline"}
+
+
+@pytest.mark.parametrize("change", [
+    {"status": "allowed"},
+    {"execution": "succeeded"},
+    {"project": "7a1d0c2e-0000-4000-8000-00000000ffff"},
+])
+def test_tampered_offline_observation_fails_integrity(change):
+    window = _mixed_window()
+    entry = _observation_entry(window)
+    entry["observation"]["payload"].update(change)
+    window["records"].append(entry)
+    pack, public = _sign_record(window)
+    result = verify_decision_record_pack(pack, public_key=public)
+    assert not result.ok and not result.artifact["integrity_verified"]
+    assert result.artifact["records"][1]["coverage"] == "invalid"
+
+
+def test_unsigned_offline_import_is_unsupported():
+    window = _mixed_window()
+    window["records"].append(_observation_entry(window, coverage="unsigned_offline_import"))
+    pack, public = _sign_record(window)
+    result = verify_decision_record_pack(pack, public_key=public)
+    assert not result.ok and result.artifact["integrity_verified"]
+    assert result.artifact["counts"]["unsupported"]["kinds"] == {"offline_observation (unsigned_offline_import)": 1}
+
+
+def test_offline_position_without_observation_is_not_fully_verified():
+    window = _mixed_window()
+    window["records"].append(_observation_entry(window))
+    window["offline"] = _offline_summary(1, gaps=[{"lease_id": "7a1d0c2e-0000-4000-8000-0000000000f1", "sequence": 2}])
+    pack, public = _sign_record(window)
+    result = verify_decision_record_pack(pack, public_key=public)
+    assert not result.ok and result.artifact["integrity_verified"]
+    assert result.artifact["counts"]["offline"]["positions_without_observation"] == 1
+    assert "no signed observation" in result.error
+
+
+def test_offline_summary_must_count_the_signed_observations():
+    window = _mixed_window()
+    window["records"].append(_observation_entry(window))
+    window["offline"] = _offline_summary(2)
+    pack, public = _sign_record(window)
+    result = verify_decision_record_pack(pack, public_key=public)
+    assert not result.ok and not result.artifact["integrity_verified"]

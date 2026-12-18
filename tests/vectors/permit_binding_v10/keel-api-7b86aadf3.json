@@ -1,0 +1,338 @@
+{
+ "binding_key_id": "79fb38ef414ebed5",
+ "binding_public_key": "XJxt8mHJy4QEdXdqrvzZRLQFMo+rKPmzqV70BJDT3oQ=",
+ "note": "keel-api 7b86aadf3 binding v10 fixtures. TEST KEY ONLY (seed 0x10*32). Ed25519 signature over the ascii hex sha256 canonical hash, as for v5-v9.",
+ "vectors": [
+  {
+   "binding_canonical_hash": "8ce6d5e3aabf015812fab6fcef5cb500a8a921f7a826d25c10fb368a689b19ca",
+   "binding_signature": "ed25519:ji7qWOxEM35e1MiiWx4xQIUwRcwxTC1XkvZAJphTn5iNV58TERSfOB5lte8AZEXz6Nk8uj9xCCpbYYW8bxDqBg==",
+   "canonical_payload": {
+    "account_id": "00000000-0000-0000-0000-000000000004",
+    "action_name": "mcp.tools.call",
+    "authority_chain_digest": null,
+    "authority_delta": null,
+    "binding_key_id": "79fb38ef414ebed5",
+    "binding_project_anchor_hash": null,
+    "binding_session_event_hash": null,
+    "binding_session_id": null,
+    "binding_version": "v10",
+    "constraints": {},
+    "decision": "allow",
+    "decision_context": {
+     "approval": {
+      "source": "within_policy"
+     },
+     "authority": {
+      "issuer": "keel-api",
+      "key_id": "79fb38ef414ebed5",
+      "kind": "keel_decision_signature",
+      "reference": "enclosing_permit"
+     },
+     "connection": {
+      "path": "hosted"
+     },
+     "context_version": "keel.permit_decision_context.v2",
+     "environment": {
+      "credential_class": {
+       "reported_by": "issuer",
+       "value": "unknown"
+      },
+      "deployment_class": {
+       "reported_by": "issuer",
+       "value": "development"
+      },
+      "project_mode": {
+       "reported_by": "issuer",
+       "value": "live"
+      }
+     },
+     "evaluated_by": {
+      "deployment": "test",
+      "kind": "hosted_service"
+     },
+     "mode": "online",
+     "policy_reference": {
+      "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "policy_id": "pol_7f3a",
+      "policy_revision": 12
+     },
+     "record_purpose": "authorization",
+     "software": {
+      "assurance": "self_reported",
+      "component": "hosted_decision_service",
+      "digest": "sha256:78dff9feb29ca1a0cfbee275a0aa7cbb872e9a34105d0f4c82f736373b834855",
+      "reported_by": "issuer",
+      "version": "unknown"
+     },
+     "status": {
+      "accounting": "counted",
+      "disposition": "allow",
+      "effective_result": "allowed",
+      "reason": "policy_allow"
+     },
+     "time": {
+      "decision": {
+       "decided_at": "2026-12-17T14:02:11.482Z",
+       "kind": "decision_time"
+      },
+      "recorded_at": "2026-12-17T14:02:11.482Z"
+     }
+    },
+    "delegation_policy_hash": null,
+    "exact_action": {
+     "arguments_commitment": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "schema_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "target": "github",
+     "tool": "search_code",
+     "tool_version": null
+    },
+    "expires_at": "2026-12-17T14:12:11.482000+00:00",
+    "final_request_hash": null,
+    "inherits_from": null,
+    "is_dry_run": false,
+    "issued_at": "2026-12-17T14:02:11.482000+00:00",
+    "model": "github",
+    "operation": null,
+    "org_id": "00000000-0000-0000-0000-000000000004",
+    "parent_permit_id": null,
+    "permit_chain_role": "session_root",
+    "permit_id": "00000000-0000-0000-0000-000000000064",
+    "policy_id": "pol_7f3a",
+    "policy_snapshot_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "policy_version": "12",
+    "project_id": "00000000-0000-0000-0000-000000000002",
+    "provider": "mcp",
+    "quota_reservation_id": null,
+    "reason": "policy_allow",
+    "request_fingerprint": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "resource_attributes_canonical_hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "routing": null,
+    "spend_scope_hash": null,
+    "standing_approval_version_id": null,
+    "subject_id": "agent-1",
+    "subject_type": "agent",
+    "terms_digest": null
+   },
+   "id": "v10-allow"
+  },
+  {
+   "binding_canonical_hash": "ed38a494820d89c208d176414be7ad7ca46b2d9d18f539dd7adbda5912bc28e4",
+   "binding_signature": "ed25519:HISm2nzTZX5cGuhqh3r2XhV6yXemnmhN7mjbuRDL/6QUbzIIowhr9hUuhYQ74gffkSB4n6mvy/9UGC881pUpBg==",
+   "canonical_payload": {
+    "account_id": "00000000-0000-0000-0000-000000000004",
+    "action_name": "mcp.tools.call",
+    "authority_chain_digest": null,
+    "authority_delta": null,
+    "binding_key_id": "79fb38ef414ebed5",
+    "binding_project_anchor_hash": null,
+    "binding_session_event_hash": null,
+    "binding_session_id": null,
+    "binding_version": "v10",
+    "constraints": {},
+    "decision": "deny",
+    "decision_context": {
+     "approval": {
+      "source": "refused"
+     },
+     "authority": {
+      "issuer": "keel-api",
+      "key_id": "79fb38ef414ebed5",
+      "kind": "keel_decision_signature",
+      "reference": "enclosing_permit"
+     },
+     "connection": {
+      "path": "hosted"
+     },
+     "context_version": "keel.permit_decision_context.v2",
+     "environment": {
+      "credential_class": {
+       "reported_by": "issuer",
+       "value": "unknown"
+      },
+      "deployment_class": {
+       "reported_by": "issuer",
+       "value": "development"
+      },
+      "project_mode": {
+       "reported_by": "issuer",
+       "value": "live"
+      }
+     },
+     "evaluated_by": {
+      "deployment": "test",
+      "kind": "hosted_service"
+     },
+     "mode": "online",
+     "policy_reference": {
+      "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "policy_id": "pol_7f3a",
+      "policy_revision": 12
+     },
+     "record_purpose": "authorization",
+     "software": {
+      "assurance": "self_reported",
+      "component": "hosted_decision_service",
+      "digest": "sha256:78dff9feb29ca1a0cfbee275a0aa7cbb872e9a34105d0f4c82f736373b834855",
+      "reported_by": "issuer",
+      "version": "unknown"
+     },
+     "status": {
+      "accounting": "not_counted",
+      "disposition": "deny",
+      "effective_result": "refused",
+      "reason": "policy_deny"
+     },
+     "time": {
+      "decision": {
+       "decided_at": "2026-12-17T14:02:11.482Z",
+       "kind": "decision_time"
+      },
+      "recorded_at": "2026-12-17T14:02:11.482Z"
+     }
+    },
+    "delegation_policy_hash": null,
+    "exact_action": null,
+    "expires_at": "2026-12-17T14:12:11.482000+00:00",
+    "final_request_hash": null,
+    "inherits_from": null,
+    "is_dry_run": false,
+    "issued_at": "2026-12-17T14:02:11.482000+00:00",
+    "model": "github",
+    "operation": null,
+    "org_id": "00000000-0000-0000-0000-000000000004",
+    "parent_permit_id": null,
+    "permit_chain_role": "session_root",
+    "permit_id": "00000000-0000-0000-0000-000000000065",
+    "policy_id": "pol_7f3a",
+    "policy_snapshot_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "policy_version": "12",
+    "project_id": "00000000-0000-0000-0000-000000000002",
+    "provider": "mcp",
+    "quota_reservation_id": null,
+    "reason": "policy_deny",
+    "request_fingerprint": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "resource_attributes_canonical_hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "routing": null,
+    "spend_scope_hash": null,
+    "standing_approval_version_id": null,
+    "subject_id": "agent-1",
+    "subject_type": "agent",
+    "terms_digest": null
+   },
+   "id": "v10-deny"
+  },
+  {
+   "binding_canonical_hash": "aa7d216110cbf99b2e46153372d04a22c94ef95543c4599bf4f07d91a94d35a8",
+   "binding_signature": "ed25519:HGHT4c564GbIRj8J5xYN9k6Q9P6XO4SpgkhfOOM6CUfnt08oa8APF1zI3Hau9JQjKYxpmPQM/nWiL9Wh+FEvAA==",
+   "canonical_payload": {
+    "account_id": "00000000-0000-0000-0000-000000000004",
+    "action_name": "mcp.tools.call",
+    "authority_chain_digest": null,
+    "authority_delta": null,
+    "binding_key_id": "79fb38ef414ebed5",
+    "binding_project_anchor_hash": null,
+    "binding_session_event_hash": null,
+    "binding_session_id": null,
+    "binding_version": "v10",
+    "constraints": {},
+    "decision": "allow",
+    "decision_context": {
+     "approval": {
+      "reviewed_at": "2026-12-17T14:01:50.000Z",
+      "source": "keel_review_sheet"
+     },
+     "authority": {
+      "issuer": "keel-api",
+      "key_id": "79fb38ef414ebed5",
+      "kind": "keel_decision_signature",
+      "reference": "enclosing_permit"
+     },
+     "connection": {
+      "path": "hosted"
+     },
+     "context_version": "keel.permit_decision_context.v2",
+     "environment": {
+      "credential_class": {
+       "reported_by": "issuer",
+       "value": "unknown"
+      },
+      "deployment_class": {
+       "reported_by": "issuer",
+       "value": "development"
+      },
+      "project_mode": {
+       "reported_by": "issuer",
+       "value": "live"
+      }
+     },
+     "evaluated_by": {
+      "deployment": "test",
+      "kind": "hosted_service"
+     },
+     "mode": "online",
+     "policy_reference": {
+      "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "policy_id": "pol_7f3a",
+      "policy_revision": 12
+     },
+     "record_purpose": "authorization",
+     "software": {
+      "assurance": "self_reported",
+      "component": "hosted_decision_service",
+      "digest": "sha256:78dff9feb29ca1a0cfbee275a0aa7cbb872e9a34105d0f4c82f736373b834855",
+      "reported_by": "issuer",
+      "version": "unknown"
+     },
+     "status": {
+      "accounting": "counted",
+      "disposition": "review",
+      "effective_result": "allowed",
+      "reason": "policy_allow"
+     },
+     "time": {
+      "decision": {
+       "decided_at": "2026-12-17T14:02:11.482Z",
+       "kind": "decision_time"
+      },
+      "recorded_at": "2026-12-17T14:02:11.482Z"
+     }
+    },
+    "delegation_policy_hash": null,
+    "exact_action": {
+     "arguments_commitment": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "schema_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "target": "github",
+     "tool": "search_code",
+     "tool_version": null
+    },
+    "expires_at": "2026-12-17T14:12:11.482000+00:00",
+    "final_request_hash": null,
+    "inherits_from": null,
+    "is_dry_run": false,
+    "issued_at": "2026-12-17T14:02:11.482000+00:00",
+    "model": "github",
+    "operation": null,
+    "org_id": "00000000-0000-0000-0000-000000000004",
+    "parent_permit_id": null,
+    "permit_chain_role": "session_root",
+    "permit_id": "00000000-0000-0000-0000-000000000066",
+    "policy_id": "pol_7f3a",
+    "policy_snapshot_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "policy_version": "12",
+    "project_id": "00000000-0000-0000-0000-000000000002",
+    "provider": "mcp",
+    "quota_reservation_id": null,
+    "reason": "policy_allow",
+    "request_fingerprint": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "resource_attributes_canonical_hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "routing": null,
+    "spend_scope_hash": null,
+    "standing_approval_version_id": null,
+    "subject_id": "agent-1",
+    "subject_type": "agent",
+    "terms_digest": null
+   },
+   "id": "v10-reviewed_allow"
+  }
+ ]
+}
