@@ -325,6 +325,10 @@ def test_offline_observation_context_that_differs_fails_integrity():
     result = verify_decision_record_pack(pack, public_key=public)
     assert not result.ok and not result.artifact["integrity_verified"]
     assert result.artifact["records"][1]["coverage"] == "invalid"
+    for answer in result.artifact["records"][1]["answers"].values():
+        assert answer["verdict"] != "verified"
+        assert "accepted this site decision. It authorizes" not in answer["reason"]
+        assert answer["reason"].startswith("The offline observation did not verify")
 
 
 def test_unsigned_offline_import_is_unsupported():

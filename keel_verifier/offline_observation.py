@@ -29,7 +29,6 @@ Input: the signed record ``{payload, signature}``, keel-api's read view (``{...,
 from __future__ import annotations
 
 import binascii
-import copy
 import re
 from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping
@@ -148,6 +147,7 @@ def _check_record(record: Any, keys) -> dict[str, Any]:
         and (payload["reason"] is None or isinstance(payload["reason"], str))
         and isinstance(time, Mapping) and set(time) == {"lower", "upper"}
         and all(bound is None or _int(bound, minimum=1) for bound in time.values())
+        and (time["lower"] is None or time["upper"] is None or time["lower"] <= time["upper"])
         and isinstance(charge, Mapping) and set(charge) == {"kind", "calls", "ledger_event_id"}
         and charge["kind"] in CHARGE_KINDS,
         "OFFLINE_OBSERVATION_MALFORMED", "observation payload is malformed")
@@ -242,12 +242,13 @@ def _check_entry(observation: Mapping[str, Any], lease: Mapping[str, Any], envel
                        "journal entry is not signed by the lease's enforcer key") from None
     _require(digest(envelope) == observation["entry_digest"], "OFFLINE_OBSERVATION_ENTRY_DIGEST",
              "journal entry is not the entry the observation names")
-    _require(entry["enforcer"] == lease["enforcer"] and entry["holder"] == lease["holder"]
+    _require(entry.get("lease_id") == lease["id"] and entry["enforcer"] == lease["enforcer"]
+             and entry["holder"] == lease["holder"]
              and entry["epoch"] == lease["epoch"] and entry["lease_policy"] == lease["policy"]
              and entry["edge_digest"] == lease["edge_digest"] and entry.get("site") == lease["site"]
              and entry.get("anchor") == lease["anchor"] and entry["provenance"] == "agent_reported",
              "OFFLINE_OBSERVATION_ENTRY_IDENTITY",
-             "journal entry names a different enforcer, agent, epoch, policy, site or anchor")
+             "journal entry names a different lease, enforcer, agent, epoch, policy, site or anchor")
     reason = entry.get("reason")
     bounds = {name: value if type(value) is int and value > 0 else None
               for name, value in (("lower", entry.get("lower_time")), ("upper", entry.get("upper_time")))}
@@ -263,23 +264,24 @@ def _check_entry(observation: Mapping[str, Any], lease: Mapping[str, Any], envel
 def _throttle_possible(lease: Mapping[str, Any], request: Mapping[str, Any], index: Any) -> bool:
     """Could rule ``index`` throttle this request under some rate history?
 
-    Replays the policy with that rule's window full and every other rate window empty: the throttle is
-    possible exactly when the policy then answers throttle by that rule.
+    Replays the signed policy, windows unchanged, under the least history that trips that rule: its
+    limit of allows exactly its window before the request. Every rate window counts that one history, so
+    a longer window counts at least what a shorter one does. An earlier matching throttle rule trips under
+    every history that trips this one exactly when it trips under this one; a rule with no limit or no
+    window throttles under any history, so it trips under the empty one.
     """
 
     from .inspection_offline import PRODUCT, outcome
     from .offline import _arguments, _arguments_valid
 
-    policy = copy.deepcopy(dict(lease["offline_policy"]))
-    if not any(rule.get("index") == index and rule.get("action") == "throttle" for rule in policy["rules"]):
+    policy = lease["offline_policy"]
+    named = [rule for rule in policy["rules"] if rule.get("index") == index and rule.get("action") == "throttle"]
+    if len(named) != 1 or not _arguments_valid(policy, request):
         return False
-    for rule in policy["rules"]:
-        if rule.get("action") == "throttle":
-            rule["window_ms"] = 1 if rule.get("index") == index else 2
-    if not _arguments_valid(policy, request):
-        return False
+    limit, window = named[0].get("limit", 0), named[0].get("window_ms", 0)
+    unconditional = limit <= 0 or window <= 0
     decision, rule = outcome(policy, request, _arguments(request),
-                             lambda window: 10**9 if window == 1 else 0, profile=PRODUCT)
+                             lambda span: 0 if unconditional or span < window else limit, profile=PRODUCT)
     return decision == "throttle" and rule is not None and rule.get("index") == index
 
 
@@ -421,7 +423,10 @@ def verify_offline_observation(document: Any, *, issuer_keys: Iterable[Mapping[s
             "id": observation["id"], "mode": "offline", "observed_decision": observation["observed_decision"],
             "reason": observation["reason"], "tool": ((entry or {}).get("request") or {}).get("record"),
             "lease_id": observation["lease_id"], "sequence": observation["sequence"], "site": observation["site"],
-            "enforcer": observation["enforcer"], "enforcer_verified": verified_enforcer,
+            "enforcer": observation["enforcer"],
+            # The entry's signature, under the verified lease's enforcer key, is what attributes the decision.
+            "enforcer_verified": verified_enforcer if entry is not None else None,
+            "lease_enforcer_verified": verified_enforcer,
             "holder_proof": observation["holder_proof"],
             "site_time": dict(observation["site_time"]), "accepted_at": observation["accepted_at"],
             "charge": dict(observation["charge"]),
@@ -450,7 +455,7 @@ def render_offline_observation(report: Mapping[str, Any]) -> list[str]:
         lines.append(f"  Result   {RESULT_TEXT[summary['observed_decision']]}")
         context = summary.get("decision_context") or {"statement": [DECISION_CONTEXT_NOT_RECORDED]}
         lines.extend(f"  Context  {line}" for line in context["statement"])
-        enforcer = summary.get("enforcer_verified") or decision_mode.ENFORCER_ID_NOT_VERIFIED
+        enforcer = summary.get("lease_enforcer_verified") or decision_mode.ENFORCER_ID_NOT_VERIFIED
         lines.append(f"Site       {summary['site']} · enforcer {enforcer} · lease {summary['lease_id']} "
                      f"· sequence {summary['sequence']}")
         lines.append(f"  Holder   {summary['holder_proof']}")
@@ -460,7 +465,10 @@ def render_offline_observation(report: Mapping[str, Any]) -> list[str]:
         mark = "✓" if subject["verdict"] == "supported" else "✗"
         lines.append(f"  {mark} {subject['id']} · {subject['verdict']} · {subject['message']}")
     lines.append(f"Requires journal export  {decision_mode.offline_boundary('requires_journal_export')}")
-    lines.append(f"Boundary   {decision_mode.offline_boundary('boundary')}")
+    # Keel's acceptance is asserted only when its signed record verified; the warning always stands.
+    boundary = (decision_mode.offline_boundary("boundary") if summary is not None
+                else decision_mode.offline_boundary_without_acceptance())
+    lines.append(f"Boundary   {boundary}")
     lines.append(f"  Does not prove  {decision_mode.offline_boundary('does_not_prove')}")
     return lines
 

@@ -504,7 +504,9 @@ def _observation(entry, record, result, key_for, window):
                 and entry.get("record_digest") == _inspection_digest(payload))
     from .decision_mode import offline_boundary
 
-    reason = offline_boundary("evidence_answer")
+    reason = (offline_boundary("evidence_answer") if verified else
+              "The offline observation did not verify: its Keel signature, project, acceptance window, source "
+              "or digest failed. It is not evidence that Keel accepted this site decision.")
     result.update(coverage="signed" if verified else "invalid")
     result["answers"] = {question: _answer(False, reason) for question in QUESTIONS}
     if verified:

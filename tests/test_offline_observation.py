@@ -111,3 +111,25 @@ def test_context_never_names_the_enforcer_in_the_decision_line(keys):
     [case] = [case for case in DATA["cases"] if case["name"] == "context_record_alone"]
     view = verify_offline_observation(case["input"], issuer_keys=keys)["view"]
     assert view[0].endswith("Signed by site enforcer (ID not verified)")
+
+
+def test_unverified_record_does_not_assert_keel_acceptance(keys):
+    [case] = [case for case in DATA["cases"] if case["name"] == "record_signed_by_another_key"]
+    view = verify_offline_observation(case["input"], issuer_keys=keys)["view"]
+    assert not any("Keel's signed record shows it accepted" in line for line in view)
+    assert "Boundary   It authorizes nothing online." in view
+
+
+def test_verified_record_keeps_the_acceptance_boundary(keys):
+    [case] = [case for case in DATA["cases"] if case["name"] == "record_alone"]
+    view = verify_offline_observation(case["input"], issuer_keys=keys)["view"]
+    assert "Boundary   Keel's signed record shows it accepted this site decision. It authorizes nothing online." in view
+
+
+def test_unverified_entry_does_not_name_the_enforcer_as_signer(keys):
+    [case] = [case for case in DATA["cases"] if case["name"] == "entry_not_signed_by_enforcer"]
+    view = verify_offline_observation(case["input"], issuer_keys=keys)["view"]
+    assert view[0].endswith("Signed by site enforcer (ID not verified)")
+    # The verified lease still names its enforcer in the lease details.
+    assert any(line.startswith("Site       ") and "enforcer 7a1d0c2e-0000-4000-8000-0000000000d1" in line
+               for line in view)

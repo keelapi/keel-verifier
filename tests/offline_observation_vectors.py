@@ -180,6 +180,49 @@ def build() -> dict[str, Any]:
         expected[part] = code
         return expected
 
+    # The entry names another lease: every other field matches and the enforcer key signs it.
+    def resigned(envelope, **changes):
+        payload = {**copy.deepcopy(envelope["payload"]), **changes}
+        return fx.sign("enforcer", payload)
+
+    other_lease_entry = resigned(fx.Journal(lease).refuse("deny", "untrusted_time", "database.rows.read",
+                                                          {"table": "orders", "row_limit": 10},
+                                                          at=fx.NOT_BEFORE + 10_000),
+                                 lease_id="7a1d0c2e-0000-4000-8000-0000000000f9")
+    swapped = resigned(entries["allow"], lower_time=entries["allow"]["payload"]["upper_time"],
+                       upper_time=entries["allow"]["payload"]["lower_time"])
+
+    def throttle_case(rules, attributed):
+        rate_lease = fx.lease_bundle(fx.lease_payload(rules=rules))
+        throttle = fx.Journal(rate_lease["lease"]["payload"]).refuse(
+            "throttle", "rate_exceeded", "ticket.create", {"title": "restock"}, at=fx.NOT_BEFORE + 10_000,
+            rule_index=attributed)
+        return {"observation": record(rate_lease, throttle), "lease": rate_lease, "entry": throttle}
+
+    ticket = {"field": "action.name", "op": "eq", "value": "ticket.create"}
+    allow_rule = fx.RULES[0]
+    rate = lambda index, window, limit: {"index": index, "action": "throttle", "window_ms": window,  # noqa: E731
+                                         "limit": limit, "condition": ticket}
+    cases += [
+        _case("entry_names_another_lease", "the entry the record names is signed for another lease",
+              {"observation": record(bundle, other_lease_entry), "lease": bundle, "entry": other_lease_entry},
+              "disproved", only("deny", "entry", "OFFLINE_OBSERVATION_ENTRY_IDENTITY",
+                                rules="OFFLINE_OBSERVATION_RULES_UNCHECKED")),
+        _case("record_time_bounds_reversed", "the site's lower time bound is after its upper bound",
+              {"observation": record(bundle, swapped), "lease": bundle, "entry": swapped},
+              "disproved", {"record": "OFFLINE_OBSERVATION_MALFORMED"}),
+        _case("throttle_shadowed_by_a_longer_window", "a 60 s limit-1 rule comes first: whenever the 10 s "
+              "limit-1 rule trips, the 60 s rule has already tripped",
+              throttle_case([allow_rule, rate(2, 60_000, 1), rate(4, 10_000, 1)], 4), "disproved",
+              only("throttle", "rules", "OFFLINE_OBSERVATION_DECISION_NOT_GIVEN")),
+        _case("throttle_shadowed_by_an_unconditional_rule", "an earlier rule with no window throttles every call",
+              throttle_case([allow_rule, rate(2, 0, 3), rate(4, 10_000, 1)], 4), "disproved",
+              only("throttle", "rules", "OFFLINE_OBSERVATION_DECISION_NOT_GIVEN")),
+        _case("throttle_after_a_looser_longer_window", "the 60 s rule allows 5, so the 10 s limit-1 rule can trip",
+              throttle_case([allow_rule, rate(2, 60_000, 5), rate(4, 10_000, 1)], 4), "supported", ALL_OK),
+        _case("throttle_by_an_unconditional_rule", "a rule with no window throttles under any history",
+              throttle_case([allow_rule, rate(2, 0, 3), rate(4, 10_000, 1)], 2), "supported", ALL_OK),
+    ]
     custodied_edge = fx.grant(named_id=fx.custodied_id())
     custodied_bundle = fx.lease_bundle(fx.lease_payload(edge=custodied_edge), edge=custodied_edge)
     custodied_entry = fx.Journal(custodied_bundle["lease"]["payload"]).allow(
@@ -328,7 +371,7 @@ def build() -> dict[str, Any]:
         "note": "keel.offline_observation.v1 (keel-api offline_observations.py): Keel's signed record that it "
                 "accepted one site decision. offline.observation.v1 checks the record, and with the lease bundle "
                 "and journal entry, the enforcer signature, pins and a replay of the rules that needs no history. "
-                "The Decision line names the site enforcer only from a lease that verified. "
+                "The Decision line names the site enforcer only from an entry that verified under a verified lease. "
                 "A record may carry keel-permit's decision context v2 (mode offline) inside its signed payload; "
                 "it must say what the record and its lease say. Without it the context is not recorded. "
                 "Continuity, rate history and accounting require the journal export.",
@@ -348,8 +391,9 @@ def _decision_line(case: dict[str, Any]) -> str | None:
     payload = observation.get("record", observation)["payload"]
     entry = document.get("entry") if parts.get("entry") == "OFFLINE_OBSERVATION_ENTRY_MATCHED" else None
     tool = entry["payload"]["request"]["record"] if entry else "action not supplied"
+    # The entry's signature attributes the decision: the lease alone names, but does not sign, it.
     enforcer = document["lease"]["lease"]["payload"]["enforcer"] \
-        if parts.get("lease") == "OFFLINE_OBSERVATION_LEASE_MATCHED" else "(ID not verified)"
+        if parts.get("entry") == "OFFLINE_OBSERVATION_ENTRY_MATCHED" else "(ID not verified)"
     return f"Decision   {payload['observed_decision'].upper()} · {tool} · Signed by site enforcer {enforcer}"
 
 

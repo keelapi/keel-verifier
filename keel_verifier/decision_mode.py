@@ -64,3 +64,13 @@ def offline_result(decision: str) -> str:
 
 def offline_boundary(name: str) -> str:
     return presentation()["offline_observation_boundary"][name]
+
+
+def offline_boundary_without_acceptance() -> str:
+    """The Boundary line's warning alone, for a record that did not verify: the registry's boundary is the
+    acceptance sentence followed by the no-online-authority sentence."""
+
+    acceptance, separator, warning = offline_boundary("boundary").partition(". ")
+    if not (separator and acceptance.startswith("Keel's signed record") and warning):
+        raise RuntimeError("presentation registry boundary wording changed; update the offline renderer")
+    return warning

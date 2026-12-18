@@ -73,14 +73,14 @@
     },
     {
       "name": "offline.observation.v1",
-      "assertion": "A keel.offline_observation.v1 record is signed by the pinned Keel Permit key it names, active when the record was accepted, over the fixed field set with status offline_observed, execution not_checked and a charge that fits its decision. With the lease bundle, the lease verifies under offline.lease.v1 and is the lease the record names by digest, id, project, epoch, enforcer and agent. With the journal entry, the lease's enforcer key signs it, it is the entry the record names by digest, and the record reports its sequence, decision, reason, site, time bounds and holder proof. With both, the holder proof, the lease's time, the tool pins and a replay of the lease's rules that needs no history agree with the decision; a throttle must be one that a rate rule of the policy can give.",
+      "assertion": "A keel.offline_observation.v1 record is signed by the pinned Keel Permit key it names, active when the record was accepted, over the fixed field set (plus an optional signed decision_context) with status offline_observed, execution not_checked, ordered time bounds and a charge that fits its decision. A decision_context must be a valid offline keel.permit_decision_context.v2 block that states what the record states, and with the lease, the lease's key, policy and anchor. With the lease bundle, the lease verifies under offline.lease.v1 and is the lease the record names by digest, id, project, epoch, enforcer and agent. With the journal entry, the lease's enforcer key signs it, it names that lease, it is the entry the record names by digest, and the record reports its sequence, decision, reason, site, time bounds and holder proof. With both, the holder proof, the lease's time, the tool pins and a replay of the lease's rules that needs no history agree with the decision; a throttle must be one that the named rate rule of the policy can give under some rate history, with the signed windows.",
       "required_evidence": "The signed observation record and a key manifest with Keel's Permit keys; the lease bundle and the site enforcer's journal entry for anything beyond the record.",
       "does_not_establish": [
         "that the action ran; execution is not checked",
         "the lease's current revocation status",
         "continuity of the site journal, its rate history or its accounting; those require the journal export (offline.journal.v1, offline.accounting.v1)",
         "any online authority; an observation records the site's answer and is never a Keel decision",
-        "the decision context; the record carries none"
+        "a decision context when the record carries no decision_context; and when it does, the site's environment and software, which the site reported and nothing here independently attests"
       ],
       "verdict_enum": [
         "supported",
