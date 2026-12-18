@@ -514,7 +514,7 @@
     "keel_verifier/keys/keel_checkpoint.pub.json": "4b22dcfd53e591dba8a6d6546099c50f1019e8f714234316fb8bbeae560bbd8a",
     "keel_verifier/monitor.py": "29c14ce3eb444a0517221743e908bdc65c130941bf734a55be9a971d00552354",
     "keel_verifier/native_action.py": "c9c33a73d7d5575914d897998078b882977077bb9fc9cbd42e863ad1e6257345",
-    "keel_verifier/offline.py": "dde31e07982a4046c7fc5050ceab28f4452d130dbfba1c067ccd7f46719c35b0",
+    "keel_verifier/offline.py": "5395f9048b03980781bb212f8a42de218f903be7dceec6b7d7a8dd99d19bb5be",
     "keel_verifier/offline_observation.py": "56b9b8ef96dc279f1f6bef4a41f1388cd3693d8f259578160a253410b8226246",
     "keel_verifier/permit_assurance.py": "8ba476aabcf74582fa5dcbe558010eddf57bed3a8fb98bd7b4e51306267e6763",
     "keel_verifier/permit_co_signature.py": "d059336d8965110812a33b93932df9387c46b641093a0e7a309ea46ff4c4cbf0",

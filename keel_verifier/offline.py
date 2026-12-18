@@ -1453,7 +1453,6 @@ def _check_slice(lease: Mapping[str, Any], events: list[Mapping[str, Any]]) -> N
     starts: dict[str, int] = {}
     for event in events:
         reservation = event.get("reservation_id")
-        key = event.get("idempotency_key")
         if event.get("transition") in {"reserve", "release"} and isinstance(reservation, str) \
                 and reservation.startswith(RESERVATION_PREFIX) and event.get("allocation_id") == allocation["allocation_id"]:
             other = reservation.removeprefix(RESERVATION_PREFIX)
