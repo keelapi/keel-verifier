@@ -21,6 +21,7 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import heapq
 import json
 from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping
@@ -560,13 +561,52 @@ def _arguments_valid(policy: Mapping[str, Any], request: Mapping[str, Any]) -> b
             and (request["record"] != "ai.generate" or args.get("model") == policy["model"]))
 
 
-def _replay(lease: Mapping[str, Any], request: Mapping[str, Any], lower: int, allowed_upper: list[int]):
+class RateHistory:
+    """The upper time bounds of prior allows, counted by cutoff: how many are ``>= lower - window``.
+
+    Each window keeps a min-heap of the bounds still at or above its last cutoff. The journal's replay
+    times never decrease, so a bound that falls below a cutoff never counts again for that window and
+    each bound is pushed and popped at most once per window. Bounds may arrive in any order. A cutoff
+    lower than the window's last one falls back to a full count, so the answer is always exact.
+    """
+
+    def __init__(self, uppers: Iterable[int] = ()) -> None:
+        self.uppers: list[int] = []
+        self._windows: dict[int, list] = {}  # window -> [cutoff, heap]
+        for upper in uppers:
+            self.add(upper)
+
+    def add(self, upper: int) -> None:
+        self.uppers.append(upper)
+        for cutoff, heap in self._windows.values():
+            if upper >= cutoff:
+                heapq.heappush(heap, upper)
+
+    def count(self, lower: int, window: int) -> int:
+        cutoff = lower - window
+        state = self._windows.get(window)
+        if state is None:
+            heap = [upper for upper in self.uppers if upper >= cutoff]
+            heapq.heapify(heap)
+            self._windows[window] = [cutoff, heap]
+            return len(heap)
+        if cutoff < state[0]:
+            return sum(upper >= cutoff for upper in self.uppers)
+        state[0] = cutoff
+        heap = state[1]
+        while heap and heap[0] < cutoff:
+            heapq.heappop(heap)
+        return len(heap)
+
+
+def _replay(lease: Mapping[str, Any], request: Mapping[str, Any], lower: int,
+            allowed_upper: "RateHistory | Iterable[int]"):
     policy = lease["offline_policy"]
     if not _arguments_valid(policy, request):
         return "deny", None, "invalid_tool_arguments"
+    history = allowed_upper if isinstance(allowed_upper, RateHistory) else RateHistory(allowed_upper)
     decision, rule = outcome(policy, request, _arguments(request),
-                             lambda window: sum(upper >= lower - window for upper in allowed_upper),
-                             profile=PRODUCT)
+                             lambda window: history.count(lower, window), profile=PRODUCT)
     reason = {"allow": None, "deny": "policy_denied", "throttle": "rate_exceeded", "review": "pending"}[decision]
     return decision, rule, reason
 
@@ -648,7 +688,7 @@ def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mappi
     revoked_since = min((revoke["issued"] for revoke in issued if revoke["target"] == "write"), default=None)
     prices, hold = lease["prices_usd_micros"], lease["hold"]
     remaining, previous, counter, floor = lease["uses"], "", 0, None
-    allowed_upper: list[int] = []
+    allowed_upper = RateHistory()
     allowed_requests: set[str] = set()
     spent = 0
     closed_at = None
@@ -722,7 +762,7 @@ def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mappi
             _check(type(request.get("id")) is str and request["id"] not in allowed_requests,
                    "OFFLINE_JOURNAL_REQUEST_REPEATED", f"entry {sequence} admits request {request.get('id')!r} again")
             allowed_requests.add(request["id"])
-            allowed_upper.append(upper)
+            allowed_upper.add(upper)
             if revoked_since is not None:
                 timing[_revocation_timing(lower, upper, revoked_since)] += 1
         elif kind in {"deny", "throttle", "review"}:
@@ -834,7 +874,11 @@ def _ledger_rows(events: list[Mapping[str, Any]]) -> tuple[dict, dict, dict]:
     for event in sorted(events, key=lambda row: row["seq"]):
         part = event.get("conservation")
         if isinstance(part, Mapping) and part.get("version") == "keel.budget_partition_event.v2":
+            # Each signed event states both running balances. A carve from a slice moves the slice's
+            # balance in parent_remainder, so the latest of either is the slice's remainder.
             remainders[part["child_allocation_id"]] = dict(part["child_remainder"])
+            if part.get("parent_allocation_id") is not None and isinstance(part.get("parent_remainder"), Mapping):
+                remainders[part["parent_allocation_id"]] = dict(part["parent_remainder"])
             move = part["movement"]
             key = event.get("idempotency_key")
             if move["kind"] == "spend" and isinstance(key, str) and key.startswith((SPEND_PREFIX, RESERVATION_PREFIX)):
@@ -884,6 +928,7 @@ def account_lease(lease: Mapping[str, Any], walk: Mapping[str, Any], spends: dic
            f"ledger hold for lease {lease['id']} does not match the lease")
     settled_money = settled_calls = 0
     uncharged = []
+    charged_at: dict[int, int] = {}  # entry sequence -> ledger seq of its charge
     for sequence, envelope in sorted(walk["chain"].items()):
         if sequence > walk["contiguous"]:
             break  # entries past a gap were not replayed, so they are not joined
@@ -899,6 +944,7 @@ def account_lease(lease: Mapping[str, Any], walk: Mapping[str, Any], spends: dic
                f"ledger charge for entry {sequence} is on another slice or for another amount")
         settled_money += charge["amount"][0]
         settled_calls += 1
+        charged_at[sequence] = charge["seq"]
     left_money, left_calls = hold["usd_micros"] - settled_money, hold["calls"] - settled_calls
     _check(left_money >= 0 and left_calls >= 0, "OFFLINE_ACCOUNTING_HOLD_EXCEEDED",
            f"ledger charges lease {lease['id']} beyond its hold")
@@ -942,6 +988,10 @@ def account_lease(lease: Mapping[str, Any], walk: Mapping[str, Any], spends: dic
             _check(not uncharged, "OFFLINE_ACCOUNTING_MISSING_CHARGE",
                    f"lease {lease['id']} was closed after its journal ended, but allowed entries {uncharged} "
                    "have no ledger charge")
+            late_charges = sorted(sequence for sequence, seq in charged_at.items() if seq >= unreported["seq"])
+            _check(not late_charges, "OFFLINE_ACCOUNTING_CHARGE_AFTER_CLOSE",
+                   f"lease {lease['id']} was closed after its journal ended, but allowed entries {late_charges} "
+                   "were charged after the close")
             if not journal_closed:
                 close_late = _insufficient("OFFLINE_ACCOUNTING_CLOSE_KIND_UNSUPPORTED",
                                            f"the ledger closed lease {lease['id']} after its journal ended with the "
@@ -985,6 +1035,23 @@ def account_lease(lease: Mapping[str, Any], walk: Mapping[str, Any], spends: dic
     return detail, late
 
 
+def _close_charge_lease(event: Mapping[str, Any], allocation: str) -> str | None:
+    """The lease a signed close charge on ``allocation`` ends, or None.
+
+    Only a signed partition spend on the slice, keyed as a close, settles a hold: the row account_lease
+    joins. Another row that merely carries the key settles nothing and ends nothing.
+    """
+
+    part = event.get("conservation")
+    key = event.get("idempotency_key")
+    if not (isinstance(part, Mapping) and part.get("version") == "keel.budget_partition_event.v2"
+            and isinstance(part.get("movement"), Mapping) and part["movement"].get("kind") == "spend"
+            and part.get("child_allocation_id") == allocation
+            and isinstance(key, str) and key.startswith(RESERVATION_PREFIX) and key.endswith(UNREPORTED_SUFFIX)):
+        return None
+    return key.removeprefix(RESERVATION_PREFIX).removesuffix(UNREPORTED_SUFFIX)
+
+
 def _online(reservation: Any) -> bool:
     return isinstance(reservation, str) and not reservation.startswith(RESERVATION_PREFIX)
 
@@ -1008,12 +1075,13 @@ def check_online_spend(lease: Mapping[str, Any], events: list[Mapping[str, Any]]
         return  # no hold in the ledger; account_lease reports it
     closes = [row["seq"] for row in rows
               if (row.get("transition") == "release" and row.get("reservation_id") == reservation)
-              or row.get("idempotency_key") == reservation + UNREPORTED_SUFFIX]
+              or _close_charge_lease(row, allocation) == lease["id"]]
     end = max(closes, default=None)
     reserved_before = {row.get("reservation_id") for row in rows
                        if row["seq"] < start and row.get("transition") == "reserve"
                        and row.get("allocation_id") == allocation and _online(row.get("reservation_id"))}
-    settled: list[Any] = []  # reservations made before the lease, committed while it was open
+    # Reservations made before the lease and committed while it was open, with each commit's amount.
+    settled: list[tuple[Any, int]] = []
     online: list[tuple[int, str, tuple[Any, Any]]] = []
     for row in rows:
         if row["seq"] <= start or (end is not None and row["seq"] >= end):
@@ -1033,12 +1101,15 @@ def check_online_spend(lease: Mapping[str, Any], events: list[Mapping[str, Any]]
         if row.get("transition") == "reserve":
             online.append((row["seq"], "reserve", (row.get("amount"), None)))
         elif row.get("transition") == "commit" and row.get("reservation_id") in reserved_before \
-                and row.get("reservation_id") not in settled:
-            settled.append(row.get("reservation_id"))
+                and row.get("reservation_id") not in {committed for committed, _amount in settled} \
+                and row.get("unit") == "usd_micros" and _int(row.get("amount"), minimum=1):
+            settled.append((row.get("reservation_id"), row["amount"]))
     unexplained = []
     for seq, kind, (money, calls) in online:
-        if kind == "spend" and calls == 0 and settled:
-            settled.pop(0)  # one settlement of a pre-lease reservation pays for one money spend
+        # One settlement of a pre-lease reservation pays for one money spend of exactly its commit amount.
+        match = next((position for position, (_committed, amount) in enumerate(settled) if amount == money), None)
+        if kind == "spend" and calls == 0 and match is not None:
+            settled.pop(match)
             continue
         unexplained.append(f"{kind} at seq {seq}")
     _check(not unexplained, "OFFLINE_ACCOUNTING_ONLINE_SPEND_WHILE_LEASED",
@@ -1351,13 +1422,20 @@ def _check_slice(lease: Mapping[str, Any], events: list[Mapping[str, Any]]) -> N
                        and row.get("reservation_id") == RESERVATION_PREFIX + lease["id"]), default=None)
     for event in sorted(events, key=lambda row: row["seq"]):
         part = event.get("conservation")
-        if not (isinstance(part, Mapping) and part.get("version") == "keel.budget_partition_event.v2"
-                and part.get("child_allocation_id") == allocation["allocation_id"]):
+        if not (isinstance(part, Mapping) and part.get("version") == "keel.budget_partition_event.v2"):
             continue
-        if part["movement"]["kind"] == "allocate":
-            allocate = part
-        if reserve_seq is None or event["seq"] < reserve_seq:
-            remainder = part["child_remainder"]
+        before = reserve_seq is None or event["seq"] < reserve_seq
+        if part.get("child_allocation_id") == allocation["allocation_id"]:
+            if part["movement"]["kind"] == "allocate":
+                allocate = part
+            if before:
+                remainder = part["child_remainder"]
+        elif part.get("parent_allocation_id") == allocation["allocation_id"] and before:
+            # A helper carved from the slice: the signed parent_remainder is what the slice has left.
+            remainder = part.get("parent_remainder")
+    _check(remainder is None or (isinstance(remainder, Mapping) and _int(remainder.get("calls"))
+                                 and _int(remainder.get("usd_micros"))),
+           "OFFLINE_LEASE_SLICE_MISMATCH", "the slice's signed remainder is malformed")
     _check(allocate is not None and allocate["parent_allocation_id"] == allocation["parent_allocation_id"]
            and allocate["child_agent_id"] == lease["holder"]
            and (allocate["movement"]["usd_micros"], allocate["movement"]["calls"])
@@ -1381,8 +1459,7 @@ def _check_slice(lease: Mapping[str, Any], events: list[Mapping[str, Any]]) -> N
             other = reservation.removeprefix(RESERVATION_PREFIX)
             table = starts if event["transition"] == "reserve" else ends
             table[other] = min(table.get(other, event["seq"]), event["seq"])
-        elif isinstance(key, str) and key.startswith(RESERVATION_PREFIX) and key.endswith(UNREPORTED_SUFFIX):
-            other = key.removeprefix(RESERVATION_PREFIX).removesuffix(UNREPORTED_SUFFIX)
+        elif (other := _close_charge_lease(event, allocation["allocation_id"])) is not None:
             ends[other] = min(ends.get(other, event["seq"]), event["seq"])
     held = sorted(other for other, start in starts.items()
                   if other != lease["id"] and start < reserve_seq and ends.get(other, reserve_seq + 1) > reserve_seq)

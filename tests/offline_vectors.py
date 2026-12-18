@@ -304,9 +304,18 @@ def _d15_export(name: str, note: str, expected: tuple[str, str], *, before=None,
             "expected": {"verdict": expected[0], "reason_code": expected[1]}}
 
 
+def _rehash_last(ledger) -> None:
+    """Re-hash the ledger's last row after a case edits it, as Keel's signer would have written it."""
+
+    row = ledger.rows[-1]
+    row.pop("event_hash")
+    row["previous_event_hash"] = ledger.rows[-2]["event_hash"]
+    row["event_hash"] = fx._digest(row)
+
+
 def _close_case(name: str, note: str, expected: tuple[str, str], state: str | None, *, anchor: str = "tpm",
                 kind: str | None = "closed", end_journal: bool = True, charge_all: bool = True,
-                marker: str | None = None) -> dict:
+                marker: str | None = None, charge_after_close: bool = False) -> dict:
     """A lease that allowed two calls and whose close charged the other three (D8, D14)."""
 
     bundle = fx.lease_bundle(fx.lease_payload(anchor=anchor))
@@ -319,12 +328,14 @@ def _close_case(name: str, note: str, expected: tuple[str, str], state: str | No
     if end_journal:
         journal.install_revocation(at=T + 40_000)
     ledger.settle(first)
-    if charge_all:
+    if charge_all and not charge_after_close:
         ledger.settle(second)
     if marker is not None:
         ledger.spend(f"offline-lease:{lease['id']}:unreported", 0, 3 if charge_all else 4, marker=marker)
     else:
         ledger.close_charge(lease["id"], 3 if charge_all else 4, kind)
+    if charge_after_close:
+        ledger.settle(second)
     expected_out = {"verdict": expected[0], "reason_code": expected[1]}
     if state is not None:
         expected_out["state"] = state
@@ -358,6 +369,18 @@ def accounting() -> dict:
                         matched, before=lambda ledger: ledger.permit("reserve", reservation, 1000),
                         during=lambda ledger: (ledger.online_spend(0, 1000),
                                                ledger.permit("commit", reservation, 1000))),
+            _d15_export("money_settled_by_a_smaller_commit",
+                        "a pre-lease reservation commits 1000 micros; the spend while leased is 2000",
+                        leased, before=lambda ledger: ledger.permit("reserve", reservation, 1000),
+                        during=lambda ledger: (ledger.online_spend(0, 2000),
+                                               ledger.permit("commit", reservation, 1000))),
+            _d15_export("unvalidated_close_row_does_not_end_the_lease",
+                        "a row that only carries the close key settles nothing; the lease is still open",
+                        leased, during=lambda ledger: (ledger.permit("note", f"offline-lease:{fx.LEASE_ID}", 0)
+                                                       .update(idempotency_key=f"offline-lease:{fx.LEASE_ID}"
+                                                                               ":unreported") or
+                                                       _rehash_last(ledger), ledger.online_spend(1)),
+                        close=False),
             _d15_export("online_spend_before_lease", "online spend before the hold", matched,
                         before=lambda ledger: ledger.online_spend(2)),
             _d15_export("online_spend_after_close", "online spend after the close row", matched,
@@ -378,6 +401,9 @@ def accounting() -> dict:
                         "marked as a journal-home close, but the exported journal does not end with the revocation",
                         ("insufficient_evidence", "OFFLINE_ACCOUNTING_CLOSE_KIND_UNSUPPORTED"), None,
                         end_journal=False),
+            _close_case("closed_marker_charge_after_close",
+                        "marked as a journal-home close, but an allowed entry was charged after the close",
+                        ("disproved", "OFFLINE_ACCOUNTING_CHARGE_AFTER_CLOSE"), None, charge_after_close=True),
             _close_case("close_marker_names_another_lease", "the close charge is marked for another lease",
                         ("disproved", "OFFLINE_ACCOUNTING_CLOSE_KIND_UNKNOWN"), None,
                         marker="offline-lease:7a1d0c2e-0000-4000-8000-0000000000f9:closed"),

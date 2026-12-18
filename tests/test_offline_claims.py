@@ -1129,3 +1129,78 @@ def test_pinned_lease_reports_tools_pinned():
     assert (pinned["verdict"], pinned["tools_pinned"]) == ("supported", True)
     assert (unpinned["verdict"], unpinned["tools_pinned"]) == ("insufficient_evidence", False)
 
+
+
+# --- #151 review: slice remainders after a carve, validated closes, rate history -------------
+
+
+def _carved_export(uses):
+    """A TPM lease of ``uses`` calls on a 5-call slice from which 2 calls were carved first, then released."""
+
+    bundle = fx.lease_bundle(fx.lease_payload(uses=uses, cap_calls=5, anchor="tpm"))
+    lease = bundle["lease"]["payload"]
+    journal = fx.Journal(lease)
+    ledger = fx.Ledger()
+    ledger.carve(fx.HELPER_SLICE, (0, 2))
+    ledger.hold("reserve", lease["id"], 0, uses)
+    journal.install_revocation(at=T + 40_000)
+    ledger.hold("release", lease["id"], 0, uses)
+    return fx.export([bundle], [journal], ledger)
+
+
+def test_hold_larger_than_the_slice_left_after_a_carve_is_disproved(tmp_path):
+    claims = _claims(_verify(_carved_export(4), tmp_path))
+    [subject] = claims["offline.lease.v1"]["subjects"]
+    assert (subject["verdict"], subject["reason_code"]) == ("disproved", "OFFLINE_LEASE_SLICE_EXCEEDED")
+
+
+def test_hold_that_fits_the_slice_left_after_a_carve_reports_the_carved_remainder(tmp_path):
+    result = _verify(_carved_export(3), tmp_path)
+    claims = _claims(result)
+    assert claims["offline.lease.v1"]["verdict"] == "supported"
+    [detail] = result["leases"]
+    assert detail["slice_signed_remainder"] == {"usd_micros": 50_000, "calls": 3}
+    assert detail["available_outside_lease"]["calls"] == 3  # released: the slice's 3 calls are free again
+
+
+def test_unvalidated_close_row_does_not_end_an_earlier_hold():
+    first = fx.lease_payload(lease_id="7a1d0c2e-0000-4000-8000-0000000000fa", uses=2, cap_calls=5)
+    second = fx.lease_payload(uses=2, cap_calls=5)
+    ledger = fx.Ledger()
+    ledger.hold("reserve", first["id"], 0, 2)
+    row = ledger.permit("note", f"offline-lease:{first['id']}", 0)
+    row["idempotency_key"] = f"offline-lease:{first['id']}:unreported"
+    ledger.hold("reserve", second["id"], 0, 2)
+    with pytest.raises(offline.Finding) as caught:
+        offline._check_slice(second, ledger.rows)
+    assert caught.value.code == "OFFLINE_LEASE_SLICE_ALREADY_HELD"
+
+
+def test_rate_history_counts_exactly_with_unsorted_bounds():
+    import random
+
+    rng = random.Random(151)
+    uppers = []
+    history = offline.RateHistory()
+    lower = 0
+    for _ in range(2_000):
+        upper = rng.randint(lower - 5_000, lower + 5_000)
+        history.add(upper)
+        uppers.append(upper)
+        lower += rng.choice([0, 0, 1, 250, 1_000])
+        for window in (0, 1, 1_000, 10_000):
+            assert history.count(lower, window) == sum(value >= lower - window for value in uppers)
+    # A cutoff below the last one for a window still counts exactly.
+    assert history.count(lower - 50_000, 1_000) == sum(value >= lower - 51_000 for value in uppers)
+
+
+def test_rate_history_is_not_quadratic():
+    import time
+
+    history = offline.RateHistory()
+    started = time.perf_counter()
+    for position in range(100_000):
+        history.add(position * 10 + (position % 7))
+        history.count(position * 10, 60_000)
+    # A full rescan per entry is about 5 * 10**9 comparisons; the indexed count is well under a second.
+    assert time.perf_counter() - started < 10

@@ -1,7 +1,7 @@
 {
   "description": "Shared offline enforcement vectors. Pin this file's digest; it pins the others.",
   "files": {
-    "accounting.json": "f272e5e34a7ea71021a4cf3533798daa531e8689a940fee9ec5d6dded8c81eb7",
+    "accounting.json": "6cab1c1a482fe7c3988d688b4b40c38471c5c85c92bcf6a53eb3c3d06d6b29f2",
     "decisions.json": "a657003a2165f56528c3faee59993080c20b9bb13b17fe4c2e4d6d8cf6793fab",
     "keys.json": "4e91271d03498df8bf5429d01cd35cfbc35783acaeefafb489e8d1e632f53f4d",
     "leases.json": "4be73d9214b2e1961d205c0c45dd8bf67bde6f76c1c985354a1b30c53241a20e",
