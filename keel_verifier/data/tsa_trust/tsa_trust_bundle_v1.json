@@ -548,6 +548,18 @@
       "source_url": "http://crl3.digicert.com/DigiCertTrustedG4TimeStampingRSA4096SHA2562025CA1.crl"
     },
     {
+      "crl_number": "86",
+      "issuer": "CN=DigiCert Trusted G4 TimeStamping RSA4096 SHA256 2025 CA1,O=DigiCert\\, Inc.,C=US",
+      "kind": "crl",
+      "last_update": "2026-12-16T16:40:26Z",
+      "next_update": "2027-01-06T16:40:26Z",
+      "path": "digicert/crl_history/trusted_g4_timestamping_rsa4096_sha256_2025_ca1/20261216T164026Z.crl.pem",
+      "provider": "digicert",
+      "series": "digicert/trusted_g4_timestamping_rsa4096_sha256_2025_ca1",
+      "sha256": "sha256:2ac28565254da5e7b35e0b4b8b00a9b38ec115f0e71803ef7b70972290817c43",
+      "source_url": "http://crl3.digicert.com/DigiCertTrustedG4TimeStampingRSA4096SHA2562025CA1.crl"
+    },
+    {
       "crl_number": "759",
       "issuer": "CN=DigiCert Trusted Root G4,OU=www.digicert.com,O=DigiCert Inc,C=US",
       "kind": "crl",
@@ -896,12 +908,12 @@
       "source_url": "http://crl.globalsign.com/timestamprootr45.crl"
     }
   ],
-  "generated_at": "2026-12-16T17:25:56Z",
+  "generated_at": "2026-12-17T17:26:05Z",
   "id": "keel.tsa_trust_bundle.v1",
   "validation": {
     "crl_history": "Append-only. Each CRL series keeps every snapshot ever shipped under <provider>/crl_history/<series>/<thisUpdate>.crl.pem; a refresh adds snapshots and never removes or rewrites one. Every snapshot is signature-verified against the vendored issuer certificate on admission and again at load.",
     "crl_refresh_guard": "CI must append a fresh snapshot to every CRL series before the earliest newest-snapshot next_update enters the configured guard window.",
-    "crl_refresh_required_before": "2026-12-30T16:40:26Z",
+    "crl_refresh_required_before": "2026-12-31T23:47:20Z",
     "crl_selection_rule": "Snapshots are selected per receipt, not per release: any snapshot of the issuer's series whose thisUpdate..nextUpdate window covers genTime establishes coverage, and all of the series' snapshots are checked for revocation. No covering snapshot fails closed with stale_crl_reason_code.",
     "revocation_rule": "For each non-root certificate in the resolved chain, every bundled CRL snapshot issued by that certificate's issuer is consulted: a revokedCertificates entry with revocationDate or invalidityDate at or before genTime invalidates the TSA chain, and at least one of those snapshots must cover genTime (thisUpdate <= genTime < nextUpdate).",
     "stale_crl_reason_code": "not_validated_revocation_snapshot_stale",
