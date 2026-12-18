@@ -1204,3 +1204,49 @@ def test_rate_history_is_not_quadratic():
         history.count(position * 10, 60_000)
     # A full rescan per entry is about 5 * 10**9 comparisons; the indexed count is well under a second.
     assert time.perf_counter() - started < 10
+
+
+def test_offline_cli_reads_the_key_manifest_url_once(tmp_path, capsys, monkeypatch):
+    """--key-manifest-url: the lease and ledger checks share one snapshot; a second fetch is never made."""
+
+    from keel_verifier import verifier as verifier_module
+    from keel_verifier.cli import main
+
+    bundle, journal, ledger = fx.closed_scenario()
+    path = tmp_path / "export.json"
+    path.write_text(json.dumps(fx.export([bundle], [journal], ledger)), encoding="utf-8")
+    manifest = fx.write_manifest(tmp_path)
+    url = "https://keys.example.test/keel-keys.json"
+    real = verifier_module._load_key_manifest
+    fetches = []
+
+    def load(source):
+        if source == url:
+            fetches.append(source)
+            if len(fetches) > 1:
+                raise OSError("timed out")  # a second fetch fails, as a flaky network would
+            return real(str(manifest))
+        return real(source)
+
+    monkeypatch.setattr(verifier_module, "_load_key_manifest", load)
+    assert main(["offline", str(path), "--key-manifest-url", url]) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert {claim["verdict"] for claim in printed["claims"]} == {"supported"}
+    assert fetches == [url]
+
+
+def test_offline_cli_trust_root_failure_is_an_error_not_a_verdict(tmp_path, capsys, monkeypatch):
+    from keel_verifier import verifier as verifier_module
+    from keel_verifier.cli import main
+
+    bundle, journal, ledger = fx.closed_scenario()
+    path = tmp_path / "export.json"
+    path.write_text(json.dumps(fx.export([bundle], [journal], ledger)), encoding="utf-8")
+
+    def load(source):
+        raise OSError("timed out")
+
+    monkeypatch.setattr(verifier_module, "_load_key_manifest", load)
+    assert main(["offline", str(path), "--key-manifest-url", "https://keys.example.test/keel-keys.json"]) == 1
+    printed = json.loads(capsys.readouterr().out)
+    assert "error" in printed and "claims" not in printed

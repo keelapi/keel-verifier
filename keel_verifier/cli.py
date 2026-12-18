@@ -809,9 +809,17 @@ def _offline_command(args: argparse.Namespace) -> int:
                 source = str(Path(scratch) / "expected-public-key.json")
                 Path(source).write_text(json.dumps({"keys": keys}), encoding="utf-8")
             else:
-                source = _key_manifest_source_for_args(args)
-                if source is None:
+                origin = _key_manifest_source_for_args(args)
+                if origin is None:
                     raise ValueError("no Keel public key available")
+                # Load the trust root once. The lease and ledger checks both read this one authenticated
+                # snapshot, so a second fetch can never disagree with the first; a failure to load it is a
+                # trust-source error, never a signature verdict.
+                from keel_verifier import verifier as _verifier
+
+                entries = _verifier._load_key_manifest(origin)
+                source = str(Path(scratch) / "key-manifest-snapshot.json")
+                Path(source).write_text(json.dumps({"keys": entries}), encoding="utf-8")
                 keys = issuer_keys_from_manifest(source)
             result = verify_offline_export(document, issuer_keys=keys, key_manifest_source=source)
     except (OSError, ValueError, argparse.ArgumentTypeError) as exc:
