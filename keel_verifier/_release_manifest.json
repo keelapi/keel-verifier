@@ -515,7 +515,7 @@
     "keel_verifier/permit_exact.py": "38335f7e806bf3b300cb1d4308064b7ee0a4bb5c01d8528f0debf979a8fb1357",
     "keel_verifier/permit_exact_v2.py": "cedc110b087541ec1284c0ba494c76fb32bcde0282ffa37d91b79d0180bfee7f",
     "keel_verifier/permit_package.py": "439615141af6a8e110c5a52d9709b2b959048bf91ffe100ee302d62c0dee3185",
-    "keel_verifier/permit_presentation.py": "447801256adc09258c3c10b4c1daae2d3f56569975fae2ab5b1ac2b90846d9d1",
+    "keel_verifier/permit_presentation.py": "3853c53361377815d01b979283aeb4d2d2c0bf61312b5059d6b6ce4dbfe0169d",
     "keel_verifier/report_render.py": "3bbc1bc80a613fc0ec26c448e2081cbb0af27c5aefbae2508476b87465f55ba8",
     "keel_verifier/review_document_templates.py": "34d5fc12ff24d0c488ec29e9df7b19789c6bfda5aee44eec2ba12c54754862b9",
     "keel_verifier/review_key_vote.py": "93e94f676ab075878f2d5d30ee13cb53bacb0ce9a996f44b84e61612db424b92",
