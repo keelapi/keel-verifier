@@ -82,3 +82,32 @@ def test_lease_that_does_not_verify_does_not_name_the_enforcer(keys):
     [case] = [case for case in DATA["cases"] if case["name"] == "lease_grant_signer_unverified"]
     view = verify_offline_observation(case["input"], issuer_keys=keys)["view"]
     assert view[0].endswith("Signed by site enforcer (ID not verified)")
+
+
+def test_vectors_state_whether_context_was_recorded(keys):
+    for case in DATA["cases"]:
+        state = verify_offline_observation(case["input"], issuer_keys=keys)["claims"][0]["epistemic_state"]
+        expected = case["expected"]["decision_context"]
+        assert state["decision_context"] == (expected or "not_recorded"), case["name"]
+
+
+def test_recorded_context_is_shown_from_the_signed_record(keys):
+    [case] = [case for case in DATA["cases"] if case["name"] == "allow_with_context"]
+    result = verify_offline_observation(case["input"], issuer_keys=keys)
+    assert result["claims"][0]["verdict"] == "supported"
+    assert result["observation"]["decision_context"]["status"] == "recorded"
+    view = result["view"]
+    assert view[0].endswith("Signed by site enforcer 7a1d0c2e-0000-4000-8000-0000000000d1")
+    assert view[1] == "Mode       Offline"
+    context = [line for line in view if line.startswith("  Context  ")]
+    assert context[0].startswith("  Context  Decided by site enforcer 7a1d0c2e-0000-4000-8000-0000000000d1 at site-a")
+    assert "  Context  Decision context was not recorded." not in view
+    assert "  Context  Accounting at recording, as asserted: counted." in view
+
+
+def test_context_never_names_the_enforcer_in_the_decision_line(keys):
+    """The block is signed by Keel, but the Decision line still names the enforcer only from a verified lease."""
+
+    [case] = [case for case in DATA["cases"] if case["name"] == "context_record_alone"]
+    view = verify_offline_observation(case["input"], issuer_keys=keys)["view"]
+    assert view[0].endswith("Signed by site enforcer (ID not verified)")

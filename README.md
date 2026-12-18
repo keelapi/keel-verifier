@@ -756,6 +756,19 @@ that verified; otherwise the line reads "Signed by site enforcer (ID not verifie
 The wording comes from keel-permit's presentation registry v29, pinned by digest.
 Exit codes are as above.
 
+A record may carry a `decision_context` field inside its signed payload: a
+`keel.permit_decision_context.v2` block with mode `offline` and record purpose
+`offline_observation`. It must be valid against the schema and say what the record
+says: the same enforcer and site, the same lease id, digest and epoch, the observed
+decision as its disposition, the reason, the accounting that fits the charge, the
+acceptance time as `recorded_at`, and the site's time bounds (or `unknown` when the
+site gave none). With the lease, it must also name the lease's signing key, policy
+digest and anchor. A block that is invalid or differs is `disproved`. A valid block is
+shown on the Context lines and reported as `recorded`; environment and software in it
+are what the site reported. A record without the field is legacy: its context reads
+"Decision context was not recorded." The Decision line still names the enforcer only
+from a lease that verified.
+
 ### Decision context
 
 A Permit binding v10 signs a `keel.permit_decision_context.v2` block (keel-permit's

@@ -17,6 +17,10 @@ It does not check what only the whole journal shows: continuity of the chain, ra
 accounting. Those require the journal export (``keel-verify offline``), and the result says so. The
 lease's current revocation status is unknown from a record alone, and execution is never checked.
 
+A record may carry keel-permit's decision context v2 (mode offline) inside its signed payload. It must
+say what the record says, and with the lease, name the lease's key, policy and anchor. Without it the
+context was not recorded; nothing is inferred.
+
 Input: the signed record ``{payload, signature}``, keel-api's read view (``{..., "record": {...}}``), or
 ``{"observation": <record or view>, "lease": <lease bundle>, "entry": <journal entry envelope>}`` with
 ``lease`` and ``entry`` optional.
@@ -26,11 +30,14 @@ from __future__ import annotations
 
 import binascii
 import copy
+import re
+from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping
 
 from cryptography.exceptions import InvalidSignature
 
 from . import decision_mode
+from .decision_context import CONTEXT_V2, present_context_v2, valid_context_v2
 from .inspection import DECISION, digest, signed_payload
 from .offline import (
     _MALFORMED,
@@ -56,6 +63,14 @@ FIELDS = frozenset({
     "status", "observed_decision", "reason", "holder", "holder_proof", "enforcer", "site", "epoch",
     "site_time", "accepted_at", "charge", "execution", "issuer_key_id",
 })
+# keel-permit decision context v2 (743b6aa), signed inside the payload. Absent on legacy records: their
+# context is "not recorded", never inferred.
+OPTIONAL_FIELDS = frozenset({"decision_context"})
+EFFECTIVE_RESULT = {"allow": "allowed_by_site_under_lease", "deny": "refused_by_site",
+                    "review": "refused_offline", "throttle": "refused_offline"}
+ACCOUNTING = {"settled": "counted", "accounted_at_close": "accounted_at_close", "none": "not_counted"}
+_REASON = re.compile(r"^[a-z0-9][a-z0-9_.:-]*$")
+_TIMESTAMP = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?Z$")
 REQUIRES_JOURNAL = ("continuity", "rate_history", "accounting")
 DECISION_CONTEXT_NOT_RECORDED = decision_mode.context_statement("not_recorded")
 RESULT_TEXT = dict(decision_mode.presentation()["offline_result_text"])
@@ -103,9 +118,9 @@ def _check_record(record: Any, keys) -> dict[str, Any]:
     _require(payload.get("type") == OBSERVATION_TYPE, "OFFLINE_OBSERVATION_PROFILE",
              f"record type is not {OBSERVATION_TYPE}")
     fields = set(payload)
-    _require(fields == FIELDS, "OFFLINE_OBSERVATION_FIELDS",
+    _require(FIELDS <= fields <= FIELDS | OPTIONAL_FIELDS, "OFFLINE_OBSERVATION_FIELDS",
              f"observation fields differ from {OBSERVATION_TYPE}: missing {sorted(FIELDS - fields)}, "
-             f"unknown {sorted(fields - FIELDS)}")
+             f"unknown {sorted(fields - FIELDS - OPTIONAL_FIELDS)}")
     _require(_int(payload["accepted_at"], minimum=1), "OFFLINE_OBSERVATION_MALFORMED",
              "accepted_at must be a positive integer (milliseconds)")
     key = (keys(payload["issuer_key_id"], payload["accepted_at"]) if callable(keys)
@@ -142,7 +157,59 @@ def _check_record(record: Any, keys) -> dict[str, Any]:
         else (charge["calls"] == 0 and charge["ledger_event_id"] is None
               and (decision == "allow" or charge["kind"] == "none")),
         "OFFLINE_OBSERVATION_CHARGE", "observation's charge does not fit its decision")
+    if "decision_context" in payload:
+        _check_context(payload)
     return dict(payload)
+
+
+def _epoch_ms(value: Any) -> int | None:
+    """Exact milliseconds since the epoch for a schema timestamp with no precision below a millisecond."""
+
+    match = _TIMESTAMP.match(value) if isinstance(value, str) else None
+    if match is None:
+        return None
+    fraction = (match.group(2) or "").ljust(9, "0")
+    if fraction[3:].strip("0"):
+        return None
+    moment = datetime.strptime(match.group(1), "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+    return int(moment.timestamp()) * 1000 + int(fraction[:3])
+
+
+def _check_context(payload: Mapping[str, Any]) -> None:
+    """The signed v2 block must be valid for an offline observation and say what the record says."""
+
+    context = payload["decision_context"]
+    _require(valid_context_v2(context, mode="offline") and context["record_purpose"] == OBSERVATION_PURPOSE,
+             "OFFLINE_OBSERVATION_CONTEXT_INVALID",
+             f"decision_context is not a valid offline {CONTEXT_V2} block")
+    decision = payload["observed_decision"]
+    evaluated, authority, status = context["evaluated_by"], context["authority"], context["status"]
+    reference = authority["reference"]
+    time = context["time"]
+    bounds = payload["site_time"]
+    if bounds["lower"] is None and bounds["upper"] is None:
+        decision_time_ok = time["decision"] == {"kind": "unknown"}
+    else:
+        reported = time["decision"]
+        decision_time_ok = (reported["kind"] == "site_reported_bounds"
+                            and all(_epoch_ms(reported[name]) == bounds[bound] if bounds[bound] is not None
+                                    else name not in reported
+                                    for name, bound in (("not_before", "lower"), ("not_after", "upper"))))
+    reason = payload["reason"]
+    expected_reason = reason if isinstance(reason, str) and len(reason) <= 128 and _REASON.match(reason) else None
+    _require(
+        evaluated["enforcer_id"] == payload["enforcer"] and evaluated["site"] == payload["site"]
+        and reference["lease_id"] == payload["lease_id"]
+        and reference["lease_digest"] == f"sha256:{payload['lease_digest']}"
+        and reference.get("lease_epoch") == payload["epoch"]
+        and status["disposition"] == decision and status["effective_result"] == EFFECTIVE_RESULT[decision]
+        and status.get("reason") == expected_reason
+        and status["accounting"] == ACCOUNTING[payload["charge"]["kind"]]
+        and context["approval"]["source"] == ("within_lease" if decision == "allow" else "refused")
+        and _epoch_ms(time["recorded_at"]) == payload["accepted_at"] and decision_time_ok,
+        "OFFLINE_OBSERVATION_CONTEXT_MISMATCH",
+        "decision_context names a different enforcer, site, lease, decision, reason, accounting or time than "
+        "the record")
 
 
 def _check_lease(observation: Mapping[str, Any], bundle: Any, keys: list) -> dict[str, Any]:
@@ -155,6 +222,13 @@ def _check_lease(observation: Mapping[str, Any], bundle: Any, keys: list) -> dic
              and lease["enforcer"] == observation["enforcer"] and lease["holder"] == observation["holder"],
              "OFFLINE_OBSERVATION_LEASE_MISMATCH",
              "observation names a different lease, project, epoch, enforcer or agent")
+    context = observation.get("decision_context")
+    if context is not None:
+        _require(context["authority"]["key_id"] == lease["issuer_key_id"]
+                 and context["policy_reference"]["policy_digest"] == f"sha256:{lease['policy']}"
+                 and context["anchor"]["kind"] == lease["anchor"],
+                 "OFFLINE_OBSERVATION_CONTEXT_MISMATCH",
+                 "decision_context names a different lease key, policy or anchor than the lease")
     if result["verdict"] != "supported":
         raise ObservationFinding(result["verdict"], result["reason_code"], result["message"])
     return lease
@@ -336,7 +410,8 @@ def verify_offline_observation(document: Any, *, issuer_keys: Iterable[Mapping[s
             **dict.fromkeys(REQUIRES_JOURNAL, "requires_journal_export"),
             "revocation": "current_status_unknown",
             "execution": "not_checked",
-            "decision_context": "not_recorded",
+            "decision_context": ("recorded" if observation is not None and "decision_context" in observation
+                                 else "not_recorded"),
             "authorizes_online": "false",
         },
     }
@@ -350,6 +425,11 @@ def verify_offline_observation(document: Any, *, issuer_keys: Iterable[Mapping[s
             "holder_proof": observation["holder_proof"],
             "site_time": dict(observation["site_time"]), "accepted_at": observation["accepted_at"],
             "charge": dict(observation["charge"]),
+            "decision_context": (
+                {"status": "recorded", "version": CONTEXT_V2, "mode": "offline",
+                 "statement": present_context_v2(observation["decision_context"])}
+                if "decision_context" in observation
+                else {"status": "not_recorded", "statement": [DECISION_CONTEXT_NOT_RECORDED]}),
         }
     report = {"claims": [claim], "observation": summary}
     report["view"] = render_offline_observation(report)
@@ -368,7 +448,8 @@ def render_offline_observation(report: Mapping[str, Any]) -> list[str]:
                      f"{decision_mode.decision_provenance('offline', enforcer_id=summary.get('enforcer_verified'))}")
         lines.append(f"Mode       {decision_mode.mode_label('offline')}")
         lines.append(f"  Result   {RESULT_TEXT[summary['observed_decision']]}")
-        lines.append(f"  Context  {DECISION_CONTEXT_NOT_RECORDED}")
+        context = summary.get("decision_context") or {"statement": [DECISION_CONTEXT_NOT_RECORDED]}
+        lines.extend(f"  Context  {line}" for line in context["statement"])
         enforcer = summary.get("enforcer_verified") or decision_mode.ENFORCER_ID_NOT_VERIFIED
         lines.append(f"Site       {summary['site']} · enforcer {enforcer} · lease {summary['lease_id']} "
                      f"· sequence {summary['sequence']}")

@@ -514,7 +514,7 @@
     "keel_verifier/monitor.py": "29c14ce3eb444a0517221743e908bdc65c130941bf734a55be9a971d00552354",
     "keel_verifier/native_action.py": "c9c33a73d7d5575914d897998078b882977077bb9fc9cbd42e863ad1e6257345",
     "keel_verifier/offline.py": "0f263f2910f6adf20b4e344a6c78c20cf62448fc18ba4b6ff35d2f88d52d53d5",
-    "keel_verifier/offline_observation.py": "8053b57f62d015a038965df55d10bedfbe3ab38be5d1f7697b717157394ed368",
+    "keel_verifier/offline_observation.py": "2c2c6e804d26e66a552e55331d878ede2542b0f9f905d103998634a00d72dc40",
     "keel_verifier/permit_assurance.py": "8ba476aabcf74582fa5dcbe558010eddf57bed3a8fb98bd7b4e51306267e6763",
     "keel_verifier/permit_co_signature.py": "d059336d8965110812a33b93932df9387c46b641093a0e7a309ea46ff4c4cbf0",
     "keel_verifier/permit_exact.py": "38335f7e806bf3b300cb1d4308064b7ee0a4bb5c01d8528f0debf979a8fb1357",

@@ -11,6 +11,7 @@ import copy
 import hashlib
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -28,8 +29,56 @@ OBSERVATION_ID = "7a1d0c2e-0000-4000-8000-00000000ab01"
 LEDGER_EVENT = "7a1d0c2e-0000-4000-8000-00000000ab02"
 
 
-def record(bundle: dict, entry: dict, *, signer: str = "issuer", **changes: Any) -> dict[str, Any]:
-    """The record keel-api writes for an accepted entry (app/services/offline_observations.py)."""
+def iso(ms: int) -> str:
+    moment = datetime.fromtimestamp(ms // 1000, timezone.utc)
+    return f"{moment:%Y-%m-%dT%H:%M:%S}.{ms % 1000:03d}Z"
+
+
+def decision_context(body: dict[str, Any], lease: dict[str, Any]) -> dict[str, Any]:
+    """The permit-decision-context-v2 block keel-api signs inside an observation (mode offline)."""
+
+    decision, bounds = body["observed_decision"], body["site_time"]
+    if bounds["lower"] is None and bounds["upper"] is None:
+        decided: dict[str, Any] = {"kind": "unknown"}
+    else:
+        decided = {"kind": "site_reported_bounds", "reported_by": "site", "clock_source": "site_clock",
+                   **{name: iso(bounds[bound]) for name, bound in (("not_before", "lower"), ("not_after", "upper"))
+                      if bounds[bound] is not None}}
+    site = lambda value: {"value": value, "reported_by": "site"}  # noqa: E731
+    status: dict[str, Any] = {
+        "disposition": decision,
+        "effective_result": {"allow": "allowed_by_site_under_lease", "deny": "refused_by_site"}.get(
+            decision, "refused_offline"),
+        "accounting": {"settled": "counted", "accounted_at_close": "accounted_at_close",
+                       "none": "not_counted"}[body["charge"]["kind"]],
+    }
+    if body["reason"] is not None:
+        status["reason"] = body["reason"]
+    return {
+        "context_version": "keel.permit_decision_context.v2", "record_purpose": "offline_observation",
+        "mode": "offline",
+        "evaluated_by": {"kind": "site_enforcer", "enforcer_id": body["enforcer"], "site": body["site"]},
+        "environment": {"deployment_class": site("production"), "project_mode": site("live"),
+                        "credential_class": site("unknown")},
+        "authority": {"kind": "keel_signed_lease",
+                      "reference": {"lease_id": body["lease_id"], "lease_digest": f"sha256:{body['lease_digest']}",
+                                    "lease_epoch": body["epoch"]},
+                      "issuer": "keel-api", "key_id": lease["issuer_key_id"]},
+        "policy_reference": {"policy_digest": f"sha256:{lease['policy']}"},
+        "time": {"decision": decided, "recorded_at": iso(body["accepted_at"])},
+        "connection": {"path": "lease", "last_contact": {"status": "unknown"}},
+        "anchor": {"kind": lease["anchor"]},
+        "software": {"component": "site_enforcer", "version": "0.9.0", "digest": "sha256:" + "5" * 64,
+                     "assurance": "self_reported", "reported_by": "site"},
+        "status": status,
+        "approval": {"source": "within_lease" if decision == "allow" else "refused"},
+    }
+
+
+def record(bundle: dict, entry: dict, *, signer: str = "issuer", context: bool = False,
+           **changes: Any) -> dict[str, Any]:
+    """The record keel-api writes for an accepted entry (app/services/offline_observations.py). With
+    ``context`` it carries the signed decision context; ``changes`` apply after it is built."""
 
     lease, payload = bundle["lease"]["payload"], entry["payload"]
     allow = payload["decision"] == "allow"
@@ -48,6 +97,8 @@ def record(bundle: dict, entry: dict, *, signer: str = "issuer", **changes: Any)
                    "ledger_event_id": LEDGER_EVENT if allow else None},
         "execution": "not_checked", "issuer_key_id": fx.key_id(signer),
     }
+    if context:
+        body["decision_context"] = decision_context(body, lease)
     for path, value in changes.items():
         target = body
         *parents, last = path.split("__")
@@ -188,13 +239,91 @@ def build() -> dict[str, Any]:
               {"observation": record(bundle, unpinned), "lease": bundle, "entry": unpinned}, "disproved",
               only("allow", "rules", "OFFLINE_OBSERVATION_PIN_MISMATCH")),
     ]
+    ctx = lambda kind, **kw: full(kind, context=True, **kw)  # noqa: E731
+    ctx_prefix = "decision_context__"
+    unbounded = record(bundle, entries["allow"], context=True, site_time__lower=None, site_time__upper=None)
+    unbounded["payload"]["decision_context"]["time"]["decision"] = {"kind": "unknown"}
+    unbounded = fx.sign("issuer", unbounded["payload"])
+    lease_mismatch = lambda: only("allow", "lease", "OFFLINE_OBSERVATION_CONTEXT_MISMATCH",  # noqa: E731
+                                  entry="OFFLINE_OBSERVATION_ENTRY_UNCHECKED",
+                                  rules="OFFLINE_OBSERVATION_RULES_UNCHECKED")
+    cases += [_case(f"{kind}_with_context", f"an accepted {kind} carrying its signed decision context",
+                    ctx(kind), "supported", ALL_OK) for kind in ("allow", "deny", "review", "throttle")]
+    cases += [
+        _case("context_record_alone", "the context is read from the signed record; the lease is still required",
+              {"observation": record(bundle, entries["allow"], context=True)}, "insufficient_evidence", missing),
+        _case("context_without_site_bounds", "no site bounds: the decision time is unknown, never acceptance time",
+              {"observation": unbounded}, "insufficient_evidence", missing),
+        _case("context_online_mode", "an observation's context is offline",
+              {"observation": record(bundle, entries["allow"], context=True,
+                                     **{ctx_prefix + "mode": "online"})},
+              "disproved", {"record": "OFFLINE_OBSERVATION_CONTEXT_INVALID"}),
+        _case("context_without_anchor", "an offline context names the journal anchor",
+              {"observation": record(bundle, entries["allow"], context=True, **{ctx_prefix + "anchor": _DROP})},
+              "disproved", {"record": "OFFLINE_OBSERVATION_CONTEXT_INVALID"}),
+        _case("context_names_another_enforcer", "the context's enforcer is not the record's",
+              {"observation": record(bundle, entries["allow"], context=True,
+                                     **{ctx_prefix + "evaluated_by__enforcer_id": "other-enforcer"})},
+              "disproved", {"record": "OFFLINE_OBSERVATION_CONTEXT_MISMATCH"}),
+        _case("context_names_another_site", "the context's site is not the record's",
+              {"observation": record(bundle, entries["allow"], context=True,
+                                     **{ctx_prefix + "evaluated_by__site": "site-b"})},
+              "disproved", {"record": "OFFLINE_OBSERVATION_CONTEXT_MISMATCH"}),
+        _case("context_names_another_lease_id", "the context's lease id is not the record's",
+              {"observation": record(bundle, entries["allow"], context=True,
+                                     **{ctx_prefix + "authority__reference__lease_id": "another-lease"})},
+              "disproved", {"record": "OFFLINE_OBSERVATION_CONTEXT_MISMATCH"}),
+        _case("context_names_another_lease_digest", "the context's lease digest is not the record's",
+              {"observation": record(bundle, entries["allow"], context=True,
+                                     **{ctx_prefix + "authority__reference__lease_digest": "sha256:" + "1" * 64})},
+              "disproved", {"record": "OFFLINE_OBSERVATION_CONTEXT_MISMATCH"}),
+        _case("context_reason_differs", "the context's reason is not the record's",
+              {"observation": record(bundle, entries["deny"], context=True,
+                                     **{ctx_prefix + "status__reason": "another_reason"})},
+              "disproved", {"record": "OFFLINE_OBSERVATION_CONTEXT_MISMATCH"}),
+        _case("context_names_another_lease_epoch", "the context's lease epoch is not the record's",
+              {"observation": record(bundle, entries["allow"], context=True,
+                                     **{ctx_prefix + "authority__reference__lease_epoch": 7})},
+              "disproved", {"record": "OFFLINE_OBSERVATION_CONTEXT_MISMATCH"}),
+        _case("context_disposition_differs", "the record observed a throttle; the context says review",
+              {"observation": record(bundle, entries["throttle"], context=True,
+                                     **{ctx_prefix + "status__disposition": "review"})},
+              "disproved", {"record": "OFFLINE_OBSERVATION_CONTEXT_MISMATCH"}),
+        _case("context_accounting_differs", "a settled allow is counted",
+              {"observation": record(bundle, entries["allow"], context=True,
+                                     **{ctx_prefix + "status__accounting": "accounted_at_close"})},
+              "disproved", {"record": "OFFLINE_OBSERVATION_CONTEXT_MISMATCH"}),
+        _case("context_recorded_at_differs", "recorded_at is the acceptance time",
+              {"observation": record(bundle, entries["allow"], context=True,
+                                     **{ctx_prefix + "time__recorded_at": iso(ACCEPTED + 1)})},
+              "disproved", {"record": "OFFLINE_OBSERVATION_CONTEXT_MISMATCH"}),
+        _case("context_bounds_differ", "the decision bounds are the site's, as the record states them",
+              {"observation": record(bundle, entries["allow"], context=True,
+                                     **{ctx_prefix + "time__decision__not_before": iso(ACCEPTED)})},
+              "disproved", {"record": "OFFLINE_OBSERVATION_CONTEXT_MISMATCH"}),
+        _case("context_policy_not_the_leases", "the context's policy digest is not the lease's",
+              ctx("allow", **{ctx_prefix + "policy_reference__policy_digest": "sha256:" + "0" * 64}),
+              "disproved", lease_mismatch()),
+        _case("context_anchor_not_the_leases", "the context's anchor is not the lease's",
+              ctx("allow", **{ctx_prefix + "anchor__kind": "file"}), "disproved", lease_mismatch()),
+        _case("context_key_not_the_lease_issuer", "the context's lease key is not the key that signed the lease",
+              ctx("allow", **{ctx_prefix + "authority__key_id": "another-key"}), "disproved", lease_mismatch()),
+    ]
     for case in cases:
         case["expected"]["decision_line"] = _decision_line(case)
+        signed = case["expected"]["parts"].get("record") == "OFFLINE_OBSERVATION_SIGNED"
+        document = case["input"]
+        observation = document.get("observation", document)
+        payload = observation.get("record", observation)["payload"]
+        case["expected"]["decision_context"] = (
+            None if not signed else "recorded" if "decision_context" in payload else "not_recorded")
     return {
         "note": "keel.offline_observation.v1 (keel-api offline_observations.py): Keel's signed record that it "
                 "accepted one site decision. offline.observation.v1 checks the record, and with the lease bundle "
                 "and journal entry, the enforcer signature, pins and a replay of the rules that needs no history. "
                 "The Decision line names the site enforcer only from a lease that verified. "
+                "A record may carry keel-permit's decision context v2 (mode offline) inside its signed payload; "
+                "it must say what the record and its lease say. Without it the context is not recorded. "
                 "Continuity, rate history and accounting require the journal export.",
         "key_manifest": fx.manifest(),
         "cases": cases,

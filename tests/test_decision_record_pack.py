@@ -235,7 +235,7 @@ def test_offline_observation_with_a_decision_signature_fails_integrity():
     assert "failed verification" in result.error
 
 
-def _observation_entry(window, *, coverage="signed", decision="allow", **changes):
+def _observation_entry(window, *, coverage="signed", decision="allow", context=False, **changes):
     """keel-api's offline_observation pack record, signed with the pack's Keel key."""
 
     import offline_fixtures as fx
@@ -248,6 +248,8 @@ def _observation_entry(window, *, coverage="signed", decision="allow", **changes
     payload.update(project=window["project_id"], issuer_key_id=window["key_id"],
                    accepted_at=_ms(window["from"]) + 1_000)
     payload.update(changes)
+    if context:
+        payload["decision_context"] = ov.decision_context(payload, bundle["lease"]["payload"])
     key, _public = signing_key()
     envelope = {"payload": payload, "signature": base64.b64encode(key.sign(rfc8785.dumps(payload))).decode()}
     if coverage != "signed":
@@ -297,6 +299,27 @@ def test_tampered_offline_observation_fails_integrity(change):
     window = _mixed_window()
     entry = _observation_entry(window)
     entry["observation"]["payload"].update(change)
+    window["records"].append(entry)
+    pack, public = _sign_record(window)
+    result = verify_decision_record_pack(pack, public_key=public)
+    assert not result.ok and not result.artifact["integrity_verified"]
+    assert result.artifact["records"][1]["coverage"] == "invalid"
+
+
+def test_signed_offline_observation_with_decision_context_verifies():
+    window = _mixed_window()
+    window["records"].append(_observation_entry(window, context=True))
+    window["offline"] = _offline_summary(1)
+    pack, public = _sign_record(window)
+    result = verify_decision_record_pack(pack, public_key=public)
+    assert result.ok, result.error
+    assert result.artifact["counts"]["offline"]["observations_signed"] == 1
+
+
+def test_offline_observation_context_that_differs_fails_integrity():
+    window = _mixed_window()
+    entry = _observation_entry(window, context=True)
+    entry["observation"]["payload"]["decision_context"]["evaluated_by"]["enforcer_id"] = "another-enforcer"
     window["records"].append(entry)
     pack, public = _sign_record(window)
     result = verify_decision_record_pack(pack, public_key=public)
