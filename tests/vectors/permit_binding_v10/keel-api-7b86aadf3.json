@@ -1,11 +1,11 @@
 {
  "binding_key_id": "79fb38ef414ebed5",
  "binding_public_key": "XJxt8mHJy4QEdXdqrvzZRLQFMo+rKPmzqV70BJDT3oQ=",
- "note": "keel-api 7b86aadf3 binding v10 fixtures. TEST KEY ONLY (seed 0x10*32). Ed25519 signature over the ascii hex sha256 canonical hash, as for v5-v9.",
+ "note": "keel-api 7b86aadf3 binding v10 fixtures (rev 2: real resource_attributes_json, its hash in the payload; exact_action equals resource_attributes_json.exact_action_v9). TEST KEY ONLY (seed 0x10*32). Ed25519 signature over the ascii hex sha256 canonical hash, as for v5-v9.",
  "vectors": [
   {
-   "binding_canonical_hash": "8ce6d5e3aabf015812fab6fcef5cb500a8a921f7a826d25c10fb368a689b19ca",
-   "binding_signature": "ed25519:ji7qWOxEM35e1MiiWx4xQIUwRcwxTC1XkvZAJphTn5iNV58TERSfOB5lte8AZEXz6Nk8uj9xCCpbYYW8bxDqBg==",
+   "binding_canonical_hash": "2e81bb2699ad006763c072f5195effc9202bbae73916430a7b149b73f564eb8c",
+   "binding_signature": "ed25519:Be195WRrY5/F2vbk5pkmIqKNCenun3tUvZU3ql7T8DSWWw9vwFGG2ZKpi1c2d6G9UpD/LYYynt5m08YlV8l9Cw==",
    "canonical_payload": {
     "account_id": "00000000-0000-0000-0000-000000000004",
     "action_name": "mcp.tools.call",
@@ -105,7 +105,7 @@
     "quota_reservation_id": null,
     "reason": "policy_allow",
     "request_fingerprint": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-    "resource_attributes_canonical_hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "resource_attributes_canonical_hash": "e987a055a7dd1001376c1f3eef790eca7d77ec76de6c4a742f3fa871579f93f0",
     "routing": null,
     "spend_scope_hash": null,
     "standing_approval_version_id": null,
@@ -113,11 +113,37 @@
     "subject_type": "agent",
     "terms_digest": null
    },
-   "id": "v10-allow"
+   "id": "v10-allow",
+   "resource_attributes_json": {
+    "approval_requirement": {
+     "auth": {
+      "hardware_key": false,
+      "methods": [],
+      "mfa": "optional"
+     },
+     "eligible": {},
+     "review_document": "optional",
+     "separation_of_duties": [],
+     "threshold": 0,
+     "timeout": "PT900S"
+    },
+    "exact_action_v9": {
+     "arguments_commitment": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "schema_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "target": "github",
+     "tool": "search_code",
+     "tool_version": null
+    },
+    "mcp": {
+     "server": "github",
+     "tool": "search_code"
+    },
+    "operation": "mcp.tools.call"
+   }
   },
   {
-   "binding_canonical_hash": "ed38a494820d89c208d176414be7ad7ca46b2d9d18f539dd7adbda5912bc28e4",
-   "binding_signature": "ed25519:HISm2nzTZX5cGuhqh3r2XhV6yXemnmhN7mjbuRDL/6QUbzIIowhr9hUuhYQ74gffkSB4n6mvy/9UGC881pUpBg==",
+   "binding_canonical_hash": "0db0cac6a5f6cf5d0e93cc05d8e65d76fdd46e5ca808ca96a5f1049db4ab533f",
+   "binding_signature": "ed25519:0EAPJKhJJWz3OLzjCmYZK1N9NsvMDDC8x/JKYWk+jZn+pj3R9lvitLu6qvU3ihWcGcuMihLvAWuqgqsUe/nYBw==",
    "canonical_payload": {
     "account_id": "00000000-0000-0000-0000-000000000004",
     "action_name": "mcp.tools.call",
@@ -211,7 +237,7 @@
     "quota_reservation_id": null,
     "reason": "policy_deny",
     "request_fingerprint": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-    "resource_attributes_canonical_hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "resource_attributes_canonical_hash": "2a1fd2aa61484d1d54efa0ed571b8a7fe01f75bf3f9f7900c81538f8a489c096",
     "routing": null,
     "spend_scope_hash": null,
     "standing_approval_version_id": null,
@@ -219,11 +245,30 @@
     "subject_type": "agent",
     "terms_digest": null
    },
-   "id": "v10-deny"
+   "id": "v10-deny",
+   "resource_attributes_json": {
+    "approval_requirement": {
+     "auth": {
+      "hardware_key": false,
+      "methods": [],
+      "mfa": "optional"
+     },
+     "eligible": {},
+     "review_document": "optional",
+     "separation_of_duties": [],
+     "threshold": 0,
+     "timeout": "PT900S"
+    },
+    "mcp": {
+     "server": "github",
+     "tool": "search_code"
+    },
+    "operation": "mcp.tools.call"
+   }
   },
   {
-   "binding_canonical_hash": "aa7d216110cbf99b2e46153372d04a22c94ef95543c4599bf4f07d91a94d35a8",
-   "binding_signature": "ed25519:HGHT4c564GbIRj8J5xYN9k6Q9P6XO4SpgkhfOOM6CUfnt08oa8APF1zI3Hau9JQjKYxpmPQM/nWiL9Wh+FEvAA==",
+   "binding_canonical_hash": "4249ef81860c824cfbdd40937e47d51d32bd7536a3544a74817900a9a027bd31",
+   "binding_signature": "ed25519:sNrBPdTPPGE/RqEcB3hAiKHRkKh3SvxYvCr4XOz3Z39wJvjtFrnMWTbhof7NYK3azpt/rdKsT9IjTksVHnqiDQ==",
    "canonical_payload": {
     "account_id": "00000000-0000-0000-0000-000000000004",
     "action_name": "mcp.tools.call",
@@ -324,7 +369,7 @@
     "quota_reservation_id": null,
     "reason": "policy_allow",
     "request_fingerprint": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-    "resource_attributes_canonical_hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "resource_attributes_canonical_hash": "e987a055a7dd1001376c1f3eef790eca7d77ec76de6c4a742f3fa871579f93f0",
     "routing": null,
     "spend_scope_hash": null,
     "standing_approval_version_id": null,
@@ -332,7 +377,33 @@
     "subject_type": "agent",
     "terms_digest": null
    },
-   "id": "v10-reviewed_allow"
+   "id": "v10-reviewed_allow",
+   "resource_attributes_json": {
+    "approval_requirement": {
+     "auth": {
+      "hardware_key": false,
+      "methods": [],
+      "mfa": "optional"
+     },
+     "eligible": {},
+     "review_document": "optional",
+     "separation_of_duties": [],
+     "threshold": 0,
+     "timeout": "PT900S"
+    },
+    "exact_action_v9": {
+     "arguments_commitment": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "schema_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "target": "github",
+     "tool": "search_code",
+     "tool_version": null
+    },
+    "mcp": {
+     "server": "github",
+     "tool": "search_code"
+    },
+    "operation": "mcp.tools.call"
+   }
   }
  ]
 }

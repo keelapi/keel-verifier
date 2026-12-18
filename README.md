@@ -751,7 +751,10 @@ A record without its lease and entry is `insufficient_evidence`. Continuity, rat
 history and accounting require the journal export (`keel-verify offline`); the result
 says so, reports the revocation status as current status unknown, and never checks
 execution. `--text` prints the offline view: the Decision line ends "Signed by site
-enforcer", then `Mode       Offline`. Exit codes are as above.
+enforcer <id>", then `Mode       Offline`. The enforcer is named only from a lease
+that verified; otherwise the line reads "Signed by site enforcer (ID not verified)".
+The wording comes from keel-permit's presentation registry v29, pinned by digest.
+Exit codes are as above.
 
 ### Decision context
 

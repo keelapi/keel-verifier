@@ -62,3 +62,9 @@ def test_keel_api_v10_fixtures_bind_and_carry_their_context(vector):
                     binding_issued_at=payload["issued_at"])
     assert _permit_decision_schema_error(evidence) is None
     assert _permit_decision_context_view(payload)["status"] == "recorded"
+    evidence["resource_attributes_json"] = vector["resource_attributes_json"]
+    claim = _adjudicate_permit_decision_v1(export_document={"permit_decision": evidence}, key_manifest_source=None,
+                                           expected_public_key=KEEL_API["binding_public_key"])
+    [subject] = claim.subjects
+    assert (subject.verdict, subject.reason_code) == ("supported", "PERMIT_DECISION_SUPPORTED"), subject.message
+    assert "Decision context: Decided online" in subject.message

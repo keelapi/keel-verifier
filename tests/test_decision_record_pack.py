@@ -246,7 +246,8 @@ def _observation_entry(window, *, coverage="signed", decision="allow", **changes
         "database.rows.read", {"table": "orders", "row_limit": 10}, at=fx.NOT_BEFORE + 10_000)
     payload = ov.record(bundle, entry)["payload"]
     payload.update(project=window["project_id"], issuer_key_id=window["key_id"],
-                   accepted_at=_ms(window["from"]) + 1_000, **changes)
+                   accepted_at=_ms(window["from"]) + 1_000)
+    payload.update(changes)
     key, _public = signing_key()
     envelope = {"payload": payload, "signature": base64.b64encode(key.sign(rfc8785.dumps(payload))).decode()}
     if coverage != "signed":
@@ -330,3 +331,28 @@ def test_offline_summary_must_count_the_signed_observations():
     pack, public = _sign_record(window)
     result = verify_decision_record_pack(pack, public_key=public)
     assert not result.ok and not result.artifact["integrity_verified"]
+
+
+@pytest.mark.parametrize("offset_ms, inside", [(0, True), (-1, False), ("end", False), ("end-1", True)])
+def test_offline_observation_must_be_accepted_inside_the_window(offset_ms, inside):
+    """Keel selects offline positions by acceptance time in [from, to); from is floored to the millisecond."""
+
+    window = _mixed_window()
+    start, end = _ms(window["from"]), _ms(window["to"])
+    accepted = {"end": end, "end-1": end - 1}.get(offset_ms, start + (offset_ms if isinstance(offset_ms, int) else 0))
+    window["records"].append(_observation_entry(window, accepted_at=accepted))
+    pack, public = _sign_record(window)
+    result = verify_decision_record_pack(pack, public_key=public)
+    assert result.ok is inside and result.artifact["integrity_verified"] is inside
+
+
+def test_window_start_with_microseconds_is_floored_to_the_millisecond():
+    from keel_verifier.decision_records import _accepted_in_window
+    from datetime import datetime
+
+    start = datetime.fromisoformat("2026-12-17T14:02:11.482731+00:00")
+    end = datetime.fromisoformat("2026-12-17T15:00:00.000001+00:00")
+    at = _ms("2026-12-17T14:02:11.482+00:00")
+    assert _accepted_in_window(at, start, end)
+    assert not _accepted_in_window(at - 1, start, end)
+    assert _accepted_in_window(_ms("2026-12-17T15:00:00+00:00"), start, end)

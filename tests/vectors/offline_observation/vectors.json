@@ -2,6 +2,7 @@
   "cases": [
     {
       "expected": {
+        "decision_line": "Decision   ALLOW \u00b7 database.rows.read \u00b7 Signed by site enforcer 7a1d0c2e-0000-4000-8000-0000000000d1",
         "parts": {
           "entry": "OFFLINE_OBSERVATION_ENTRY_MATCHED",
           "lease": "OFFLINE_OBSERVATION_LEASE_MATCHED",
@@ -325,6 +326,7 @@
     },
     {
       "expected": {
+        "decision_line": "Decision   DENY \u00b7 database.rows.read \u00b7 Signed by site enforcer 7a1d0c2e-0000-4000-8000-0000000000d1",
         "parts": {
           "entry": "OFFLINE_OBSERVATION_ENTRY_MATCHED",
           "lease": "OFFLINE_OBSERVATION_LEASE_MATCHED",
@@ -644,6 +646,7 @@
     },
     {
       "expected": {
+        "decision_line": "Decision   REVIEW \u00b7 database.rows.read \u00b7 Signed by site enforcer 7a1d0c2e-0000-4000-8000-0000000000d1",
         "parts": {
           "entry": "OFFLINE_OBSERVATION_ENTRY_MATCHED",
           "lease": "OFFLINE_OBSERVATION_LEASE_MATCHED",
@@ -963,6 +966,7 @@
     },
     {
       "expected": {
+        "decision_line": "Decision   THROTTLE \u00b7 ticket.create \u00b7 Signed by site enforcer 7a1d0c2e-0000-4000-8000-0000000000d1",
         "parts": {
           "entry": "OFFLINE_OBSERVATION_ENTRY_MATCHED",
           "lease": "OFFLINE_OBSERVATION_LEASE_MATCHED",
@@ -1282,6 +1286,7 @@
     },
     {
       "expected": {
+        "decision_line": "Decision   ALLOW \u00b7 action not supplied \u00b7 Signed by site enforcer (ID not verified)",
         "parts": {
           "entry": "OFFLINE_OBSERVATION_ENTRY_NOT_SUPPLIED",
           "lease": "OFFLINE_OBSERVATION_LEASE_NOT_SUPPLIED",
@@ -1329,6 +1334,7 @@
     },
     {
       "expected": {
+        "decision_line": "Decision   ALLOW \u00b7 action not supplied \u00b7 Signed by site enforcer (ID not verified)",
         "parts": {
           "entry": "OFFLINE_OBSERVATION_ENTRY_NOT_SUPPLIED",
           "lease": "OFFLINE_OBSERVATION_LEASE_NOT_SUPPLIED",
@@ -1382,6 +1388,7 @@
     },
     {
       "expected": {
+        "decision_line": null,
         "parts": {
           "record": "OFFLINE_OBSERVATION_SIGNATURE_INVALID"
         },
@@ -1428,6 +1435,7 @@
     },
     {
       "expected": {
+        "decision_line": null,
         "parts": {
           "record": "OFFLINE_OBSERVATION_SIGNER_UNVERIFIED"
         },
@@ -1474,6 +1482,7 @@
     },
     {
       "expected": {
+        "decision_line": null,
         "parts": {
           "record": "OFFLINE_OBSERVATION_SIGNER_UNVERIFIED"
         },
@@ -1520,6 +1529,7 @@
     },
     {
       "expected": {
+        "decision_line": null,
         "parts": {
           "record": "OFFLINE_OBSERVATION_MALFORMED"
         },
@@ -1566,6 +1576,7 @@
     },
     {
       "expected": {
+        "decision_line": null,
         "parts": {
           "record": "OFFLINE_OBSERVATION_MALFORMED"
         },
@@ -1612,6 +1623,7 @@
     },
     {
       "expected": {
+        "decision_line": null,
         "parts": {
           "record": "OFFLINE_OBSERVATION_FIELDS"
         },
@@ -1659,6 +1671,7 @@
     },
     {
       "expected": {
+        "decision_line": null,
         "parts": {
           "record": "OFFLINE_OBSERVATION_CHARGE"
         },
@@ -1705,6 +1718,7 @@
     },
     {
       "expected": {
+        "decision_line": "Decision   ALLOW \u00b7 action not supplied \u00b7 Signed by site enforcer (ID not verified)",
         "parts": {
           "entry": "OFFLINE_OBSERVATION_ENTRY_UNCHECKED",
           "lease": "OFFLINE_OBSERVATION_LEASE_MISMATCH",
@@ -2028,6 +2042,7 @@
     },
     {
       "expected": {
+        "decision_line": "Decision   ALLOW \u00b7 action not supplied \u00b7 Signed by site enforcer (ID not verified)",
         "parts": {
           "entry": "OFFLINE_OBSERVATION_ENTRY_UNCHECKED",
           "lease": "OFFLINE_LEASE_GRANT_SIGNER_UNVERIFIED",
@@ -2351,6 +2366,7 @@
     },
     {
       "expected": {
+        "decision_line": "Decision   ALLOW \u00b7 action not supplied \u00b7 Signed by site enforcer 7a1d0c2e-0000-4000-8000-0000000000d1",
         "parts": {
           "entry": "OFFLINE_OBSERVATION_ENTRY_SIGNATURE_INVALID",
           "lease": "OFFLINE_OBSERVATION_LEASE_MATCHED",
@@ -2674,6 +2690,7 @@
     },
     {
       "expected": {
+        "decision_line": "Decision   ALLOW \u00b7 action not supplied \u00b7 Signed by site enforcer 7a1d0c2e-0000-4000-8000-0000000000d1",
         "parts": {
           "entry": "OFFLINE_OBSERVATION_ENTRY_DIGEST",
           "lease": "OFFLINE_OBSERVATION_LEASE_MATCHED",
@@ -2993,6 +3010,7 @@
     },
     {
       "expected": {
+        "decision_line": "Decision   ALLOW \u00b7 action not supplied \u00b7 Signed by site enforcer 7a1d0c2e-0000-4000-8000-0000000000d1",
         "parts": {
           "entry": "OFFLINE_OBSERVATION_ENTRY_MISMATCH",
           "lease": "OFFLINE_OBSERVATION_LEASE_MATCHED",
@@ -3312,6 +3330,7 @@
     },
     {
       "expected": {
+        "decision_line": "Decision   ALLOW \u00b7 action not supplied \u00b7 Signed by site enforcer 7a1d0c2e-0000-4000-8000-0000000000d1",
         "parts": {
           "entry": "OFFLINE_OBSERVATION_ENTRY_MISMATCH",
           "lease": "OFFLINE_OBSERVATION_LEASE_MATCHED",
@@ -3635,6 +3654,7 @@
     },
     {
       "expected": {
+        "decision_line": "Decision   ALLOW \u00b7 database.rows.read \u00b7 Signed by site enforcer 7a1d0c2e-0000-4000-8000-0000000000d1",
         "parts": {
           "entry": "OFFLINE_OBSERVATION_ENTRY_MATCHED",
           "lease": "OFFLINE_OBSERVATION_LEASE_MATCHED",
@@ -3958,6 +3978,7 @@
     },
     {
       "expected": {
+        "decision_line": "Decision   DENY \u00b7 database.rows.read \u00b7 Signed by site enforcer 7a1d0c2e-0000-4000-8000-0000000000d1",
         "parts": {
           "entry": "OFFLINE_OBSERVATION_ENTRY_MATCHED",
           "lease": "OFFLINE_OBSERVATION_LEASE_MATCHED",
@@ -4277,6 +4298,7 @@
     },
     {
       "expected": {
+        "decision_line": "Decision   THROTTLE \u00b7 database.rows.read \u00b7 Signed by site enforcer 7a1d0c2e-0000-4000-8000-0000000000d1",
         "parts": {
           "entry": "OFFLINE_OBSERVATION_ENTRY_MATCHED",
           "lease": "OFFLINE_OBSERVATION_LEASE_MATCHED",
@@ -4596,6 +4618,7 @@
     },
     {
       "expected": {
+        "decision_line": "Decision   ALLOW \u00b7 database.rows.read \u00b7 Signed by site enforcer 7a1d0c2e-0000-4000-8000-0000000000d1",
         "parts": {
           "entry": "OFFLINE_OBSERVATION_ENTRY_MATCHED",
           "lease": "OFFLINE_OBSERVATION_LEASE_MATCHED",
@@ -4930,5 +4953,5 @@
       }
     ]
   },
-  "note": "keel.offline_observation.v1 (keel-api offline_observations.py): Keel's signed record that it accepted one site decision. offline.observation.v1 checks the record, and with the lease bundle and journal entry, the enforcer signature, pins and a replay of the rules that needs no history. Continuity, rate history and accounting require the journal export."
+  "note": "keel.offline_observation.v1 (keel-api offline_observations.py): Keel's signed record that it accepted one site decision. offline.observation.v1 checks the record, and with the lease bundle and journal entry, the enforcer signature, pins and a replay of the rules that needs no history. The Decision line names the site enforcer only from a lease that verified. Continuity, rate history and accounting require the journal export."
 }

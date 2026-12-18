@@ -552,9 +552,12 @@ __all__ = [
 # Decision provenance and mode, shared by the online and offline views (pilot decisions, 17 Dec).
 # The verdict wording is the same in both modes; the Mode line and the Decision line's provenance
 # say who made the decision.
-MODE_LABELS = {"online": "Online", "offline": "Offline"}
-DECISION_PROVENANCE = {"online": "Attested by Keel", "offline": "Signed by site enforcer"}
-REVOCATION_UNKNOWN = "current status unknown"
+# Decision-mode wording comes from keel-permit's presentation registry v29 (pinned by digest).
+from . import decision_mode as _decision_mode  # noqa: E402
+
+MODE_LABELS = dict(_decision_mode.presentation()["mode_labels"])
+DECISION_PROVENANCE = dict(_decision_mode.presentation()["decision_provenance"])
+REVOCATION_UNKNOWN = _decision_mode.revocation_unknown()
 
 
 def render_evidence_contract(

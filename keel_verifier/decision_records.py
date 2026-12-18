@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import rfc8785
@@ -463,7 +463,17 @@ def _grant_handoff(parent, child, citation, authority, leaf_edge, approval, key_
     return matched, matched
 
 
-def _observation(entry, record, result, key_for):
+def _accepted_in_window(accepted_at, start, end):
+    """Keel selects a window's offline positions by acceptance time in [from, to). The signed accepted_at is
+    whole milliseconds (floored), so ``from`` is floored to the millisecond before comparing."""
+
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    start_ms = (start - epoch) // timedelta(milliseconds=1)
+    end_us = (end - epoch) // timedelta(microseconds=1)
+    return start_ms <= accepted_at and accepted_at * 1000 < end_us
+
+
+def _observation(entry, record, result, key_for, window):
     """Check one offline_observation record. Returns True (signed record verified), False (it failed)
     or None (unsigned import: unsupported, never green)."""
 
@@ -489,10 +499,12 @@ def _observation(entry, record, result, key_for):
     except (ObservationFinding, *_OBSERVATION_MALFORMED):
         payload = None
     verified = (payload is not None and payload["project"] == record["project_id"]
+                and _accepted_in_window(payload["accepted_at"], *window)
                 and entry.get("source") == payload["source"]
                 and entry.get("record_digest") == _inspection_digest(payload))
-    reason = ("Keel's signed record that it accepted this site decision. It authorizes nothing online; "
-              "continuity, rate history and accounting require the journal export.")
+    from .decision_mode import offline_boundary
+
+    reason = offline_boundary("evidence_answer")
     result.update(coverage="signed" if verified else "invalid")
     result["answers"] = {question: _answer(False, reason) for question in QUESTIONS}
     if verified:
@@ -557,7 +569,7 @@ def _verify_records(record, public_key, artifact, authority_keys):
         artifact["records"].append(result)
         result["mode"] = mode = _mode(entry)
         if entry["kind"] == OBSERVATION_KIND:
-            verified = _observation(entry, record, result, key_for)
+            verified = _observation(entry, record, result, key_for, (start, end))
             integrity &= verified is not False
             signed_observations += verified is True
             continue

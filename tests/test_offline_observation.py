@@ -31,6 +31,10 @@ def test_observation_vectors(case, keys):
     [claim] = result["claims"]
     parts = {subject["id"]: subject["reason_code"] for subject in claim["subjects"]}
     assert (claim["verdict"], parts) == (case["expected"]["verdict"], case["expected"]["parts"]), claim["subjects"]
+    line = case["expected"]["decision_line"]
+    assert (result["view"][0] if line is not None else None) == line
+    if line is None:
+        assert not result["view"][0].startswith("Decision ")
 
 
 def test_never_green_for_what_only_the_journal_shows(keys):
@@ -45,7 +49,7 @@ def test_never_green_for_what_only_the_journal_shows(keys):
 def test_view_is_offline_and_signed_by_the_site_enforcer(keys):
     [case] = [case for case in DATA["cases"] if case["name"] == "allow_with_lease_and_entry"]
     view = verify_offline_observation(case["input"], issuer_keys=keys)["view"]
-    assert view[0] == "Decision   ALLOW · database.rows.read · Signed by site enforcer"
+    assert view[0] == "Decision   ALLOW · database.rows.read · Signed by site enforcer 7a1d0c2e-0000-4000-8000-0000000000d1"
     assert view[1] == "Mode       Offline"
     assert "  Context  Decision context was not recorded." in view
     assert "Revocation current status unknown" in view
@@ -66,3 +70,15 @@ def test_cli_exit_codes(name, code, tmp_path, capsys):
     assert json.loads(capsys.readouterr().out)["claims"][0]["verdict"] == case["expected"]["verdict"]
     assert main(["offline-observation", str(path), "--key-manifest", str(manifest), "--text"]) == code
     assert "Signed by site enforcer" in capsys.readouterr().out
+
+
+def test_record_alone_does_not_name_the_enforcer(keys):
+    [case] = [case for case in DATA["cases"] if case["name"] == "record_alone"]
+    view = verify_offline_observation(case["input"], issuer_keys=keys)["view"]
+    assert view[0] == "Decision   ALLOW · action not supplied · Signed by site enforcer (ID not verified)"
+
+
+def test_lease_that_does_not_verify_does_not_name_the_enforcer(keys):
+    [case] = [case for case in DATA["cases"] if case["name"] == "lease_grant_signer_unverified"]
+    view = verify_offline_observation(case["input"], issuer_keys=keys)["view"]
+    assert view[0].endswith("Signed by site enforcer (ID not verified)")

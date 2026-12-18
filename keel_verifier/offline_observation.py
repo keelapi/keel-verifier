@@ -30,6 +30,7 @@ from typing import Any, Iterable, Mapping
 
 from cryptography.exceptions import InvalidSignature
 
+from . import decision_mode
 from .inspection import DECISION, digest, signed_payload
 from .offline import (
     _MALFORMED,
@@ -56,13 +57,8 @@ FIELDS = frozenset({
     "site_time", "accepted_at", "charge", "execution", "issuer_key_id",
 })
 REQUIRES_JOURNAL = ("continuity", "rate_history", "accounting")
-DECISION_CONTEXT_NOT_RECORDED = "Decision context was not recorded."
-RESULT_TEXT = {
-    "allow": "Allowed by site under lease. Execution unchecked.",
-    "deny": "Refused by site.",
-    "review": "Refused offline. Human approval requires a new online request.",
-    "throttle": "Refused offline by rate rule.",
-}
+DECISION_CONTEXT_NOT_RECORDED = decision_mode.context_statement("not_recorded")
+RESULT_TEXT = dict(decision_mode.presentation()["offline_result_text"])
 
 
 class ObservationFinding(Exception):
@@ -298,6 +294,7 @@ def verify_offline_observation(document: Any, *, issuer_keys: Iterable[Mapping[s
     subjects: list[dict[str, Any]] = []
     observation = _step(subjects, "record", _check_record, record, keys)
     lease = entry = None
+    verified_enforcer = None
     if observation is not None:
         subjects.append(_subject("record", "supported", "OFFLINE_OBSERVATION_SIGNED",
                                  "Keel's signed record that it accepted this site decision"))
@@ -307,6 +304,9 @@ def verify_offline_observation(document: Any, *, issuer_keys: Iterable[Mapping[s
         else:
             lease = _step(subjects, "lease", _check_lease, observation, bundle, keys)
             if lease is not None:
+                # The enforcer named by a lease whose verification is supported (Keel's signature, grant,
+                # policy and pins). Never taken from an unverified field.
+                verified_enforcer = lease["enforcer"]
                 subjects.append(_subject("lease", "supported", "OFFLINE_OBSERVATION_LEASE_MATCHED",
                                          "the lease verifies and the observation names it"))
         if envelope is None:
@@ -346,7 +346,8 @@ def verify_offline_observation(document: Any, *, issuer_keys: Iterable[Mapping[s
             "id": observation["id"], "mode": "offline", "observed_decision": observation["observed_decision"],
             "reason": observation["reason"], "tool": ((entry or {}).get("request") or {}).get("record"),
             "lease_id": observation["lease_id"], "sequence": observation["sequence"], "site": observation["site"],
-            "enforcer": observation["enforcer"], "holder_proof": observation["holder_proof"],
+            "enforcer": observation["enforcer"], "enforcer_verified": verified_enforcer,
+            "holder_proof": observation["holder_proof"],
             "site_time": dict(observation["site_time"]), "accepted_at": observation["accepted_at"],
             "charge": dict(observation["charge"]),
         }
@@ -363,22 +364,22 @@ def render_offline_observation(report: Mapping[str, Any]) -> list[str]:
     lines: list[str] = []
     if summary is not None:
         action = summary.get("tool") or "action not supplied"
-        lines.append(f"Decision   {summary['observed_decision'].upper()} · {action} · Signed by site enforcer")
-        lines.append("Mode       Offline")
+        lines.append(f"Decision   {summary['observed_decision'].upper()} · {action} · "
+                     f"{decision_mode.decision_provenance('offline', enforcer_id=summary.get('enforcer_verified'))}")
+        lines.append(f"Mode       {decision_mode.mode_label('offline')}")
         lines.append(f"  Result   {RESULT_TEXT[summary['observed_decision']]}")
         lines.append(f"  Context  {DECISION_CONTEXT_NOT_RECORDED}")
-        lines.append(f"Site       {summary['site']} · enforcer {summary['enforcer']} · lease {summary['lease_id']} "
+        enforcer = summary.get("enforcer_verified") or decision_mode.ENFORCER_ID_NOT_VERIFIED
+        lines.append(f"Site       {summary['site']} · enforcer {enforcer} · lease {summary['lease_id']} "
                      f"· sequence {summary['sequence']}")
         lines.append(f"  Holder   {summary['holder_proof']}")
-        lines.append("Revocation current status unknown")
+        lines.append(f"Revocation {decision_mode.revocation_unknown()}")
     lines.append(f"Verdict    {claim['verdict']}")
     for subject in claim["subjects"]:
         mark = "✓" if subject["verdict"] == "supported" else "✗"
         lines.append(f"  {mark} {subject['id']} · {subject['verdict']} · {subject['message']}")
-    lines.append("Requires journal export  continuity, rate history, accounting")
-    lines.append("Boundary   Keel's signed record shows it accepted this site decision. "
-                 "It authorizes nothing online.")
-    lines.append("  Does not prove  that the action ran, the lease's current revocation status, the site journal's "
-                 "continuity, its rate history or its accounting.")
+    lines.append(f"Requires journal export  {decision_mode.offline_boundary('requires_journal_export')}")
+    lines.append(f"Boundary   {decision_mode.offline_boundary('boundary')}")
+    lines.append(f"  Does not prove  {decision_mode.offline_boundary('does_not_prove')}")
     return lines
 

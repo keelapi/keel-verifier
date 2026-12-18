@@ -188,14 +188,33 @@ def build() -> dict[str, Any]:
               {"observation": record(bundle, unpinned), "lease": bundle, "entry": unpinned}, "disproved",
               only("allow", "rules", "OFFLINE_OBSERVATION_PIN_MISMATCH")),
     ]
+    for case in cases:
+        case["expected"]["decision_line"] = _decision_line(case)
     return {
         "note": "keel.offline_observation.v1 (keel-api offline_observations.py): Keel's signed record that it "
                 "accepted one site decision. offline.observation.v1 checks the record, and with the lease bundle "
                 "and journal entry, the enforcer signature, pins and a replay of the rules that needs no history. "
+                "The Decision line names the site enforcer only from a lease that verified. "
                 "Continuity, rate history and accounting require the journal export.",
         "key_manifest": fx.manifest(),
         "cases": cases,
     }
+
+
+def _decision_line(case: dict[str, Any]) -> str | None:
+    """The offline view's Decision line: the enforcer is named only when the lease verified."""
+
+    parts = case["expected"]["parts"]
+    if parts.get("record") != "OFFLINE_OBSERVATION_SIGNED":
+        return None
+    document = case["input"]
+    observation = document.get("observation", document)
+    payload = observation.get("record", observation)["payload"]
+    entry = document.get("entry") if parts.get("entry") == "OFFLINE_OBSERVATION_ENTRY_MATCHED" else None
+    tool = entry["payload"]["request"]["record"] if entry else "action not supplied"
+    enforcer = document["lease"]["lease"]["payload"]["enforcer"] \
+        if parts.get("lease") == "OFFLINE_OBSERVATION_LEASE_MATCHED" else "(ID not verified)"
+    return f"Decision   {payload['observed_decision'].upper()} · {tool} · Signed by site enforcer {enforcer}"
 
 
 def render() -> bytes:

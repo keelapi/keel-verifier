@@ -42,8 +42,11 @@ def present_context(context):
 # context is "not recorded", never inferred and never added after the fact.
 
 CONTEXT_V2 = "keel.permit_decision_context.v2"
-NOT_RECORDED = "Online binding verified. Decision context was not recorded."
-UNKNOWN = "Decision context unknown."
+# Wording from keel-permit's presentation registry v29 (decision_mode_presentation.context_statements).
+from .decision_mode import context_statement as _context_statement  # noqa: E402
+
+NOT_RECORDED = _context_statement("legacy_binding_not_recorded")
+UNKNOWN = _context_statement("unknown")
 
 
 @lru_cache(maxsize=1)
