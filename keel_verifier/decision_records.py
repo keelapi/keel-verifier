@@ -34,6 +34,45 @@ QUESTIONS = (
 )
 
 
+# Record kinds this pack reader verifies. Any other kind is reported as unsupported and keeps the
+# pack from verifying: a reader never shows coverage for evidence it did not check.
+ONLINE_KINDS = ("decision", "refusal")
+# A Permit row that records a site enforcer's offline decision. It carries no decision signature,
+# so it is not an unsigned legacy decision; this pack format has no way to verify it.
+OFFLINE_STATUSES = frozenset({"offline_observed"})
+
+
+def _mode(entry):
+    if entry.get("kind") == "refusal":
+        return "online"
+    if entry.get("kind") != "decision":
+        return None
+    state = entry.get("current_state")
+    return "offline" if isinstance(state, dict) and state.get("status") in OFFLINE_STATUSES else "online"
+
+
+def _counts(results):
+    """Online and offline records counted apart, with every unsupported record by kind."""
+
+    online = {"records": 0, "verified": 0, "unsigned_legacy": 0, "unavailable": 0, "invalid": 0}
+    offline = {"records": 0, "unsupported": 0}
+    unsupported = {"records": 0, "kinds": {}}
+    for result in results:
+        if result["mode"] == "online":
+            online["records"] += 1
+            coverage = result["coverage"]
+            key = "verified" if coverage in {"signed", "verified"} else coverage
+            online[key if key in online else "invalid"] += 1
+        elif result["mode"] == "offline":
+            offline["records"] += 1
+            offline["unsupported"] += 1
+        if result["coverage"] == "unsupported":
+            unsupported["records"] += 1
+            kind = result["kind"] if result["mode"] != "offline" else "decision (offline_observed)"
+            unsupported["kinds"][kind] = unsupported["kinds"].get(kind, 0) + 1
+    return {"online": online, "offline": offline, "unsupported": unsupported}
+
+
 def _digest(record):
     return "sha256:" + hashlib.sha256(rfc8785.dumps(record)).hexdigest()
 
@@ -455,6 +494,18 @@ def _verify_records(record, public_key, artifact, authority_keys):
             "answers": {question: _answer(False, "The decision could not be verified.") for question in QUESTIONS},
         }
         artifact["records"].append(result)
+        result["mode"] = mode = _mode(entry)
+        if mode is None or mode == "offline":
+            if mode == "offline":
+                # An observation must never carry a decision signature.
+                integrity &= entry.get("decision") is None
+                reason = ("An offline observation records a site enforcer's decision. This pack format "
+                          "cannot verify it; verify the offline export with keel-verify offline.")
+            else:
+                reason = f"This verifier does not support record kind {entry['kind']!r}."
+            result.update(coverage="unsupported", grants_authority=False)
+            result["answers"] = {question: _answer(False, reason) for question in QUESTIONS}
+            continue
         if entry["kind"] == "refusal":
             refusal = entry["refusal"]
             signed_record = refusal["record"]
@@ -545,7 +596,14 @@ def _verify_records(record, public_key, artifact, authority_keys):
             "agent_handoff": _answer(handoff, "Parent linkage requires the cited decision, any approval, and independently verified grant edges where applicable.", {"parent_id": parent_id, "depth": depth}),
             "offline": _answer(True, evidence={"trust": "pinned_runtime_public_key"}),
         }
+    counts = artifact["counts"] = _counts(artifact["records"])
+    artifact["integrity_verified"] = bool(integrity)
+    errors = [] if integrity else ["At least one decision or related evidence item failed verification."]
+    if counts["unsupported"]["records"]:
+        kinds = ", ".join(f"{count} {kind}" for kind, count in sorted(counts["unsupported"]["kinds"].items()))
+        errors.append(f"{counts['unsupported']['records']} record(s) are not supported by this verifier ({kinds}); "
+                      "the pack is not fully verified.")
     return VerifyResult(
-        ok=integrity, artifact=artifact, trust_source="pinned_public_key",
-        error=None if integrity else "At least one decision or related evidence item failed verification.",
+        ok=not errors, artifact=artifact, trust_source="pinned_public_key",
+        error=" ".join(errors) or None,
     )

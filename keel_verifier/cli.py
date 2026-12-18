@@ -1414,11 +1414,23 @@ def _signed_outcome_suffix(artifact: dict) -> str:
 
 def _print_human(result: VerifyResult, export_path: str, stream) -> None:
     if result.artifact.get("kind") == "decision_record_pack":
-        print(f"Decision record pack: {'verified' if result.ok else 'failed'}", file=stream)
+        status = ("verified" if result.ok
+                  else "not fully verified" if result.artifact.get("integrity_verified") else "failed")
+        print(f"Decision record pack: {status}", file=stream)
         if result.error:
             print(result.error, file=stream)
+        counts = result.artifact.get("counts")
+        if counts:
+            online, offline = counts["online"], counts["offline"]
+            print(f"Online: {online['records']} records ({online['verified']} verified, "
+                  f"{online['unsigned_legacy']} unsigned legacy, {online['unavailable']} unavailable, "
+                  f"{online['invalid']} invalid)", file=stream)
+            print(f"Offline: {offline['records']} observations ({offline['unsupported']} not verified by this "
+                  "pack format)", file=stream)
+            print(f"Unsupported: {counts['unsupported']['records']} records", file=stream)
         for record in result.artifact.get("records", []):
-            print(f"  {record['id']} ({record['coverage']})", file=stream)
+            mode = f", {record['mode']}" if record.get("mode") else ""
+            print(f"  {record['id']} ({record['coverage']}{mode})", file=stream)
             for question, answer in record["answers"].items():
                 reason = f" — {answer['reason']}" if answer.get("reason") else ""
                 print(f"    {question}: {answer['verdict']}{reason}", file=stream)

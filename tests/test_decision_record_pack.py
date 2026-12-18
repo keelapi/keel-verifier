@@ -168,3 +168,67 @@ def test_reviewed_send_must_bind_a_prior_signed_approval():
     assert not verify_dispatch_attempt(
         attempt, decision=decision, public_key=public, approval={"signed_event": approval},
     ).ok
+
+
+def _mixed_window(*extra):
+    data = json.loads((Path(__file__).parent / "fixtures/decision_binding_v9.json").read_text())
+    decision = sign_payload(data["decision"]["canonical_payload"])
+    decision["resource_attributes_json"] = data["decision"]["resource_attributes_json"]
+    payload = decision["canonical_payload"]
+    online = {"id": payload["permit_id"], "kind": "decision", "coverage": "signed", "decision": decision,
+              "current_state": {"status": "active"}, "fact_openings": {}, "opening_coverage": "withheld",
+              "approval": None, "attempts": []}
+    return {
+        "kind": "keel.decision_record_pack.v1", "key_id": payload["binding_key_id"],
+        "project_id": payload["project_id"], "from": payload["issued_at"], "to": payload["expires_at"],
+        "trust_roots": {"keys": []}, "related_decisions": {}, "records": [online, *extra],
+    }
+
+
+def _legacy(record_id, status):
+    return {"id": record_id, "kind": "decision", "coverage": "unsigned_legacy", "decision": None,
+            "current_state": {"status": status}, "fact_openings": {}, "opening_coverage": "withheld",
+            "approval": None, "attempts": []}
+
+
+def test_online_pack_with_an_unsigned_legacy_decision_still_verifies():
+    pack, public = _sign_record(_mixed_window(_legacy("legacy-1", "active")))
+    result = verify_decision_record_pack(pack, public_key=public)
+    assert result.ok, result.error
+    assert result.artifact["counts"]["online"] == {
+        "records": 2, "verified": 1, "unsigned_legacy": 1, "unavailable": 0, "invalid": 0}
+    assert result.artifact["counts"]["offline"]["records"] == 0
+
+
+def test_offline_observation_is_counted_apart_and_never_green():
+    # keel-api writes an offline Permit row (no binding) as an unsigned legacy decision today.
+    pack, public = _sign_record(_mixed_window(_legacy("offline-1", "offline_observed")))
+    result = verify_decision_record_pack(pack, public_key=public)
+    assert not result.ok
+    assert "not supported" in result.error
+    counts = result.artifact["counts"]
+    assert counts["online"]["records"] == 1 and counts["online"]["unsigned_legacy"] == 0
+    assert counts["offline"] == {"records": 1, "unsupported": 1}
+    assert counts["unsupported"] == {"records": 1, "kinds": {"decision (offline_observed)": 1}}
+    offline = result.artifact["records"][1]
+    assert (offline["mode"], offline["coverage"], offline["grants_authority"]) == ("offline", "unsupported", False)
+    assert all(answer["verdict"] == "not_covered" for answer in offline["answers"].values())
+
+
+def test_unknown_record_kind_is_unsupported():
+    unknown = {"id": "obs-1", "kind": "offline_observation", "observation": {"anything": True}}
+    pack, public = _sign_record(_mixed_window(unknown))
+    result = verify_decision_record_pack(pack, public_key=public)
+    assert not result.ok
+    assert result.artifact["counts"]["unsupported"] == {"records": 1, "kinds": {"offline_observation": 1}}
+    assert result.artifact["records"][1]["coverage"] == "unsupported"
+
+
+def test_offline_observation_with_a_decision_signature_fails_integrity():
+    window = _mixed_window()
+    forged = dict(window["records"][0], id="offline-2", current_state={"status": "offline_observed"})
+    window["records"].append(forged)
+    pack, public = _sign_record(window)
+    result = verify_decision_record_pack(pack, public_key=public)
+    assert not result.ok
+    assert "failed verification" in result.error
