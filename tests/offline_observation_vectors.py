@@ -180,7 +180,14 @@ def build() -> dict[str, Any]:
         expected[part] = code
         return expected
 
+    custodied_edge = fx.grant(named_id=fx.custodied_id())
+    custodied_bundle = fx.lease_bundle(fx.lease_payload(edge=custodied_edge), edge=custodied_edge)
+    custodied_entry = fx.Journal(custodied_bundle["lease"]["payload"]).allow(
+        "database.rows.read", {"table": "orders", "row_limit": 10}, at=fx.NOT_BEFORE + 10_000)
     cases += [
+        _case("allow_under_keel_custodied_grant", "the grant names Keel's key by its per-delegator record id",
+              {"observation": record(custodied_bundle, custodied_entry, context=True), "lease": custodied_bundle,
+               "entry": custodied_entry}, "supported", ALL_OK),
         _case("record_signed_by_another_key", "the record's signature is not by the key it names",
               {"observation": {**alone, "signature": fx.sign("other", alone["payload"])["signature"]}},
               "disproved", {"record": "OFFLINE_OBSERVATION_SIGNATURE_INVALID"}),

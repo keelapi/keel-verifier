@@ -137,14 +137,25 @@ def iso(milliseconds: int) -> str:
     return datetime.fromtimestamp(milliseconds / 1000, timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def custodied_id(name: str = "issuer", *, project: str | None = None, principal_id: str | None = None,
+                 principal_type: str = "user") -> str:
+    """keel-api's per-delegator id for its server key ``name`` (keel_custodied_authority_key_id)."""
+
+    from keel_verifier.offline import custodied_key_id
+
+    return custodied_key_id(public(name), project or PROJECT,
+                            {"principal_id": principal_id or ORG_USER, "principal_type": principal_type})
+
+
 def grant(*, signer: str = "issuer", named: str | None = None, custody: str = "keel_custodied",
-          unnamed: bool = False) -> dict[str, Any]:
-    """The holder's signed grant. ``named`` names a key other than the signer; ``unnamed`` names none."""
+          unnamed: bool = False, named_id: str | None = None, delegator_type: str = "user") -> dict[str, Any]:
+    """The holder's signed grant. ``named`` names a key other than the signer; ``unnamed`` names none;
+    ``named_id`` names the signer by that id (keel-api's per-delegator id for a keel_custodied grant)."""
 
     payload = {
         "edge_version": "authority_edge.v1", "edge_id": "7a1d0c2e-0000-4000-8000-000000000e01",
         "org_id": "7a1d0c2e-0000-4000-8000-000000000e02", "project_id": PROJECT,
-        "delegator": {"principal_id": ORG_USER, "principal_type": "user"},
+        "delegator": {"principal_id": ORG_USER, "principal_type": delegator_type},
         "delegate": {"principal_id": HOLDER, "principal_type": "agent"},
         "parent_edge_digest": None, "workflow_root_id": None,
         "scope": {"action_verbs": ["mcp.tool.call"], "action_classes": ["tool_call"], "constraints": {}},
@@ -152,7 +163,7 @@ def grant(*, signer: str = "issuer", named: str | None = None, custody: str = "k
                              "allocated_usd_micros": 50_000, "allocated_calls": 5},
         "creation_policy": {"may_delegate": False, "max_children": 0, "remaining_depth": 0},
         "validity": {"not_before": iso(NOT_BEFORE - 3_600_000), "not_after": iso(EXPIRES + 86_400_000)},
-        "signing_key": {"key_id": key_id(named or signer), "custody_tier": custody},
+        "signing_key": {"key_id": named_id or key_id(named or signer), "custody_tier": custody},
         "policy_version": None, "signed_at": iso(NOT_BEFORE - 3_600_000),
     }
     if unnamed:

@@ -673,7 +673,13 @@ instead. It prints three claims:
   verify is disproved (`OFFLINE_LEASE_GRANT_SIGNATURE_INVALID`); a named signer that
   is not a pinned Keel key, such as an organization's own key, leaves the lease
   `insufficient_evidence` (`OFFLINE_LEASE_GRANT_SIGNER_UNVERIFIED`). A grant that
-  names no signer is checked against the lease's own issuer key only.
+  names no signer is checked against the lease's own issuer key only. A grant with
+  custody tier `keel_custodied` may name Keel's key by keel-api's per-delegator record
+  id: sha256 of the RFC 8785 bytes of `{"derivation":
+  "keel.authority_edge.keel_custodied_key_id.v1", "public_key_sha256", "project_id",
+  "delegator": {"principal_id", "principal_type" (lowercased)}}`. The verifier
+  re-derives that id from each pinned Keel key active when the grant was signed, with
+  the grant's own project and delegator, and uses only the key that matches.
   The lease's compiled policy is `keel-offline-policy-v2` (D18): it pins each tool
   to a connector, the digest of its schema (sha256 of the schema's RFC 8785 bytes)
   and a destination. The pins must name exactly the lease's tools, each schema

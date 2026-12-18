@@ -196,6 +196,43 @@ def _signature_verifies(public_key: str, signature: Any, message: bytes) -> bool
         return False
 
 
+# keel-api names the record of its server key for one delegator in a project by this id
+# (app/services/authority_grants.py keel_custodied_authority_key_id), not by the manifest's key id.
+CUSTODIED_KEY_ID_DERIVATION = "keel.authority_edge.keel_custodied_key_id.v1"
+
+
+def custodied_key_id(public_key: str, project_id: str, delegator: Mapping[str, Any]) -> str:
+    """The 64-hex id keel-api gives its server key's record for ``delegator`` in ``project_id``."""
+
+    return hashlib.sha256(canonical({
+        "derivation": CUSTODIED_KEY_ID_DERIVATION,
+        "public_key_sha256": hashlib.sha256(decode(public_key)).hexdigest(),
+        "project_id": str(project_id),
+        "delegator": {"principal_id": str(delegator["principal_id"]),
+                      "principal_type": str(delegator["principal_type"]).strip().lower()},
+    })).hexdigest()
+
+
+def _custodied_key(keys: list, named_id: Any, edge: Mapping[str, Any], at: int) -> str | None:
+    """The pinned Keel key, active at ``at``, whose per-delegator id for this grant is ``named_id``.
+
+    Each pinned key is re-derived for the grant's own project and delegator; only an exact match is
+    used, and two different keys matching is refused. A grant that names a manifest key id directly is
+    resolved by ``_issuer_key`` instead.
+    """
+
+    delegator = edge.get("delegator")
+    if not (_text(named_id) and _text(edge.get("project_id")) and isinstance(delegator, Mapping)
+            and _text(delegator.get("principal_id")) and _text(delegator.get("principal_type"))):
+        return None
+    matches = set()
+    for key_id in {entry.get("key_id") for entry in keys}:
+        key = _issuer_key(keys, key_id, at)
+        if key is not None and custodied_key_id(key, edge["project_id"], delegator) == named_id:
+            matches.add(key)
+    return matches.pop() if len(matches) == 1 else None
+
+
 # --- offline.lease.v1 ---------------------------------------------------------
 
 
@@ -472,8 +509,10 @@ def _verify_grant(envelope: Any, lease: Mapping[str, Any], keys: list, lease_key
            "lease outlives the grant it names")
     message = canonical(edge)
     # The grant names its signer. Only that key is tried: a named signer that is not a pinned Keel key
-    # (an organisation's own key, say) is not checked here and never falls back to Keel's keys. A grant
-    # that names no signer is checked against the lease's own issuer key only.
+    # (an organisation's own key, say) is not checked here and never falls back to Keel's keys. A
+    # keel_custodied grant may name Keel's key by its per-delegator id, which is re-derived from each
+    # pinned key, the grant's project and its delegator. A grant that names no signer is checked against
+    # the lease's own issuer key only.
     named = edge.get("signing_key")
     named_id = named.get("key_id") if isinstance(named, Mapping) else None
     if named is None:
@@ -481,6 +520,8 @@ def _verify_grant(envelope: Any, lease: Mapping[str, Any], keys: list, lease_key
     else:
         _check(isinstance(named, Mapping) and _text(named_id), mismatch, "grant names its signer malformed")
         key = _issuer_key(keys, named_id, signed_at)
+        if key is None and named.get("custody_tier") == "keel_custodied":
+            key = _custodied_key(keys, named_id, edge, signed_at)
     if key is None:
         raise _insufficient("OFFLINE_LEASE_GRANT_SIGNER_UNVERIFIED",
                             f"grant names signer {named_id!r}, which is not a pinned Keel key active when the "
