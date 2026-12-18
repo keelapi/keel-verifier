@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.50.0
 
 - Add `keel-verify offline <export.json>` and three claims for offline enforcement: `offline.lease.v1` (an `inspection.lease.v2` lease is signed by a Keel key valid when it was issued, tied to its grant and policy, and fits its budget slice), `offline.journal.v1` (the site journal is an unbroken chain signed by the lease's enforcer key, its policy decisions replay from the lease, and it ends with the installed revocation) and `offline.accounting.v1` (each allowed entry is charged once in the signed budget ledger; reports settled, outstanding and charged-without-journal amounts, and never counts outstanding as available). Trust comes from Keel's public keys.
 - Offline leases are calls only: a lease that holds no money must price every tool at an explicit 0, and a missing price is never read as 0. A lease that holds money is reported as `insufficient_evidence`. Only a lease whose signed `anchor` is `tpm` may free unused calls at close; for a `file` lease the ledger must charge the remainder, and a release of its calls is disproved.
@@ -20,6 +20,7 @@
 - The claim registry moves to `verifier-claims.v11`, which extends v10 by digest.
 - Shared offline vectors live in `tests/vectors/offline/`, pinned by `digests.json`; binding v10 vectors in `tests/vectors/permit_binding_v10/` and offline observation vectors in `tests/vectors/offline_observation/`.
 - No existing verdict changes. The experimental `inspection` command and the two budget ledger claims are unchanged; ledger `reserve` and `release` entries remain outside the signed replay.
+- Refresh the release-pinned TSA CRL snapshots (scheduled refresh b32cf39). Earlier snapshots are kept unchanged.
 
 ## 3.49.1
 
