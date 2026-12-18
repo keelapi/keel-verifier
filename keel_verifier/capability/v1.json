@@ -2,7 +2,7 @@
   "capability_schema_version": "1.0",
   "verifier": {
     "name": "keel-verifier",
-    "version": "3.49.1",
+    "version": "3.50.0",
     "pypi": "https://pypi.org/project/keel-verifier/",
     "source": "https://github.com/keelapi/keel-verifier",
     "license": "MIT"
@@ -91,6 +91,58 @@
       "name": "budget.partition_ledger.v2",
       "status": "implemented",
       "description": "Verifies an Ed25519-signed, gap-free allocation-event chain and replays conserved money and call limits through descendants, spend and unused release.",
+      "depends_on_semantics": [],
+      "semantics_resolution": "verifier implementation; a permit specification is not yet released",
+      "verdicts": [
+        "supported",
+        "disproved",
+        "insufficient_evidence",
+        "unverifiable_scope"
+      ]
+    },
+    {
+      "name": "offline.lease.v1",
+      "status": "implemented",
+      "description": "Verifies each inspection.lease.v2 offline lease against Keel's public keys: signed by a Keel key valid at issued_at, bound to the holder's grant by digest, carrying the policy its digest names, and holding no more than the signed budget slice it names.",
+      "depends_on_semantics": [],
+      "semantics_resolution": "verifier implementation; a permit specification is not yet released",
+      "verdicts": [
+        "supported",
+        "disproved",
+        "insufficient_evidence",
+        "unverifiable_scope"
+      ]
+    },
+    {
+      "name": "offline.journal.v1",
+      "status": "implemented",
+      "description": "Verifies each lease's site journal: an unbroken chain signed by the enforcer key the lease names, policy decisions that replay from the lease's policy, rising TPM counters, ordered times inside the lease. Supported only when the journal ends with the installed revocation; otherwise reports the missing range or an unknown tail.",
+      "depends_on_semantics": [],
+      "semantics_resolution": "verifier implementation; a permit specification is not yet released",
+      "verdicts": [
+        "supported",
+        "disproved",
+        "insufficient_evidence",
+        "unverifiable_scope"
+      ]
+    },
+    {
+      "name": "offline.accounting.v1",
+      "status": "implemented",
+      "description": "With budget.partition_ledger.v2 supported, joins each allowed journal entry to one signed ledger spend keyed inspection:<digest> and checks the lease's hold, release and close-unreported entries. Reports settled, outstanding (never counted as available) and charged-without-journal amounts.",
+      "depends_on_semantics": [],
+      "semantics_resolution": "verifier implementation; a permit specification is not yet released",
+      "verdicts": [
+        "supported",
+        "disproved",
+        "insufficient_evidence",
+        "unverifiable_scope"
+      ]
+    },
+    {
+      "name": "offline.observation.v1",
+      "status": "implemented",
+      "description": "Checks one keel.offline_observation.v1 record: Keel's signature by the key it names, and with the lease bundle and journal entry, the lease, the enforcer's signature, the entry digest, the holder proof, tool pins and a replay of the lease's rules that needs no history. Continuity, rate history and accounting require the journal export.",
       "depends_on_semantics": [],
       "semantics_resolution": "verifier implementation; a permit specification is not yet released",
       "verdicts": [
@@ -1705,5 +1757,5 @@
       "status": "allowlisted"
     }
   ],
-  "version": "3.49.1"
+  "version": "3.50.0"
 }

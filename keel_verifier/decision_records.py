@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import rfc8785
@@ -32,6 +33,59 @@ QUESTIONS = (
     "decision_and_reason", "approval", "decided_first", "outcome", "inputs_and_facts",
     "tamper_evidence", "agent_handoff", "offline",
 )
+
+
+# Record kinds this pack reader verifies. Any other kind is reported as unsupported and keeps the
+# pack from verifying: a reader never shows coverage for evidence it did not check.
+ONLINE_KINDS = ("decision", "refusal")
+# A Permit row that records a site enforcer's offline decision. It carries no decision signature,
+# so it is not an unsigned legacy decision; this pack format has no way to verify it.
+OFFLINE_STATUSES = frozenset({"offline_observed"})
+# keel-api writes each accepted offline site decision as its own record kind: coverage "signed" carries
+# Keel's keel.offline_observation.v1 record; "unsigned_offline_import" is an imported row with no signature.
+OBSERVATION_KIND = "offline_observation"
+_OBSERVATION_MALFORMED = (ValueError, KeyError, TypeError, AttributeError, IndexError)
+
+
+def _inspection_digest(value):
+    return hashlib.sha256(rfc8785.dumps(value)).hexdigest()
+REQUIRES_JOURNAL_EXPORT = ["continuity", "rate_history", "accounting"]
+
+
+def _mode(entry):
+    if entry.get("kind") == "refusal":
+        return "online"
+    if entry.get("kind") == OBSERVATION_KIND:
+        return "offline"
+    if entry.get("kind") != "decision":
+        return None
+    state = entry.get("current_state")
+    return "offline" if isinstance(state, dict) and state.get("status") in OFFLINE_STATUSES else "online"
+
+
+def _counts(results):
+    """Online and offline records counted apart, with every unsupported record by kind."""
+
+    online = {"records": 0, "verified": 0, "unsigned_legacy": 0, "unavailable": 0, "invalid": 0}
+    offline = {"records": 0, "observations_signed": 0, "unsupported": 0, "invalid": 0}
+    unsupported = {"records": 0, "kinds": {}}
+    for result in results:
+        if result["mode"] == "online":
+            online["records"] += 1
+            coverage = result["coverage"]
+            key = "verified" if coverage in {"signed", "verified"} else coverage
+            online[key if key in online else "invalid"] += 1
+        elif result["mode"] == "offline":
+            offline["records"] += 1
+            coverage = result["coverage"]
+            offline["observations_signed" if coverage == "signed" else coverage
+                    if coverage in {"unsupported", "invalid"} else "invalid"] += 1
+        if result["coverage"] == "unsupported":
+            unsupported["records"] += 1
+            kind = (f"{result['kind']} ({result['source_coverage']})" if result["kind"] == OBSERVATION_KIND
+                    else result["kind"] if result["mode"] != "offline" else "decision (offline_observed)")
+            unsupported["kinds"][kind] = unsupported["kinds"].get(kind, 0) + 1
+    return {"online": online, "offline": offline, "unsupported": unsupported}
 
 
 def _digest(record):
@@ -409,6 +463,65 @@ def _grant_handoff(parent, child, citation, authority, leaf_edge, approval, key_
     return matched, matched
 
 
+def _accepted_in_window(accepted_at, start, end):
+    """Keel selects a window's offline positions by acceptance time in [from, to). The signed accepted_at is
+    whole milliseconds (floored), so ``from`` is floored to the millisecond before comparing."""
+
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    start_ms = (start - epoch) // timedelta(milliseconds=1)
+    end_us = (end - epoch) // timedelta(microseconds=1)
+    return start_ms <= accepted_at and accepted_at * 1000 < end_us
+
+
+def _observation(entry, record, result, key_for, window):
+    """Check one offline_observation record. Returns True (signed record verified), False (it failed)
+    or None (unsigned import: unsupported, never green)."""
+
+    from .offline_observation import ObservationFinding, check_record
+
+    coverage = entry.get("coverage")
+    result.update(grants_authority=False, authorizes_online=False, source_coverage=coverage)
+    if coverage != "signed":
+        reason = ("An imported offline row carries no signature. This verifier cannot check it."
+                  if coverage == "unsigned_offline_import" else f"Unknown offline observation coverage {coverage!r}.")
+        result.update(coverage="unsupported")
+        result["answers"] = {question: _answer(False, reason) for question in QUESTIONS}
+        return None
+
+    def resolve(key_id, accepted_at):
+        when = datetime.fromtimestamp(accepted_at / 1000, tz=timezone.utc).isoformat()
+        key = key_for(key_id, when)
+        return key.removeprefix("ed25519:") if isinstance(key, str) else None
+
+    envelope = entry.get("observation")
+    try:
+        payload = check_record(envelope, resolve)
+    except (ObservationFinding, *_OBSERVATION_MALFORMED):
+        payload = None
+    verified = (payload is not None and payload["project"] == record["project_id"]
+                and _accepted_in_window(payload["accepted_at"], *window)
+                and entry.get("source") == payload["source"]
+                and entry.get("record_digest") == _inspection_digest(payload))
+    from .decision_mode import offline_boundary
+
+    reason = (offline_boundary("evidence_answer") if verified else
+              "The offline observation did not verify: its Keel signature, project, acceptance window, source "
+              "or digest failed. It is not evidence that Keel accepted this site decision.")
+    result.update(coverage="signed" if verified else "invalid")
+    result["answers"] = {question: _answer(False, reason) for question in QUESTIONS}
+    if verified:
+        result["observation"] = {
+            "observed_decision": payload["observed_decision"], "reason": payload["reason"],
+            "lease_id": payload["lease_id"], "sequence": payload["sequence"], "site": payload["site"],
+            "holder_proof": payload["holder_proof"], "charge": payload["charge"], "execution": "not_checked",
+            "revocation": "current_status_unknown", "requires_journal_export": list(REQUIRES_JOURNAL_EXPORT),
+        }
+        result["answers"]["tamper_evidence"] = _answer(True, "Keel's signature covers the observation record.")
+        result["answers"]["offline"] = _answer(True, "Signed by Keel on acceptance; the decision is the site "
+                                               "enforcer's.", result["observation"])
+    return verified
+
+
 def _verify_records(record, public_key, artifact, authority_keys):
     start = _parse_iso_or_none(record["from"])
     end = _parse_iso_or_none(record["to"])
@@ -441,6 +554,7 @@ def _verify_records(record, public_key, artifact, authority_keys):
         coverage="issuer-signed inventory and included evidence. Independent completeness requires a checkpoint.",
     )
     integrity = True
+    signed_observations = 0
     related = record["related_decisions"]
     for decision_id, decision in related.items():
         if decision is not None:
@@ -455,6 +569,23 @@ def _verify_records(record, public_key, artifact, authority_keys):
             "answers": {question: _answer(False, "The decision could not be verified.") for question in QUESTIONS},
         }
         artifact["records"].append(result)
+        result["mode"] = mode = _mode(entry)
+        if entry["kind"] == OBSERVATION_KIND:
+            verified = _observation(entry, record, result, key_for, (start, end))
+            integrity &= verified is not False
+            signed_observations += verified is True
+            continue
+        if mode is None or mode == "offline":
+            if mode == "offline":
+                # An observation must never carry a decision signature.
+                integrity &= entry.get("decision") is None
+                reason = ("An offline observation records a site enforcer's decision. This pack format "
+                          "cannot verify it; verify the offline export with keel-verify offline.")
+            else:
+                reason = f"This verifier does not support record kind {entry['kind']!r}."
+            result.update(coverage="unsupported", grants_authority=False)
+            result["answers"] = {question: _answer(False, reason) for question in QUESTIONS}
+            continue
         if entry["kind"] == "refusal":
             refusal = entry["refusal"]
             signed_record = refusal["record"]
@@ -488,7 +619,7 @@ def _verify_records(record, public_key, artifact, authority_keys):
             integrity = False
             result.update(coverage="invalid")
             continue
-        attrs = (decision.get("resource_attributes_json") or {}) if payload["binding_version"] in {"v6", "v7", "v8", "v9"} else {}
+        attrs = (decision.get("resource_attributes_json") or {}) if payload["binding_version"] in {"v6", "v7", "v8", "v9", "v10"} else {}
         identity = attrs.get("decision_accountability_v1") or {}
         authority = attrs.get("decision_authority_v1") or {}
         action = payload.get("exact_action") or {}
@@ -545,7 +676,25 @@ def _verify_records(record, public_key, artifact, authority_keys):
             "agent_handoff": _answer(handoff, "Parent linkage requires the cited decision, any approval, and independently verified grant edges where applicable.", {"parent_id": parent_id, "depth": depth}),
             "offline": _answer(True, evidence={"trust": "pinned_runtime_public_key"}),
         }
+    counts = artifact["counts"] = _counts(artifact["records"])
+    offline_block = record.get("offline")
+    gaps = []
+    if offline_block is not None:
+        # Keel's signed summary of the window's offline content. Its count must match the records.
+        integrity &= isinstance(offline_block, dict) and offline_block.get("signed_observations") == signed_observations
+        gaps = offline_block.get("positions_without_observation") or [] if isinstance(offline_block, dict) else []
+        artifact["offline"] = offline_block
+    counts["offline"]["positions_without_observation"] = len(gaps)
+    artifact["integrity_verified"] = bool(integrity)
+    errors = [] if integrity else ["At least one decision or related evidence item failed verification."]
+    if gaps:
+        errors.append(f"{len(gaps)} accepted offline action(s) have no signed observation; "
+                      "the pack is not fully verified.")
+    if counts["unsupported"]["records"]:
+        kinds = ", ".join(f"{count} {kind}" for kind, count in sorted(counts["unsupported"]["kinds"].items()))
+        errors.append(f"{counts['unsupported']['records']} record(s) are not supported by this verifier ({kinds}); "
+                      "the pack is not fully verified.")
     return VerifyResult(
-        ok=integrity, artifact=artifact, trust_source="pinned_public_key",
-        error=None if integrity else "At least one decision or related evidence item failed verification.",
+        ok=not errors, artifact=artifact, trust_source="pinned_public_key",
+        error=" ".join(errors) or None,
     )

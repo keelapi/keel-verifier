@@ -31,10 +31,12 @@ from typing import Any
 import rfc8785
 
 SUPPORTED_BINDING_VERSIONS = frozenset(
-    {"v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9"}
+    {"v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10"}
 )
 CLOSURE_RFC8785_BINDING_VERSION = "closure_v3"
-RFC8785_BINDING_VERSIONS = frozenset({"v5", "v6", "v7", "v8", "v9"})
+RFC8785_BINDING_VERSIONS = frozenset({"v5", "v6", "v7", "v8", "v9", "v10"})
+# v9 and v10 are bound only with the v6 fidelity request canonicalizer.
+_FIDELITY_ONLY_BINDING_VERSIONS = frozenset({"v9", "v10"})
 _RFC8785_SIGNED_SURFACE_VERSIONS = frozenset(
     {*RFC8785_BINDING_VERSIONS, CLOSURE_RFC8785_BINDING_VERSION}
 )
@@ -165,7 +167,7 @@ def binding_request_canonical_version_for_binding(
     RFC 8785-family binding means v5 and anything older means v1.
     """
 
-    if str(binding_version or "").strip() == "v9":
+    if str(binding_version or "").strip() in _FIDELITY_ONLY_BINDING_VERSIONS:
         return FIDELITY_BINDING_REQUEST_CANONICAL_VERSION
     return (
         RFC8785_BINDING_REQUEST_CANONICAL_VERSION
@@ -195,7 +197,7 @@ def binding_request_canonical_versions_for_binding(
     binding always with v1.
     """
 
-    if str(binding_version or "").strip() == "v9":
+    if str(binding_version or "").strip() in _FIDELITY_ONLY_BINDING_VERSIONS:
         return frozenset({FIDELITY_BINDING_REQUEST_CANONICAL_VERSION})
     if str(binding_version or "").strip() in RFC8785_BINDING_VERSIONS:
         return RFC8785_BINDING_REQUEST_CANONICAL_VERSIONS
@@ -797,6 +799,51 @@ def canonical_binding_payload_v9(
     return payload
 
 
+DECISION_CONTEXT_BINDING_VERSION = "v10"
+DECISION_CONTEXT_V2_VERSION = "keel.permit_decision_context.v2"
+
+
+def canonical_binding_payload_v10(
+    *,
+    decision_context: Mapping[str, Any],
+    exact_action: Mapping[str, Any] | None = None,
+    standing_approval_version_id: uuid.UUID | str | None = None,
+    terms_digest: str | None = None,
+    **v7_fields: Any,
+) -> dict[str, Any]:
+    """v10 (keel-api integration/offline-p5-proof): every v7 field, v8's standing approval and
+    v9's exact action, plus the signed ``decision_context`` (keel-permit
+    permit-decision-context-v2) at the top level of the payload, never in ``constraints``.
+
+    One fixed field set: ``exact_action`` is the v9 envelope or null;
+    ``standing_approval_version_id`` and ``terms_digest`` are both set or both null.
+    """
+
+    payload = canonical_binding_payload_v7(**v7_fields)
+    payload["binding_version"] = DECISION_CONTEXT_BINDING_VERSION
+    if exact_action is not None and not exact_action_is_well_formed(exact_action):
+        raise ValueError("v10 permit binding has a malformed exact_action envelope.")
+    version_id = _normalize_uuid(standing_approval_version_id)
+    normalized_terms_digest = str(terms_digest).strip().lower() if terms_digest is not None else None
+    if (version_id is None) != (normalized_terms_digest is None) or (
+        normalized_terms_digest is not None and not _TERMS_DIGEST_RE.fullmatch(normalized_terms_digest)
+    ):
+        raise ValueError("v10 permit binding needs standing_approval_version_id and terms_digest together, "
+                         "or neither.")
+    if (
+        not isinstance(decision_context, Mapping)
+        or decision_context.get("context_version") != DECISION_CONTEXT_V2_VERSION
+        or decision_context.get("record_purpose") != "authorization"
+        or decision_context.get("mode") != "online"
+    ):
+        raise ValueError("v10 permit binding needs an online decision context v2 block.")
+    payload["exact_action"] = dict(exact_action) if exact_action is not None else None
+    payload["standing_approval_version_id"] = version_id
+    payload["terms_digest"] = normalized_terms_digest
+    payload["decision_context"] = _to_canonical(dict(decision_context))
+    return payload
+
+
 CANONICAL_PAYLOAD_BUILDERS = {
     "v1": canonical_binding_payload_v1,
     "v2": canonical_binding_payload_v2,
@@ -807,6 +854,7 @@ CANONICAL_PAYLOAD_BUILDERS = {
     "v7": canonical_binding_payload_v7,
     "v8": canonical_binding_payload_v8,
     "v9": canonical_binding_payload_v9,
+    "v10": canonical_binding_payload_v10,
 }
 
 

@@ -279,7 +279,13 @@ AuthorityEnvelopeComparator = Callable[..., Any]
 
 
 # Directly adjudicated by signed ledger replay without a recipe or legacy pin.
-BUILTIN_CLAIMS = frozenset({"budget.partition_ledger.v2"})
+BUILTIN_CLAIMS = frozenset({
+    "budget.partition_ledger.v2",
+    "offline.lease.v1",
+    "offline.journal.v1",
+    "offline.accounting.v1",
+    "offline.observation.v1",
+})
 
 # Claims whose semantics are resolved from the exact evidence pack's
 # digest-pinned universal recipe rather than the permanent legacy allowlist.

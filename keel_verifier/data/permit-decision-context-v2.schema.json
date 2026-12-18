@@ -1,0 +1,440 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/keelapi/keel-permit/blob/main/schemas/permit-decision-context-v2.schema.json",
+  "title": "Permit decision context v2",
+  "description": "Signed description of a decision as it stood when it was made. Successor to permit-decision-context-v1, which stays valid for records that carry it. The block is versioned separately from the Permit binding and from any offline file. It never refers to the signature that contains it; it names the enclosing authority by kind, issuer and key, or by lease digest. An offline_observation record is evidence of what a site enforcer decided under a lease; it never authorizes anything online. Lifecycle changes after recording (revocation, dispute, execution, export) are separate dated evidence and never appear here. A record that carries no context block is legacy: readers report the context as not recorded and never add one retroactively.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "context_version",
+    "record_purpose",
+    "mode",
+    "evaluated_by",
+    "environment",
+    "authority",
+    "policy_reference",
+    "time",
+    "connection",
+    "software",
+    "status",
+    "approval"
+  ],
+  "properties": {
+    "context_version": {"const": "keel.permit_decision_context.v2"},
+    "record_purpose": {
+      "description": "authorization: an online Permit answering an authorization request (allow or refusal). offline_observation: a site enforcer's recorded answer under a lease, with no online authority.",
+      "enum": ["authorization", "offline_observation"]
+    },
+    "mode": {
+      "description": "Path the decision took. offline means it was made by a site enforcer under a lease; it does not assert that the network was down.",
+      "enum": ["online", "offline"]
+    },
+    "evaluated_by": {
+      "description": "Who applied the organization's policy.",
+      "oneOf": [
+        {"$ref": "#/$defs/hosted_service"},
+        {"$ref": "#/$defs/site_enforcer"}
+      ]
+    },
+    "environment": {
+      "description": "Environment as stated by the issuer or the site. A signature authenticates who made the statement; it does not establish production isolation or a real tool effect.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deployment_class", "project_mode", "credential_class"],
+      "properties": {
+        "deployment_class": {
+          "$ref": "#/$defs/reported_value",
+          "properties": {"value": {"enum": ["production", "staging", "development", "unknown", "not_applicable"]}}
+        },
+        "project_mode": {
+          "$ref": "#/$defs/reported_value",
+          "properties": {"value": {"enum": ["live", "test", "unknown"]}}
+        },
+        "credential_class": {
+          "$ref": "#/$defs/reported_value",
+          "properties": {"value": {"enum": ["live", "test", "unknown", "not_applicable"]}}
+        }
+      }
+    },
+    "authority": {
+      "description": "The authority the decision rests on, by reference. Never the signature that contains this block.",
+      "oneOf": [
+        {"$ref": "#/$defs/keel_decision_signature"},
+        {"$ref": "#/$defs/keel_signed_lease"}
+      ]
+    },
+    "policy_reference": {
+      "description": "The organization policy applied. For an offline observation this is the policy carried in the lease.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["policy_digest"],
+      "properties": {
+        "policy_id": {"$ref": "#/$defs/identifier"},
+        "policy_revision": {"type": "integer", "minimum": 1},
+        "policy_digest": {"$ref": "#/$defs/sha256_digest"}
+      }
+    },
+    "time": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decision", "recorded_at"],
+      "properties": {
+        "decision": {
+          "description": "When the decision was made. Never substituted with upload, acceptance, sealing or export time.",
+          "oneOf": [
+            {"$ref": "#/$defs/decision_time"},
+            {"$ref": "#/$defs/site_reported_bounds"},
+            {"$ref": "#/$defs/unknown_time"}
+          ]
+        },
+        "recorded_at": {
+          "description": "When Keel recorded this record: issuance for an online Permit, acceptance for an offline observation.",
+          "$ref": "#/$defs/timestamp"
+        }
+      }
+    },
+    "connection": {
+      "description": "Connection facts. There is deliberately no link_down_since: nothing can establish when a link went down.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": {
+          "description": "hosted: decided by the hosted service. lease: decided by a site enforcer under a lease, which may happen while connected.",
+          "enum": ["hosted", "lease"]
+        },
+        "last_contact": {
+          "description": "Last fresh authenticated Keel response the site received before the decision. A cached response or an old signed lease is not contact. Optional; unknown is allowed.",
+          "oneOf": [
+            {"$ref": "#/$defs/known_contact"},
+            {"$ref": "#/$defs/unknown_contact"}
+          ]
+        }
+      }
+    },
+    "anchor": {
+      "description": "How the site enforcer anchors its journal. Offline only.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {"kind": {"enum": ["file", "tpm"]}}
+    },
+    "software": {
+      "description": "The decision process, as reported by its operator. Not the later exporter. Not independently established. Never a raw database revision.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["component", "version", "digest", "assurance", "reported_by"],
+      "properties": {
+        "component": {"enum": ["hosted_decision_service", "site_enforcer"]},
+        "version": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[0-9A-Za-z][0-9A-Za-z.+_-]*$"},
+        "digest": {"$ref": "#/$defs/sha256_digest"},
+        "assurance": {"const": "self_reported"},
+        "reported_by": {"$ref": "#/$defs/reporter"}
+      }
+    },
+    "status": {
+      "description": "Immutable status at recording. Current revocation, dispute, execution and export state are separate evidence.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["disposition", "effective_result"],
+      "properties": {
+        "disposition": {
+          "description": "The policy's original answer.",
+          "enum": ["allow", "deny", "review", "throttle"]
+        },
+        "effective_result": {
+          "enum": [
+            "allowed",
+            "refused",
+            "pending_review",
+            "allowed_by_site_under_lease",
+            "refused_by_site",
+            "refused_offline"
+          ]
+        },
+        "reason": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-z0-9][a-z0-9_.:-]*$"},
+        "accounting": {
+          "description": "Accounting disposition at recording, as asserted. A verified ledger charge is separate evidence.",
+          "enum": ["counted", "not_counted", "accounted_at_close"]
+        }
+      }
+    },
+    "approval": {
+      "description": "Approval provenance, preserved from the formats before v2.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source"],
+      "properties": {
+        "source": {
+          "enum": [
+            "within_policy",
+            "awaiting_keel_review",
+            "keel_review",
+            "keel_review_sheet",
+            "keel_dashboard",
+            "within_lease",
+            "refused"
+          ]
+        },
+        "reviewed_at": {"$ref": "#/$defs/timestamp"}
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"mode": {"const": "online"}}, "required": ["mode"]},
+      "then": {
+        "not": {"required": ["anchor"]},
+        "properties": {
+          "record_purpose": {"const": "authorization"},
+          "evaluated_by": {"$ref": "#/$defs/hosted_service"},
+          "authority": {"$ref": "#/$defs/keel_decision_signature"},
+          "environment": {
+            "properties": {
+              "deployment_class": {"properties": {"reported_by": {"const": "issuer"}}},
+              "project_mode": {"properties": {"reported_by": {"const": "issuer"}}},
+              "credential_class": {"properties": {"reported_by": {"const": "issuer"}}}
+            }
+          },
+          "time": {"properties": {"decision": {"$ref": "#/$defs/decision_time"}}},
+          "connection": {
+            "properties": {"path": {"const": "hosted"}},
+            "not": {"required": ["last_contact"]}
+          },
+          "software": {"properties": {"component": {"const": "hosted_decision_service"}, "reported_by": {"const": "issuer"}}},
+          "status": {"properties": {"effective_result": {"enum": ["allowed", "refused", "pending_review"]}}},
+          "approval": {"properties": {"source": {"enum": ["within_policy", "awaiting_keel_review", "keel_review", "keel_review_sheet", "keel_dashboard", "refused"]}}}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"mode": {"const": "offline"}}, "required": ["mode"]},
+      "then": {
+        "required": ["anchor"],
+        "properties": {
+          "record_purpose": {"const": "offline_observation"},
+          "evaluated_by": {"$ref": "#/$defs/site_enforcer"},
+          "authority": {"$ref": "#/$defs/keel_signed_lease"},
+          "environment": {
+            "properties": {
+              "deployment_class": {"properties": {"reported_by": {"const": "site"}}},
+              "project_mode": {"properties": {"reported_by": {"const": "site"}}},
+              "credential_class": {"properties": {"reported_by": {"const": "site"}}}
+            }
+          },
+          "time": {
+            "properties": {
+              "decision": {
+                "oneOf": [
+                  {"$ref": "#/$defs/site_reported_bounds"},
+                  {"$ref": "#/$defs/unknown_time"}
+                ]
+              }
+            }
+          },
+          "connection": {"properties": {"path": {"const": "lease"}}},
+          "software": {"properties": {"component": {"const": "site_enforcer"}, "reported_by": {"const": "site"}}},
+          "status": {
+            "required": ["accounting"],
+            "properties": {"effective_result": {"enum": ["allowed_by_site_under_lease", "refused_by_site", "refused_offline"]}}
+          },
+          "approval": {
+            "not": {"required": ["reviewed_at"]},
+            "properties": {"source": {"enum": ["within_lease", "refused"]}}
+          }
+        }
+      }
+    },
+    {
+      "if": {"properties": {"record_purpose": {"const": "offline_observation"}}, "required": ["record_purpose"]},
+      "then": {"properties": {"mode": {"const": "offline"}}}
+    },
+    {
+      "if": {"properties": {"status": {"properties": {"effective_result": {"const": "allowed"}}, "required": ["effective_result"]}}, "required": ["status"]},
+      "then": {
+        "properties": {
+          "status": {"properties": {"disposition": {"enum": ["allow", "review"]}}},
+          "approval": {"properties": {"source": {"enum": ["within_policy", "keel_review", "keel_review_sheet", "keel_dashboard"]}}}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"status": {"properties": {"disposition": {"const": "allow"}, "effective_result": {"const": "allowed"}}, "required": ["disposition", "effective_result"]}}, "required": ["status"]},
+      "then": {"properties": {"approval": {"properties": {"source": {"const": "within_policy"}}}}}
+    },
+    {
+      "if": {"properties": {"status": {"properties": {"disposition": {"const": "review"}, "effective_result": {"const": "allowed"}}, "required": ["disposition", "effective_result"]}}, "required": ["status"]},
+      "then": {
+        "properties": {
+          "approval": {
+            "required": ["reviewed_at"],
+            "properties": {"source": {"enum": ["keel_review", "keel_review_sheet", "keel_dashboard"]}}
+          }
+        }
+      }
+    },
+    {
+      "if": {"properties": {"status": {"properties": {"effective_result": {"const": "pending_review"}}, "required": ["effective_result"]}}, "required": ["status"]},
+      "then": {
+        "properties": {
+          "status": {"properties": {"disposition": {"const": "review"}}},
+          "approval": {"properties": {"source": {"const": "awaiting_keel_review"}}}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"status": {"properties": {"effective_result": {"enum": ["refused", "refused_by_site", "refused_offline"]}}, "required": ["effective_result"]}}, "required": ["status"]},
+      "then": {
+        "properties": {
+          "approval": {"properties": {"source": {"const": "refused"}}},
+          "status": {"properties": {"accounting": {"const": "not_counted"}}}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"status": {"properties": {"effective_result": {"const": "allowed_by_site_under_lease"}}, "required": ["effective_result"]}}, "required": ["status"]},
+      "then": {
+        "properties": {
+          "status": {"properties": {"disposition": {"const": "allow"}, "accounting": {"enum": ["counted", "accounted_at_close"]}}},
+          "approval": {"properties": {"source": {"const": "within_lease"}}}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"status": {"properties": {"effective_result": {"const": "refused_by_site"}}, "required": ["effective_result"]}}, "required": ["status"]},
+      "then": {"properties": {"status": {"properties": {"disposition": {"const": "deny"}}}}}
+    },
+    {
+      "if": {"properties": {"status": {"properties": {"effective_result": {"const": "refused_offline"}}, "required": ["effective_result"]}}, "required": ["status"]},
+      "then": {"properties": {"status": {"properties": {"disposition": {"enum": ["review", "throttle"]}}}}}
+    },
+    {
+      "if": {"properties": {"status": {"properties": {"effective_result": {"const": "refused"}}, "required": ["effective_result"]}}, "required": ["status"]},
+      "then": {"properties": {"status": {"properties": {"disposition": {"enum": ["deny", "throttle", "review"]}}}}}
+    }
+  ],
+  "$defs": {
+    "identifier": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[0-9A-Za-z][0-9A-Za-z._:/-]*$"},
+    "slug": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+    "sha256_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+    },
+    "reporter": {
+      "description": "issuer: stated by the Keel hosted service. site: stated by the site enforcer.",
+      "enum": ["issuer", "site"]
+    },
+    "reported_value": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "reported_by"],
+      "properties": {
+        "value": {"type": "string"},
+        "reported_by": {"$ref": "#/$defs/reporter"}
+      }
+    },
+    "hosted_service": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "deployment"],
+      "properties": {
+        "kind": {"const": "hosted_service"},
+        "deployment": {"$ref": "#/$defs/slug"}
+      }
+    },
+    "site_enforcer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "enforcer_id", "site"],
+      "properties": {
+        "kind": {"const": "site_enforcer"},
+        "enforcer_id": {"$ref": "#/$defs/identifier"},
+        "site": {"$ref": "#/$defs/slug"}
+      }
+    },
+    "keel_decision_signature": {
+      "description": "The Keel decision signature that encloses this block, named by issuer and key only.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reference", "issuer", "key_id"],
+      "properties": {
+        "kind": {"const": "keel_decision_signature"},
+        "reference": {"const": "enclosing_permit"},
+        "issuer": {"$ref": "#/$defs/identifier"},
+        "key_id": {"$ref": "#/$defs/identifier"}
+      }
+    },
+    "keel_signed_lease": {
+      "description": "The Keel-signed lease the site enforcer decided under, named by digest.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reference", "issuer", "key_id"],
+      "properties": {
+        "kind": {"const": "keel_signed_lease"},
+        "reference": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["lease_id", "lease_digest"],
+          "properties": {
+            "lease_id": {"$ref": "#/$defs/identifier"},
+            "lease_digest": {"$ref": "#/$defs/sha256_digest"},
+            "lease_epoch": {"type": "integer", "minimum": 0}
+          }
+        },
+        "issuer": {"$ref": "#/$defs/identifier"},
+        "key_id": {"$ref": "#/$defs/identifier"}
+      }
+    },
+    "decision_time": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "decided_at"],
+      "properties": {
+        "kind": {"const": "decision_time"},
+        "decided_at": {"$ref": "#/$defs/timestamp"}
+      }
+    },
+    "site_reported_bounds": {
+      "description": "Bounds stated by the site. At least one bound is present.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reported_by", "clock_source"],
+      "anyOf": [{"required": ["not_before"]}, {"required": ["not_after"]}],
+      "properties": {
+        "kind": {"const": "site_reported_bounds"},
+        "not_before": {"$ref": "#/$defs/timestamp"},
+        "not_after": {"$ref": "#/$defs/timestamp"},
+        "reported_by": {"const": "site"},
+        "clock_source": {"$ref": "#/$defs/clock_source"}
+      }
+    },
+    "unknown_time": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {"kind": {"const": "unknown"}}
+    },
+    "clock_source": {
+      "description": "site_clock: the enforcer host clock. site_clock_with_signed_floor: the host clock, not below the latest Keel-signed time the site holds. keel_signed_response: a time Keel signed in a fresh authenticated response.",
+      "enum": ["site_clock", "site_clock_with_signed_floor", "keel_signed_response"]
+    },
+    "known_contact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "at", "clock_source"],
+      "properties": {
+        "status": {"const": "known"},
+        "at": {"$ref": "#/$defs/timestamp"},
+        "clock_source": {"$ref": "#/$defs/clock_source"}
+      }
+    },
+    "unknown_contact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {"status": {"const": "unknown"}}
+    }
+  }
+}

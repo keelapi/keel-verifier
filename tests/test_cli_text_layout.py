@@ -42,6 +42,10 @@ def test_one_blank_line_before_every_section(vector, tmp_path, capsys, which):
     lines = text.rstrip("\n").splitlines()
     assert lines[1].startswith("VERIFIED") and lines[2] == ""
     for index, line in enumerate(lines[2:], start=2):
+        if line.startswith("Mode "):
+            # The Mode line is part of the Decision section, directly under the Decision line.
+            assert lines[index - 1].startswith("Decision "), line
+            continue
         if line and not line.startswith(" "):
             assert lines[index - 1] == "", line
             assert line.split()[0] in SECTIONS, line

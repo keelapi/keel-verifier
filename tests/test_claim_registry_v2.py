@@ -10,7 +10,7 @@ from keel_verifier import verdicts
 def test_current_claim_registry_composes_full_pinned_chain() -> None:
     registry = verdicts.load_claim_registry()
 
-    assert registry.version == "verifier-claims.v10"
+    assert registry.version == "verifier-claims.v11"
     assert registry.claim("permit.decision.v1").name == "permit.decision.v1"
     assert registry.claim("permit.type.v1").name == "permit.type.v1"
     assert registry.claim("provider.completed.v1").does_not_establish
@@ -24,6 +24,8 @@ def test_current_claim_registry_composes_full_pinned_chain() -> None:
     assert registry.claim("permit.idp_approval.v1").does_not_establish
     assert registry.claim("mcp.review_journey.v1").does_not_establish
     assert registry.claim("budget.partition_ledger.v2").does_not_establish
+    for name in ("offline.lease.v1", "offline.journal.v1", "offline.accounting.v1"):
+        assert registry.claim(name).does_not_establish
 
 
 def test_v2_claim_registry_rejects_wrong_base_digest(

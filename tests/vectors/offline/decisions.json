@@ -1,0 +1,615 @@
+{
+  "cases": [
+    {
+      "arguments": {
+        "row_limit": 10,
+        "table": "orders"
+      },
+      "expected": {
+        "decision": "allow",
+        "facts": {
+          "row_limit": 10,
+          "table": "orders",
+          "tool_name": "database.rows.read"
+        },
+        "reason": null,
+        "rule_index": 0
+      },
+      "lower_time": 1797400010000,
+      "name": "read_within_limit_allowed",
+      "policy": "standard",
+      "prior_allowed_upper_times": [],
+      "record": "database.rows.read"
+    },
+    {
+      "arguments": {
+        "row_limit": 80,
+        "table": "orders"
+      },
+      "expected": {
+        "decision": "deny",
+        "facts": {
+          "row_limit": 80,
+          "table": "orders",
+          "tool_name": "database.rows.read"
+        },
+        "reason": "policy_denied",
+        "rule_index": 1
+      },
+      "lower_time": 1797400010000,
+      "name": "read_over_row_limit_denied",
+      "policy": "standard",
+      "prior_allowed_upper_times": [],
+      "record": "database.rows.read"
+    },
+    {
+      "arguments": {
+        "row_limit": 5,
+        "table": "payroll"
+      },
+      "expected": {
+        "decision": "review",
+        "facts": {
+          "row_limit": 5,
+          "table": "payroll",
+          "tool_name": "database.rows.read"
+        },
+        "reason": "pending",
+        "rule_index": 3
+      },
+      "lower_time": 1797400010000,
+      "name": "read_payroll_waits_for_review",
+      "policy": "standard",
+      "prior_allowed_upper_times": [],
+      "record": "database.rows.read"
+    },
+    {
+      "arguments": {
+        "extra": 1,
+        "row_limit": 5,
+        "table": "orders"
+      },
+      "expected": {
+        "decision": "deny",
+        "facts": null,
+        "reason": "invalid_tool_arguments",
+        "rule_index": null
+      },
+      "lower_time": 1797400010000,
+      "name": "unknown_argument_refused",
+      "policy": "standard",
+      "prior_allowed_upper_times": [],
+      "record": "database.rows.read"
+    },
+    {
+      "arguments": {
+        "row_limit": 5,
+        "table": null
+      },
+      "expected": {
+        "decision": "deny",
+        "facts": null,
+        "reason": "invalid_tool_arguments",
+        "rule_index": null
+      },
+      "lower_time": 1797400010000,
+      "name": "required_argument_null_refused",
+      "note": "Go treats a null required field as missing",
+      "policy": "standard",
+      "prior_allowed_upper_times": [],
+      "record": "database.rows.read"
+    },
+    {
+      "arguments": {
+        "row_limit": 0,
+        "table": "orders"
+      },
+      "expected": {
+        "decision": "deny",
+        "facts": null,
+        "reason": "invalid_tool_arguments",
+        "rule_index": null
+      },
+      "lower_time": 1797400010000,
+      "name": "row_limit_below_schema_refused",
+      "policy": "standard",
+      "prior_allowed_upper_times": [],
+      "record": "database.rows.read"
+    },
+    {
+      "content_b64": "e25vdCBqc29u",
+      "expected": {
+        "decision": "deny",
+        "facts": null,
+        "reason": "invalid_tool_arguments",
+        "rule_index": null
+      },
+      "lower_time": 1797400010000,
+      "name": "arguments_not_json_refused",
+      "policy": "standard",
+      "prior_allowed_upper_times": [],
+      "record": "database.rows.read"
+    },
+    {
+      "content_b64": "WzEsMl0=",
+      "expected": {
+        "decision": "deny",
+        "facts": null,
+        "reason": "invalid_tool_arguments",
+        "rule_index": null
+      },
+      "lower_time": 1797400010000,
+      "name": "arguments_not_object_refused",
+      "policy": "standard",
+      "prior_allowed_upper_times": [],
+      "record": "database.rows.read"
+    },
+    {
+      "arguments": {
+        "command": "ls"
+      },
+      "expected": {
+        "decision": "deny",
+        "facts": null,
+        "reason": "invalid_tool_arguments",
+        "rule_index": null
+      },
+      "lower_time": 1797400010000,
+      "name": "tool_without_schema_refused",
+      "policy": "standard",
+      "prior_allowed_upper_times": [],
+      "record": "shell.exec"
+    },
+    {
+      "arguments": {
+        "title": "restock"
+      },
+      "expected": {
+        "decision": "allow",
+        "facts": {
+          "table": null,
+          "tool_name": "ticket.create"
+        },
+        "reason": null,
+        "rule_index": 0
+      },
+      "lower_time": 1797400010000,
+      "name": "ticket_first_call_allowed",
+      "policy": "standard",
+      "prior_allowed_upper_times": [],
+      "record": "ticket.create"
+    },
+    {
+      "arguments": {
+        "title": "restock"
+      },
+      "expected": {
+        "decision": "throttle",
+        "facts": {
+          "table": null,
+          "tool_name": "ticket.create"
+        },
+        "reason": "rate_exceeded",
+        "rule_index": 2
+      },
+      "lower_time": 1797400010000,
+      "name": "ticket_third_call_in_window_throttled",
+      "policy": "standard",
+      "prior_allowed_upper_times": [
+        1797400001000,
+        1797400005000
+      ],
+      "record": "ticket.create"
+    },
+    {
+      "arguments": {
+        "title": "restock"
+      },
+      "expected": {
+        "decision": "allow",
+        "facts": {
+          "table": null,
+          "tool_name": "ticket.create"
+        },
+        "reason": null,
+        "rule_index": 0
+      },
+      "lower_time": 1797400200000,
+      "name": "ticket_after_window_allowed",
+      "policy": "standard",
+      "prior_allowed_upper_times": [
+        1797400001000,
+        1797400005000
+      ],
+      "record": "ticket.create"
+    },
+    {
+      "arguments": {
+        "title": "x"
+      },
+      "expected": {
+        "decision": "deny",
+        "facts": {
+          "table": null,
+          "tool_name": "ticket.create"
+        },
+        "reason": "policy_denied",
+        "rule_index": null
+      },
+      "lower_time": 1797400010000,
+      "name": "empty_all_matches_nothing",
+      "note": "an empty 'all' list matches nothing, as in Go",
+      "policy": "empty_all",
+      "prior_allowed_upper_times": [],
+      "record": "ticket.create"
+    },
+    {
+      "arguments": {
+        "title": "x"
+      },
+      "expected": {
+        "decision": "allow",
+        "facts": {
+          "table": null,
+          "tool_name": "ticket.create"
+        },
+        "reason": null,
+        "rule_index": 0
+      },
+      "lower_time": 1797400010000,
+      "name": "null_fact_is_absent",
+      "note": "a fact whose value is null is treated as absent, as in Go",
+      "policy": "null_fact",
+      "prior_allowed_upper_times": [],
+      "record": "ticket.create"
+    },
+    {
+      "arguments": {
+        "title": "x"
+      },
+      "expected": {
+        "decision": "throttle",
+        "facts": {
+          "table": null,
+          "tool_name": "ticket.create"
+        },
+        "reason": "rate_exceeded",
+        "rule_index": 1
+      },
+      "lower_time": 1797400010000,
+      "name": "zero_window_always_throttles",
+      "policy": "zero_window",
+      "prior_allowed_upper_times": [],
+      "record": "ticket.create"
+    }
+  ],
+  "policies": {
+    "empty_all": {
+      "digest": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
+      "model": "",
+      "officer": "",
+      "pins": {
+        "database.rows.read": {
+          "connector": "mcp:records-db",
+          "destination": "https://records.site-a.test:443/mcp",
+          "schema_digest": "68fd253fc4ee80a44280bc26fc246191094c4ae1656f756cbb03a17803ac1876"
+        },
+        "ticket.create": {
+          "connector": "mcp:ticket-desk",
+          "destination": "https://tickets.site-a.test:443/mcp",
+          "schema_digest": "c9eddc0856509c0fcc184457176e2af6ffb532e0753037f217d0351a2666b8d3"
+        }
+      },
+      "provider": "",
+      "rules": [
+        {
+          "action": "allow",
+          "condition": {
+            "all": []
+          },
+          "index": 0
+        }
+      ],
+      "schemas": {
+        "database.rows.read": {
+          "additionalProperties": false,
+          "properties": {
+            "row_limit": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "table": {
+              "enum": [
+                "orders",
+                "payroll"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "table",
+            "row_limit"
+          ],
+          "type": "object"
+        },
+        "ticket.create": {
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "title"
+          ],
+          "type": "object"
+        }
+      },
+      "version": "keel-offline-policy-v2"
+    },
+    "null_fact": {
+      "digest": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
+      "model": "",
+      "officer": "",
+      "pins": {
+        "database.rows.read": {
+          "connector": "mcp:records-db",
+          "destination": "https://records.site-a.test:443/mcp",
+          "schema_digest": "68fd253fc4ee80a44280bc26fc246191094c4ae1656f756cbb03a17803ac1876"
+        },
+        "ticket.create": {
+          "connector": "mcp:ticket-desk",
+          "destination": "https://tickets.site-a.test:443/mcp",
+          "schema_digest": "c9eddc0856509c0fcc184457176e2af6ffb532e0753037f217d0351a2666b8d3"
+        }
+      },
+      "provider": "",
+      "rules": [
+        {
+          "action": "allow",
+          "condition": {
+            "field": "action.name",
+            "op": "eq",
+            "value": "ticket.create"
+          },
+          "index": 0
+        },
+        {
+          "action": "deny",
+          "condition": {
+            "field": "action.attributes.trusted_facts.table",
+            "op": "eq",
+            "value": null
+          },
+          "index": 1
+        }
+      ],
+      "schemas": {
+        "database.rows.read": {
+          "additionalProperties": false,
+          "properties": {
+            "row_limit": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "table": {
+              "enum": [
+                "orders",
+                "payroll"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "table",
+            "row_limit"
+          ],
+          "type": "object"
+        },
+        "ticket.create": {
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "title"
+          ],
+          "type": "object"
+        }
+      },
+      "version": "keel-offline-policy-v2"
+    },
+    "standard": {
+      "digest": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
+      "model": "",
+      "officer": "",
+      "pins": {
+        "database.rows.read": {
+          "connector": "mcp:records-db",
+          "destination": "https://records.site-a.test:443/mcp",
+          "schema_digest": "68fd253fc4ee80a44280bc26fc246191094c4ae1656f756cbb03a17803ac1876"
+        },
+        "ticket.create": {
+          "connector": "mcp:ticket-desk",
+          "destination": "https://tickets.site-a.test:443/mcp",
+          "schema_digest": "c9eddc0856509c0fcc184457176e2af6ffb532e0753037f217d0351a2666b8d3"
+        }
+      },
+      "provider": "",
+      "rules": [
+        {
+          "action": "allow",
+          "condition": {
+            "any": [
+              {
+                "field": "action.name",
+                "op": "eq",
+                "value": "database.rows.read"
+              },
+              {
+                "field": "action.name",
+                "op": "eq",
+                "value": "ticket.create"
+              }
+            ]
+          },
+          "index": 0
+        },
+        {
+          "action": "deny",
+          "condition": {
+            "field": "action.attributes.trusted_facts.row_limit",
+            "op": "gt",
+            "value": 50
+          },
+          "index": 1
+        },
+        {
+          "action": "throttle",
+          "condition": {
+            "field": "action.name",
+            "op": "eq",
+            "value": "ticket.create"
+          },
+          "index": 2,
+          "limit": 2,
+          "window_ms": 60000
+        },
+        {
+          "action": "review",
+          "condition": {
+            "field": "action.attributes.trusted_facts.table",
+            "op": "eq",
+            "value": "payroll"
+          },
+          "index": 3
+        }
+      ],
+      "schemas": {
+        "database.rows.read": {
+          "additionalProperties": false,
+          "properties": {
+            "row_limit": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "table": {
+              "enum": [
+                "orders",
+                "payroll"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "table",
+            "row_limit"
+          ],
+          "type": "object"
+        },
+        "ticket.create": {
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "title"
+          ],
+          "type": "object"
+        }
+      },
+      "version": "keel-offline-policy-v2"
+    },
+    "zero_window": {
+      "digest": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
+      "model": "",
+      "officer": "",
+      "pins": {
+        "database.rows.read": {
+          "connector": "mcp:records-db",
+          "destination": "https://records.site-a.test:443/mcp",
+          "schema_digest": "68fd253fc4ee80a44280bc26fc246191094c4ae1656f756cbb03a17803ac1876"
+        },
+        "ticket.create": {
+          "connector": "mcp:ticket-desk",
+          "destination": "https://tickets.site-a.test:443/mcp",
+          "schema_digest": "c9eddc0856509c0fcc184457176e2af6ffb532e0753037f217d0351a2666b8d3"
+        }
+      },
+      "provider": "",
+      "rules": [
+        {
+          "action": "allow",
+          "condition": {
+            "field": "action.name",
+            "op": "eq",
+            "value": "ticket.create"
+          },
+          "index": 0
+        },
+        {
+          "action": "throttle",
+          "condition": null,
+          "index": 1,
+          "limit": 5,
+          "window_ms": 0
+        }
+      ],
+      "schemas": {
+        "database.rows.read": {
+          "additionalProperties": false,
+          "properties": {
+            "row_limit": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "table": {
+              "enum": [
+                "orders",
+                "payroll"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "table",
+            "row_limit"
+          ],
+          "type": "object"
+        },
+        "ticket.create": {
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "title"
+          ],
+          "type": "object"
+        }
+      },
+      "version": "keel-offline-policy-v2"
+    }
+  },
+  "policy_version": "keel-offline-policy-v2",
+  "profile": "product",
+  "rate_rule": "a throttle rule counts earlier allowed entries whose upper_time >= lower_time - window_ms; a rule with window_ms <= 0 or limit <= 0 always throttles"
+}

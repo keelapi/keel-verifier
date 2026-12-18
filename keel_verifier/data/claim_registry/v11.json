@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/keelapi/keel-permit/blob/main/claim_registry/v11.json",
+  "title": "Verifier Claim Registry - v11",
+  "version": "verifier-claims.v11",
+  "description": "Offline enforcement: signed leases, site journals and their charges to the signed budget ledger; and one offline observation, Keel's signed record of an accepted site decision.",
+  "extends": {
+    "artifact_id": "keel.verifier_claim_registry.v10",
+    "version": "verifier-claims.v10",
+    "sha256": "436c8b0218acd900d86283f67aff3d801179c9997276395545ad923612da799e"
+  },
+  "verdict_enum": [
+    "supported",
+    "disproved",
+    "insufficient_evidence",
+    "unverifiable_scope"
+  ],
+  "claims": [
+    {
+      "name": "offline.lease.v1",
+      "assertion": "Each offline lease was signed by the Keel key it names, valid when it was issued, and lives at most 24 hours; it is tied to the grant it names, whose signature verifies against the pinned Keel key the grant itself names, and its slice is no larger than the grant's budget share in money or calls; its compiled rules are well formed and are the rules Keel signed into the lease; its policy is keel-offline-policy-v2 and pins exactly its tools, each to a connector, the digest of the schema it carries and a destination (a keel-offline-policy-v1 lease is not supported); it is a calls-only lease that prices every tool at an explicit 0; its limits fit the budget slice it names in the signed ledger, and no other lease still held that slice when it was taken.",
+      "required_evidence": "inspection.lease.v2 bundles with the holder's grant and status grant, Keel's public keys, and the signed allocation ledger.",
+      "does_not_establish": [
+        "that the policy digest names these compiled rules: the digest is a label for the organization's source policy document, which the export does not carry, and is not computed from the compiled rules, so two leases can carry the same digest with different rules; the rules replayed are the ones Keel signed into each lease",
+        "that a pinned tool is non-financial or that its connector and destination are the real ones; the policy declares the classification and Keel compiles the pins, and the verifier checks only that the lease and journal agree with them",
+        "that the grant's budget envelopes are the ledger slice the lease names; the export carries nothing that ties envelope ids to allocation ids, so only the money and call ceilings are compared",
+        "that a grant signed by a customer-held key is genuine; a grant that names a signer other than a pinned Keel key stays insufficient_evidence and is never checked against another key",
+        "that the lease was not revoked; revocation reaches a site only when it next hears from Keel or the lease expires",
+        "anything about a lease that holds money; priced leases stay insufficient_evidence"
+      ],
+      "verdict_enum": [
+        "supported",
+        "disproved",
+        "insufficient_evidence",
+        "unverifiable_scope"
+      ]
+    },
+    {
+      "name": "offline.journal.v1",
+      "assertion": "For each lease, the site journal is an unbroken, ordered chain signed by the enforcer key the lease names; each entry names the lease's site and anchor; each allow, and each review or throttle, follows from the lease's policy when replayed, and an entry this claim cannot replay keeps it from being supported; no request is admitted twice; under a pinned lease every allow carries its tool's pinned destination and schema digest; counters rise under a TPM anchor; times are in order and allowed calls fall inside the lease; and the journal ends with the installed revocation. A revocation that names issuer_key_id in its signed payload is checked against that pinned Keel key, which must have been active at the revocation's issued time; one that names no key is checked against the lease's own issuer key.",
+      "required_evidence": "Signed inspection.decision.v1 entries for each verified lease, the Keel revocations they install, and Keel's key manifest for revocations signed after a key rotation.",
+      "does_not_establish": [
+        "that the site was honest: a journal shows what the enforcer key signed",
+        "that any call's effect happened, or that no call went around the enforcer",
+        "rollback protection for a lease anchored to a file rather than a TPM",
+        "a trusted clock: an operator who controls the site clock can stretch a lease in time but not in calls",
+        "monitor notices or status disclosures, which leave the claim at insufficient_evidence"
+      ],
+      "verdict_enum": [
+        "supported",
+        "disproved",
+        "insufficient_evidence",
+        "unverifiable_scope"
+      ]
+    },
+    {
+      "name": "offline.accounting.v1",
+      "assertion": "With budget.partition_ledger.v2 supported and the journal unbroken, each allowed journal entry matches one signed ledger spend keyed inspection:<digest> on the lease's slice for its cost and one call, no such charge lacks a journal entry, and the lease's hold, release and close-unreported entries match the lease. Only a lease whose signed anchor is tpm may free unused calls; a file-anchored lease is charged its remainder; a closed journal whose remainder the ledger neither frees nor charges is not supported. The remainder charge names its close in its signed reservation_id: a close after the journal ended (closed_remainder_charged) must have charged every allowed entry, and an admin close-unreported stays closed_unreported whatever the journal shows; a charge from before that marker is classed from the journal. The outstanding amounts of every lease on a slice together fit the slice's signed remainder. While a lease is open, from its hold to its close in the ledger, no online reservation, online spend or helper slice lands on its slice, even on the part the lease does not hold; settling a reservation made before the lease is allowed. Settled, outstanding and charged-without-journal amounts are reported; outstanding is never counted as available.",
+      "required_evidence": "The verified journals, the signed allocation ledger with its reserve, release and partition_spend entries, and a supported budget.partition_ledger.v2 verdict.",
+      "does_not_establish": [
+        "what an open lease spent that the site has not reported yet; that amount is outstanding, not available",
+        "that a site closed as unreported spent what it was charged; unclear spending stays charged",
+        "that the reserve and release entries carry signed running balances; they are checked against the lease only",
+        "which close wrote a remainder charge that carries no close marker; it is inferred from the journal, and the result reports close_kind_source as inferred_from_journal",
+        "that a settlement during a lease belongs to the reservation it is paired with; a money-only settlement is paired with a commit, inside the lease, of a reservation made before it, one settlement per reservation"
+      ],
+      "verdict_enum": [
+        "supported",
+        "disproved",
+        "insufficient_evidence",
+        "unverifiable_scope"
+      ]
+    },
+    {
+      "name": "offline.observation.v1",
+      "assertion": "A keel.offline_observation.v1 record is signed by the pinned Keel Permit key it names, active when the record was accepted, over the fixed field set (plus an optional signed decision_context) with status offline_observed, execution not_checked, ordered time bounds and a charge that fits its decision. A decision_context must be a valid offline keel.permit_decision_context.v2 block that states what the record states, and with the lease, the lease's key, policy and anchor. With the lease bundle, the lease verifies under offline.lease.v1 and is the lease the record names by digest, id, project, epoch, enforcer and agent. With the journal entry, the lease's enforcer key signs it, it names that lease, it is the entry the record names by digest, and the record reports its sequence, decision, reason, site, time bounds and holder proof. With both, the holder proof, the lease's time, the tool pins and a replay of the lease's rules that needs no history agree with the decision; a throttle must be one that the named rate rule of the policy can give under some rate history, with the signed windows.",
+      "required_evidence": "The signed observation record and a key manifest with Keel's Permit keys; the lease bundle and the site enforcer's journal entry for anything beyond the record.",
+      "does_not_establish": [
+        "that the action ran; execution is not checked",
+        "the lease's current revocation status",
+        "continuity of the site journal, its rate history or its accounting; those require the journal export (offline.journal.v1, offline.accounting.v1)",
+        "any online authority; an observation records the site's answer and is never a Keel decision",
+        "a decision context when the record carries no decision_context; and when it does, the site's environment and software, which the site reported and nothing here independently attests"
+      ],
+      "verdict_enum": [
+        "supported",
+        "disproved",
+        "insufficient_evidence",
+        "unverifiable_scope"
+      ]
+    }
+  ]
+}

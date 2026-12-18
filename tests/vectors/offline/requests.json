@@ -1,0 +1,240 @@
+{
+  "cases": [
+    {
+      "expected": {
+        "holder_proof_valid": true,
+        "request_digest": "0c69faa3ac078ad8ef8ab1b3369bb5326317c8675e7163710d5141f68cfa8e84"
+      },
+      "name": "holder_signed",
+      "request": {
+        "audience": "site-a-tools",
+        "content": "eyJ0YWJsZSI6Im9yZGVycyIsInJvd19saW1pdCI6MTB9",
+        "id": "req-1",
+        "operation": "tool.call",
+        "proof": {
+          "payload": {
+            "audience": "site-a-tools",
+            "digest": "0c69faa3ac078ad8ef8ab1b3369bb5326317c8675e7163710d5141f68cfa8e84",
+            "epoch": 1,
+            "holder": "7a1d0c2e-0000-4000-8000-0000000000b2",
+            "id": "req-1",
+            "lease_id": "7a1d0c2e-0000-4000-8000-0000000000f1",
+            "type": "inspection.holder_proof.v1"
+          },
+          "signature": "vPVvQFECaMKCq4Nyr5MedmkKeG941QJz/ckGu2vQWGUPO4alVPDl/LGMJ+hnCo6p4Tspc86VGRYGiiOywigNCg=="
+        },
+        "record": "database.rows.read",
+        "source": "site-a"
+      }
+    },
+    {
+      "expected": {
+        "holder_proof_valid": false,
+        "request_digest": "bf5801550b823b6e0f94897679a1a063df8b979df5ffb9d0a52750a9d4cd6d7a"
+      },
+      "name": "content_changed_after_signing",
+      "request": {
+        "audience": "site-a-tools",
+        "content": "eyJ0YWJsZSI6Im9yZGVycyIsInJvd19saW1pdCI6OTl9",
+        "id": "req-1",
+        "operation": "tool.call",
+        "proof": {
+          "payload": {
+            "audience": "site-a-tools",
+            "digest": "0c69faa3ac078ad8ef8ab1b3369bb5326317c8675e7163710d5141f68cfa8e84",
+            "epoch": 1,
+            "holder": "7a1d0c2e-0000-4000-8000-0000000000b2",
+            "id": "req-1",
+            "lease_id": "7a1d0c2e-0000-4000-8000-0000000000f1",
+            "type": "inspection.holder_proof.v1"
+          },
+          "signature": "vPVvQFECaMKCq4Nyr5MedmkKeG941QJz/ckGu2vQWGUPO4alVPDl/LGMJ+hnCo6p4Tspc86VGRYGiiOywigNCg=="
+        },
+        "record": "database.rows.read",
+        "source": "site-a"
+      }
+    },
+    {
+      "expected": {
+        "holder_proof_valid": false,
+        "request_digest": "0c69faa3ac078ad8ef8ab1b3369bb5326317c8675e7163710d5141f68cfa8e84"
+      },
+      "name": "signed_by_another_key",
+      "request": {
+        "audience": "site-a-tools",
+        "content": "eyJ0YWJsZSI6Im9yZGVycyIsInJvd19saW1pdCI6MTB9",
+        "id": "req-1",
+        "operation": "tool.call",
+        "proof": {
+          "payload": {
+            "audience": "site-a-tools",
+            "digest": "0c69faa3ac078ad8ef8ab1b3369bb5326317c8675e7163710d5141f68cfa8e84",
+            "epoch": 1,
+            "holder": "7a1d0c2e-0000-4000-8000-0000000000b2",
+            "id": "req-1",
+            "lease_id": "7a1d0c2e-0000-4000-8000-0000000000f1",
+            "type": "inspection.holder_proof.v1"
+          },
+          "signature": "9X9/PrfXaN3A6mD5usFZPpmy/ixvB0zh6YjvIkyhGXtx6soTpmUGrQDyXwpKfsoRvZLR9jE0S2L/AwtMEpmnAw=="
+        },
+        "record": "database.rows.read",
+        "source": "site-a"
+      }
+    }
+  ],
+  "digest_rule": "sha256 over operation, audience, record, source and the decoded content, each prefixed by its 8-byte big-endian length",
+  "lease": {
+    "allocation": {
+      "allocation_id": "7a1d0c2e-0000-4000-8000-0000000000a2",
+      "cap_calls": 5,
+      "cap_usd_micros": 50000,
+      "parent_allocation_id": "7a1d0c2e-0000-4000-8000-0000000000a1"
+    },
+    "anchor": "tpm",
+    "approved_by": "7a1d0c2e-0000-4000-8000-0000000000c1",
+    "audience": "site-a-tools",
+    "audit_required": true,
+    "edge_digest": "761f84683c3e6eb5cb1f3eb49edfc76b3cbc83f135e08f0edd7c1d0b8a215725",
+    "enforcer": "7a1d0c2e-0000-4000-8000-0000000000d1",
+    "enforcer_key": "XiEsCYDks5/AlyETSqAhCTdO39JgwNPQPLUByNZUV6k=",
+    "epoch": 1,
+    "expires": 1797428800000,
+    "hold": {
+      "calls": 5,
+      "usd_micros": 0
+    },
+    "holder": "7a1d0c2e-0000-4000-8000-0000000000b2",
+    "holder_key": "F8t5+ytBIPKx7GXkGY1uCLKOgT/rAeSkAIObheGAgM4=",
+    "id": "7a1d0c2e-0000-4000-8000-0000000000f1",
+    "issued_at": 1797400000000,
+    "issuer_key_id": "24aa2a5589edcb57",
+    "monitor_key": "SAdaWX5yGhVuLgeZ3lzAxTJNxufq8c3UYlCGjsUyFd0=",
+    "not_before": 1797400000000,
+    "offline_policy": {
+      "digest": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
+      "model": "",
+      "officer": "",
+      "pins": {
+        "database.rows.read": {
+          "connector": "mcp:records-db",
+          "destination": "https://records.site-a.test:443/mcp",
+          "schema_digest": "68fd253fc4ee80a44280bc26fc246191094c4ae1656f756cbb03a17803ac1876"
+        },
+        "ticket.create": {
+          "connector": "mcp:ticket-desk",
+          "destination": "https://tickets.site-a.test:443/mcp",
+          "schema_digest": "c9eddc0856509c0fcc184457176e2af6ffb532e0753037f217d0351a2666b8d3"
+        }
+      },
+      "provider": "",
+      "rules": [
+        {
+          "action": "allow",
+          "condition": {
+            "any": [
+              {
+                "field": "action.name",
+                "op": "eq",
+                "value": "database.rows.read"
+              },
+              {
+                "field": "action.name",
+                "op": "eq",
+                "value": "ticket.create"
+              }
+            ]
+          },
+          "index": 0
+        },
+        {
+          "action": "deny",
+          "condition": {
+            "field": "action.attributes.trusted_facts.row_limit",
+            "op": "gt",
+            "value": 50
+          },
+          "index": 1
+        },
+        {
+          "action": "throttle",
+          "condition": {
+            "field": "action.name",
+            "op": "eq",
+            "value": "ticket.create"
+          },
+          "index": 2,
+          "limit": 2,
+          "window_ms": 60000
+        },
+        {
+          "action": "review",
+          "condition": {
+            "field": "action.attributes.trusted_facts.table",
+            "op": "eq",
+            "value": "payroll"
+          },
+          "index": 3
+        }
+      ],
+      "schemas": {
+        "database.rows.read": {
+          "additionalProperties": false,
+          "properties": {
+            "row_limit": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "table": {
+              "enum": [
+                "orders",
+                "payroll"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "table",
+            "row_limit"
+          ],
+          "type": "object"
+        },
+        "ticket.create": {
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "title"
+          ],
+          "type": "object"
+        }
+      },
+      "version": "keel-offline-policy-v2"
+    },
+    "operation": "tool.call",
+    "policy": "d7863f111bb745b3f644ad89ff9e236e47d8e6f0ec1001c96ca2362dd735d704",
+    "policy_source_version": null,
+    "prices_usd_micros": {
+      "database.rows.read": 0,
+      "ticket.create": 0
+    },
+    "project": "7a1d0c2e-0000-4000-8000-000000000001",
+    "records": [
+      "database.rows.read",
+      "ticket.create"
+    ],
+    "review_required": false,
+    "service_key": "6yzxO/euOl9hQWih+wknLTl3HsS4UjcngV5GbK+O4WM=",
+    "site": "site-a",
+    "sources": [
+      "site-a"
+    ],
+    "type": "inspection.lease.v2",
+    "uses": 5
+  }
+}

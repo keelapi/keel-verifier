@@ -473,3 +473,35 @@ def test_keel_review_matches_a_named_principal_and_relies_on_keel_for_groups(
             _approval_key_or_transition(body, args, result, [])
         assert exc.value.code == "REVIEW_TRANSITION_INELIGIBLE"
         assert result["verified_assurance"]["quorum"] == 0
+
+
+def test_mode_line_sits_directly_under_the_decision_line(capsys):
+    from keel_verifier.permit_presentation import render_evidence_contract
+
+    report = invoke(capsys, FIXTURES / "verified/permit.json")
+    lines = render_evidence_contract(report, {}).splitlines()
+    decision = next(index for index, line in enumerate(lines) if line.startswith("Decision "))
+    assert lines[decision].endswith(" · Attested by Keel")
+    assert lines[decision + 1] == "Mode       Online"
+    assert "  Revocation: current status unknown" in lines
+    assert not any("Revocation: unknown offline" in line for line in lines)
+
+
+def test_failed_view_names_the_mode_and_current_revocation_status(capsys):
+    from keel_verifier.permit_presentation import render_evidence_contract
+
+    report = invoke(capsys, FIXTURES / "verified/permit.json")
+    report["artifact"]["permit_evidence"] = {}
+    lines = render_evidence_contract(report, {}).splitlines()
+    decision = lines.index("Decision   Signed decision not established.")
+    assert lines[decision + 1] == "Mode       Online"
+    assert "  Revocation: current status unknown" in lines
+
+
+def test_legacy_binding_says_its_decision_context_was_not_recorded(capsys):
+    from keel_verifier.permit_presentation import render_evidence_contract
+
+    report = invoke(capsys, FIXTURES / "verified/permit.json")
+    lines = render_evidence_contract(report, {}).splitlines()
+    mode = lines.index("Mode       Online")
+    assert lines[mode + 1] == "  Context  Online binding verified. Decision context was not recorded."

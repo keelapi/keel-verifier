@@ -1,0 +1,2205 @@
+{
+  "version": "keel.permit_decision_context_vectors.v2",
+  "description": "Golden vectors for permit-decision-context-v2. Every Permit, online and offline, carries a signed decision_context. Offline decisions are offline_observation records and never authorize anything online. expected is valid or invalid against the named schema; not_recorded marks a record with no context block, which no schema validates.",
+  "vectors": [
+    {
+      "id": "online-v10-allow",
+      "schema": "permit-decision-context-v2",
+      "expected": "valid",
+      "note": "Online Permit (binding v10) allowed within policy by the hosted service. Credential class unknown: hosted production does not imply live credentials.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "authorization",
+        "mode": "online",
+        "evaluated_by": {
+          "kind": "hosted_service",
+          "deployment": "prod-us-1"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "production",
+            "reported_by": "issuer"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "issuer"
+          },
+          "credential_class": {
+            "value": "unknown",
+            "reported_by": "issuer"
+          }
+        },
+        "authority": {
+          "kind": "keel_decision_signature",
+          "reference": "enclosing_permit",
+          "issuer": "keel-api",
+          "key_id": "keel-permit-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "decision_time",
+            "decided_at": "2026-12-17T14:02:11.482Z"
+          },
+          "recorded_at": "2026-12-17T14:02:11.519Z"
+        },
+        "connection": {
+          "path": "hosted"
+        },
+        "software": {
+          "component": "hosted_decision_service",
+          "version": "2026.12.3",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "assurance": "self_reported",
+          "reported_by": "issuer"
+        },
+        "status": {
+          "disposition": "allow",
+          "effective_result": "allowed",
+          "accounting": "counted"
+        },
+        "approval": {
+          "source": "within_policy"
+        }
+      }
+    },
+    {
+      "id": "online-deny",
+      "schema": "permit-decision-context-v2",
+      "expected": "valid",
+      "note": "Online refusal. Same authority and evaluator as an allow; record_purpose stays authorization.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "authorization",
+        "mode": "online",
+        "evaluated_by": {
+          "kind": "hosted_service",
+          "deployment": "prod-us-1"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "production",
+            "reported_by": "issuer"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "issuer"
+          },
+          "credential_class": {
+            "value": "unknown",
+            "reported_by": "issuer"
+          }
+        },
+        "authority": {
+          "kind": "keel_decision_signature",
+          "reference": "enclosing_permit",
+          "issuer": "keel-api",
+          "key_id": "keel-permit-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "decision_time",
+            "decided_at": "2026-12-17T14:02:11.482Z"
+          },
+          "recorded_at": "2026-12-17T14:02:11.519Z"
+        },
+        "connection": {
+          "path": "hosted"
+        },
+        "software": {
+          "component": "hosted_decision_service",
+          "version": "2026.12.3",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "assurance": "self_reported",
+          "reported_by": "issuer"
+        },
+        "status": {
+          "disposition": "deny",
+          "effective_result": "refused",
+          "reason": "tool_not_permitted",
+          "accounting": "not_counted"
+        },
+        "approval": {
+          "source": "refused"
+        }
+      }
+    },
+    {
+      "id": "online-reviewed-allow",
+      "schema": "permit-decision-context-v2",
+      "expected": "valid",
+      "note": "Policy answered review; a Keel reviewer approved in the dashboard. Original disposition and approval source are both preserved.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "authorization",
+        "mode": "online",
+        "evaluated_by": {
+          "kind": "hosted_service",
+          "deployment": "prod-us-1"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "production",
+            "reported_by": "issuer"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "issuer"
+          },
+          "credential_class": {
+            "value": "unknown",
+            "reported_by": "issuer"
+          }
+        },
+        "authority": {
+          "kind": "keel_decision_signature",
+          "reference": "enclosing_permit",
+          "issuer": "keel-api",
+          "key_id": "keel-permit-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "decision_time",
+            "decided_at": "2026-12-17T14:02:11.482Z"
+          },
+          "recorded_at": "2026-12-17T14:09:40.211Z"
+        },
+        "connection": {
+          "path": "hosted"
+        },
+        "software": {
+          "component": "hosted_decision_service",
+          "version": "2026.12.3",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "assurance": "self_reported",
+          "reported_by": "issuer"
+        },
+        "status": {
+          "disposition": "review",
+          "effective_result": "allowed",
+          "reason": "amount_over_threshold",
+          "accounting": "counted"
+        },
+        "approval": {
+          "source": "keel_dashboard",
+          "reviewed_at": "2026-12-17T14:09:40Z"
+        }
+      }
+    },
+    {
+      "id": "online-pending-review",
+      "schema": "permit-decision-context-v2",
+      "expected": "valid",
+      "note": "Review requested and not yet answered at recording. Approval later is separate dated evidence; this block never changes.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "authorization",
+        "mode": "online",
+        "evaluated_by": {
+          "kind": "hosted_service",
+          "deployment": "prod-us-1"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "production",
+            "reported_by": "issuer"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "issuer"
+          },
+          "credential_class": {
+            "value": "unknown",
+            "reported_by": "issuer"
+          }
+        },
+        "authority": {
+          "kind": "keel_decision_signature",
+          "reference": "enclosing_permit",
+          "issuer": "keel-api",
+          "key_id": "keel-permit-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "decision_time",
+            "decided_at": "2026-12-17T14:02:11.482Z"
+          },
+          "recorded_at": "2026-12-17T14:02:11.519Z"
+        },
+        "connection": {
+          "path": "hosted"
+        },
+        "software": {
+          "component": "hosted_decision_service",
+          "version": "2026.12.3",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "assurance": "self_reported",
+          "reported_by": "issuer"
+        },
+        "status": {
+          "disposition": "review",
+          "effective_result": "pending_review",
+          "reason": "amount_over_threshold"
+        },
+        "approval": {
+          "source": "awaiting_keel_review"
+        }
+      }
+    },
+    {
+      "id": "offline-allow",
+      "schema": "permit-decision-context-v2",
+      "expected": "valid",
+      "note": "Site enforcer allowed under a Keel-signed lease. Offline observation: evidence of the site's answer, never online authority. Execution unchecked.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "offline_observation",
+        "mode": "offline",
+        "evaluated_by": {
+          "kind": "site_enforcer",
+          "enforcer_id": "enf_01JF8Q2W",
+          "site": "plant-north"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "unknown",
+            "reported_by": "site"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "site"
+          },
+          "credential_class": {
+            "value": "not_applicable",
+            "reported_by": "site"
+          }
+        },
+        "authority": {
+          "kind": "keel_signed_lease",
+          "reference": {
+            "lease_id": "lease_01JF8Q4K",
+            "lease_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "lease_epoch": 3
+          },
+          "issuer": "keel-api",
+          "key_id": "keel-lease-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "site_reported_bounds",
+            "not_before": "2026-12-17T09:14:02Z",
+            "not_after": "2026-12-17T09:14:03Z",
+            "reported_by": "site",
+            "clock_source": "site_clock_with_signed_floor"
+          },
+          "recorded_at": "2026-12-17T16:40:55.004Z"
+        },
+        "connection": {
+          "path": "lease",
+          "last_contact": {
+            "status": "known",
+            "at": "2026-12-17T08:51:30Z",
+            "clock_source": "keel_signed_response"
+          }
+        },
+        "anchor": {
+          "kind": "file"
+        },
+        "software": {
+          "component": "site_enforcer",
+          "version": "0.9.2",
+          "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "assurance": "self_reported",
+          "reported_by": "site"
+        },
+        "status": {
+          "disposition": "allow",
+          "effective_result": "allowed_by_site_under_lease",
+          "accounting": "counted"
+        },
+        "approval": {
+          "source": "within_lease"
+        }
+      }
+    },
+    {
+      "id": "offline-deny",
+      "schema": "permit-decision-context-v2",
+      "expected": "valid",
+      "note": "Site refused the tool request. Reason preserved.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "offline_observation",
+        "mode": "offline",
+        "evaluated_by": {
+          "kind": "site_enforcer",
+          "enforcer_id": "enf_01JF8Q2W",
+          "site": "plant-north"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "unknown",
+            "reported_by": "site"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "site"
+          },
+          "credential_class": {
+            "value": "not_applicable",
+            "reported_by": "site"
+          }
+        },
+        "authority": {
+          "kind": "keel_signed_lease",
+          "reference": {
+            "lease_id": "lease_01JF8Q4K",
+            "lease_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "lease_epoch": 3
+          },
+          "issuer": "keel-api",
+          "key_id": "keel-lease-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "site_reported_bounds",
+            "not_before": "2026-12-17T09:14:02Z",
+            "not_after": "2026-12-17T09:14:03Z",
+            "reported_by": "site",
+            "clock_source": "site_clock_with_signed_floor"
+          },
+          "recorded_at": "2026-12-17T16:40:55.004Z"
+        },
+        "connection": {
+          "path": "lease",
+          "last_contact": {
+            "status": "known",
+            "at": "2026-12-17T08:51:30Z",
+            "clock_source": "keel_signed_response"
+          }
+        },
+        "anchor": {
+          "kind": "file"
+        },
+        "software": {
+          "component": "site_enforcer",
+          "version": "0.9.2",
+          "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "assurance": "self_reported",
+          "reported_by": "site"
+        },
+        "status": {
+          "disposition": "deny",
+          "effective_result": "refused_by_site",
+          "reason": "tool_not_permitted",
+          "accounting": "not_counted"
+        },
+        "approval": {
+          "source": "refused"
+        }
+      }
+    },
+    {
+      "id": "offline-review-refused-offline",
+      "schema": "permit-decision-context-v2",
+      "expected": "valid",
+      "note": "Policy answered review offline: refused offline; human approval requires a new online request. Decision time and last contact unknown.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "offline_observation",
+        "mode": "offline",
+        "evaluated_by": {
+          "kind": "site_enforcer",
+          "enforcer_id": "enf_01JF8Q2W",
+          "site": "plant-north"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "unknown",
+            "reported_by": "site"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "site"
+          },
+          "credential_class": {
+            "value": "not_applicable",
+            "reported_by": "site"
+          }
+        },
+        "authority": {
+          "kind": "keel_signed_lease",
+          "reference": {
+            "lease_id": "lease_01JF8Q4K",
+            "lease_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "lease_epoch": 3
+          },
+          "issuer": "keel-api",
+          "key_id": "keel-lease-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "unknown"
+          },
+          "recorded_at": "2026-12-17T16:40:55.004Z"
+        },
+        "connection": {
+          "path": "lease",
+          "last_contact": {
+            "status": "unknown"
+          }
+        },
+        "anchor": {
+          "kind": "file"
+        },
+        "software": {
+          "component": "site_enforcer",
+          "version": "0.9.2",
+          "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "assurance": "self_reported",
+          "reported_by": "site"
+        },
+        "status": {
+          "disposition": "review",
+          "effective_result": "refused_offline",
+          "reason": "pending",
+          "accounting": "not_counted"
+        },
+        "approval": {
+          "source": "refused"
+        }
+      }
+    },
+    {
+      "id": "offline-throttle-refused-offline",
+      "schema": "permit-decision-context-v2",
+      "expected": "valid",
+      "note": "Rate rule refused offline. last_contact omitted, which is allowed.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "offline_observation",
+        "mode": "offline",
+        "evaluated_by": {
+          "kind": "site_enforcer",
+          "enforcer_id": "enf_01JF8Q2W",
+          "site": "plant-north"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "unknown",
+            "reported_by": "site"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "site"
+          },
+          "credential_class": {
+            "value": "not_applicable",
+            "reported_by": "site"
+          }
+        },
+        "authority": {
+          "kind": "keel_signed_lease",
+          "reference": {
+            "lease_id": "lease_01JF8Q4K",
+            "lease_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "lease_epoch": 3
+          },
+          "issuer": "keel-api",
+          "key_id": "keel-lease-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "site_reported_bounds",
+            "not_before": "2026-12-17T09:14:02Z",
+            "not_after": "2026-12-17T09:14:03Z",
+            "reported_by": "site",
+            "clock_source": "site_clock_with_signed_floor"
+          },
+          "recorded_at": "2026-12-17T16:40:55.004Z"
+        },
+        "connection": {
+          "path": "lease"
+        },
+        "anchor": {
+          "kind": "file"
+        },
+        "software": {
+          "component": "site_enforcer",
+          "version": "0.9.2",
+          "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "assurance": "self_reported",
+          "reported_by": "site"
+        },
+        "status": {
+          "disposition": "throttle",
+          "effective_result": "refused_offline",
+          "reason": "rate_exceeded",
+          "accounting": "not_counted"
+        },
+        "approval": {
+          "source": "refused"
+        }
+      }
+    },
+    {
+      "id": "offline-allow-accounted-at-close",
+      "schema": "permit-decision-context-v2",
+      "expected": "valid",
+      "note": "Valid late history after close-unreported: original outcome, already accounted for at close.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "offline_observation",
+        "mode": "offline",
+        "evaluated_by": {
+          "kind": "site_enforcer",
+          "enforcer_id": "enf_01JF8Q2W",
+          "site": "plant-north"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "unknown",
+            "reported_by": "site"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "site"
+          },
+          "credential_class": {
+            "value": "not_applicable",
+            "reported_by": "site"
+          }
+        },
+        "authority": {
+          "kind": "keel_signed_lease",
+          "reference": {
+            "lease_id": "lease_01JF8Q4K",
+            "lease_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "lease_epoch": 3
+          },
+          "issuer": "keel-api",
+          "key_id": "keel-lease-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "site_reported_bounds",
+            "not_before": "2026-12-17T09:14:02Z",
+            "not_after": "2026-12-17T09:14:03Z",
+            "reported_by": "site",
+            "clock_source": "site_clock_with_signed_floor"
+          },
+          "recorded_at": "2026-12-17T16:40:55.004Z"
+        },
+        "connection": {
+          "path": "lease",
+          "last_contact": {
+            "status": "known",
+            "at": "2026-12-17T08:51:30Z",
+            "clock_source": "keel_signed_response"
+          }
+        },
+        "anchor": {
+          "kind": "file"
+        },
+        "software": {
+          "component": "site_enforcer",
+          "version": "0.9.2",
+          "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "assurance": "self_reported",
+          "reported_by": "site"
+        },
+        "status": {
+          "disposition": "allow",
+          "effective_result": "allowed_by_site_under_lease",
+          "accounting": "accounted_at_close"
+        },
+        "approval": {
+          "source": "within_lease"
+        }
+      }
+    },
+    {
+      "id": "legacy-v1-offline-context-preserved",
+      "schema": "permit-decision-context-v1",
+      "expected": "valid",
+      "note": "Older offline context still validates against v1, unchanged. Its fields are not new evidence.",
+      "document": {
+        "mode": "offline",
+        "approval": "within_lease",
+        "site": "plant-north",
+        "enforcer_id": "enf_01JF8Q2W",
+        "lease_id": "lease_01JF8Q4K",
+        "lease_signed_at": 1766000000,
+        "link_down_since": 1766001000
+      }
+    },
+    {
+      "id": "legacy-no-context",
+      "schema": null,
+      "expected": "not_recorded",
+      "note": "Valid legacy online binding with no context block. Readers report: Online binding verified. Decision context was not recorded. Never infer online mode, never add context retroactively. An unsigned legacy record or unrecognized type reports unknown.",
+      "document": null
+    },
+    {
+      "id": "invalid-link-down-since-top-level",
+      "schema": "permit-decision-context-v2",
+      "expected": "invalid",
+      "note": "link_down_since is not a v2 field: nothing can establish it.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "offline_observation",
+        "mode": "offline",
+        "evaluated_by": {
+          "kind": "site_enforcer",
+          "enforcer_id": "enf_01JF8Q2W",
+          "site": "plant-north"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "unknown",
+            "reported_by": "site"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "site"
+          },
+          "credential_class": {
+            "value": "not_applicable",
+            "reported_by": "site"
+          }
+        },
+        "authority": {
+          "kind": "keel_signed_lease",
+          "reference": {
+            "lease_id": "lease_01JF8Q4K",
+            "lease_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "lease_epoch": 3
+          },
+          "issuer": "keel-api",
+          "key_id": "keel-lease-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "site_reported_bounds",
+            "not_before": "2026-12-17T09:14:02Z",
+            "not_after": "2026-12-17T09:14:03Z",
+            "reported_by": "site",
+            "clock_source": "site_clock_with_signed_floor"
+          },
+          "recorded_at": "2026-12-17T16:40:55.004Z"
+        },
+        "connection": {
+          "path": "lease",
+          "last_contact": {
+            "status": "known",
+            "at": "2026-12-17T08:51:30Z",
+            "clock_source": "keel_signed_response"
+          }
+        },
+        "anchor": {
+          "kind": "file"
+        },
+        "software": {
+          "component": "site_enforcer",
+          "version": "0.9.2",
+          "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "assurance": "self_reported",
+          "reported_by": "site"
+        },
+        "status": {
+          "disposition": "allow",
+          "effective_result": "allowed_by_site_under_lease",
+          "accounting": "counted"
+        },
+        "approval": {
+          "source": "within_lease"
+        },
+        "link_down_since": "2026-12-17T08:52:00Z"
+      }
+    },
+    {
+      "id": "invalid-link-down-since-in-connection",
+      "schema": "permit-decision-context-v2",
+      "expected": "invalid",
+      "note": "link_down_since is not allowed inside connection either.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "offline_observation",
+        "mode": "offline",
+        "evaluated_by": {
+          "kind": "site_enforcer",
+          "enforcer_id": "enf_01JF8Q2W",
+          "site": "plant-north"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "unknown",
+            "reported_by": "site"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "site"
+          },
+          "credential_class": {
+            "value": "not_applicable",
+            "reported_by": "site"
+          }
+        },
+        "authority": {
+          "kind": "keel_signed_lease",
+          "reference": {
+            "lease_id": "lease_01JF8Q4K",
+            "lease_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "lease_epoch": 3
+          },
+          "issuer": "keel-api",
+          "key_id": "keel-lease-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "site_reported_bounds",
+            "not_before": "2026-12-17T09:14:02Z",
+            "not_after": "2026-12-17T09:14:03Z",
+            "reported_by": "site",
+            "clock_source": "site_clock_with_signed_floor"
+          },
+          "recorded_at": "2026-12-17T16:40:55.004Z"
+        },
+        "connection": {
+          "path": "lease",
+          "last_contact": {
+            "status": "known",
+            "at": "2026-12-17T08:51:30Z",
+            "clock_source": "keel_signed_response"
+          },
+          "link_down_since": "2026-12-17T08:52:00Z"
+        },
+        "anchor": {
+          "kind": "file"
+        },
+        "software": {
+          "component": "site_enforcer",
+          "version": "0.9.2",
+          "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "assurance": "self_reported",
+          "reported_by": "site"
+        },
+        "status": {
+          "disposition": "allow",
+          "effective_result": "allowed_by_site_under_lease",
+          "accounting": "counted"
+        },
+        "approval": {
+          "source": "within_lease"
+        }
+      }
+    },
+    {
+      "id": "invalid-offline-without-lease-authority",
+      "schema": "permit-decision-context-v2",
+      "expected": "invalid",
+      "note": "An offline observation must rest on a Keel-signed lease, not a decision signature.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "offline_observation",
+        "mode": "offline",
+        "evaluated_by": {
+          "kind": "site_enforcer",
+          "enforcer_id": "enf_01JF8Q2W",
+          "site": "plant-north"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "unknown",
+            "reported_by": "site"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "site"
+          },
+          "credential_class": {
+            "value": "not_applicable",
+            "reported_by": "site"
+          }
+        },
+        "authority": {
+          "kind": "keel_decision_signature",
+          "reference": "enclosing_permit",
+          "issuer": "keel-api",
+          "key_id": "keel-permit-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "site_reported_bounds",
+            "not_before": "2026-12-17T09:14:02Z",
+            "not_after": "2026-12-17T09:14:03Z",
+            "reported_by": "site",
+            "clock_source": "site_clock_with_signed_floor"
+          },
+          "recorded_at": "2026-12-17T16:40:55.004Z"
+        },
+        "connection": {
+          "path": "lease",
+          "last_contact": {
+            "status": "known",
+            "at": "2026-12-17T08:51:30Z",
+            "clock_source": "keel_signed_response"
+          }
+        },
+        "anchor": {
+          "kind": "file"
+        },
+        "software": {
+          "component": "site_enforcer",
+          "version": "0.9.2",
+          "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "assurance": "self_reported",
+          "reported_by": "site"
+        },
+        "status": {
+          "disposition": "allow",
+          "effective_result": "allowed_by_site_under_lease",
+          "accounting": "counted"
+        },
+        "approval": {
+          "source": "within_lease"
+        }
+      }
+    },
+    {
+      "id": "invalid-offline-without-anchor",
+      "schema": "permit-decision-context-v2",
+      "expected": "invalid",
+      "note": "Offline records name their anchor.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "offline_observation",
+        "mode": "offline",
+        "evaluated_by": {
+          "kind": "site_enforcer",
+          "enforcer_id": "enf_01JF8Q2W",
+          "site": "plant-north"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "unknown",
+            "reported_by": "site"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "site"
+          },
+          "credential_class": {
+            "value": "not_applicable",
+            "reported_by": "site"
+          }
+        },
+        "authority": {
+          "kind": "keel_signed_lease",
+          "reference": {
+            "lease_id": "lease_01JF8Q4K",
+            "lease_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "lease_epoch": 3
+          },
+          "issuer": "keel-api",
+          "key_id": "keel-lease-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "site_reported_bounds",
+            "not_before": "2026-12-17T09:14:02Z",
+            "not_after": "2026-12-17T09:14:03Z",
+            "reported_by": "site",
+            "clock_source": "site_clock_with_signed_floor"
+          },
+          "recorded_at": "2026-12-17T16:40:55.004Z"
+        },
+        "connection": {
+          "path": "lease",
+          "last_contact": {
+            "status": "known",
+            "at": "2026-12-17T08:51:30Z",
+            "clock_source": "keel_signed_response"
+          }
+        },
+        "software": {
+          "component": "site_enforcer",
+          "version": "0.9.2",
+          "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "assurance": "self_reported",
+          "reported_by": "site"
+        },
+        "status": {
+          "disposition": "allow",
+          "effective_result": "allowed_by_site_under_lease",
+          "accounting": "counted"
+        },
+        "approval": {
+          "source": "within_lease"
+        }
+      }
+    },
+    {
+      "id": "invalid-online-with-anchor",
+      "schema": "permit-decision-context-v2",
+      "expected": "invalid",
+      "note": "Anchor is offline only.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "authorization",
+        "mode": "online",
+        "evaluated_by": {
+          "kind": "hosted_service",
+          "deployment": "prod-us-1"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "production",
+            "reported_by": "issuer"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "issuer"
+          },
+          "credential_class": {
+            "value": "unknown",
+            "reported_by": "issuer"
+          }
+        },
+        "authority": {
+          "kind": "keel_decision_signature",
+          "reference": "enclosing_permit",
+          "issuer": "keel-api",
+          "key_id": "keel-permit-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "decision_time",
+            "decided_at": "2026-12-17T14:02:11.482Z"
+          },
+          "recorded_at": "2026-12-17T14:02:11.519Z"
+        },
+        "connection": {
+          "path": "hosted"
+        },
+        "software": {
+          "component": "hosted_decision_service",
+          "version": "2026.12.3",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "assurance": "self_reported",
+          "reported_by": "issuer"
+        },
+        "status": {
+          "disposition": "allow",
+          "effective_result": "allowed",
+          "accounting": "counted"
+        },
+        "approval": {
+          "source": "within_policy"
+        },
+        "anchor": {
+          "kind": "file"
+        }
+      }
+    },
+    {
+      "id": "invalid-offline-purpose-authorization",
+      "schema": "permit-decision-context-v2",
+      "expected": "invalid",
+      "note": "An offline decision can never be an authorization record.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "authorization",
+        "mode": "offline",
+        "evaluated_by": {
+          "kind": "site_enforcer",
+          "enforcer_id": "enf_01JF8Q2W",
+          "site": "plant-north"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "unknown",
+            "reported_by": "site"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "site"
+          },
+          "credential_class": {
+            "value": "not_applicable",
+            "reported_by": "site"
+          }
+        },
+        "authority": {
+          "kind": "keel_signed_lease",
+          "reference": {
+            "lease_id": "lease_01JF8Q4K",
+            "lease_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "lease_epoch": 3
+          },
+          "issuer": "keel-api",
+          "key_id": "keel-lease-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "site_reported_bounds",
+            "not_before": "2026-12-17T09:14:02Z",
+            "not_after": "2026-12-17T09:14:03Z",
+            "reported_by": "site",
+            "clock_source": "site_clock_with_signed_floor"
+          },
+          "recorded_at": "2026-12-17T16:40:55.004Z"
+        },
+        "connection": {
+          "path": "lease",
+          "last_contact": {
+            "status": "known",
+            "at": "2026-12-17T08:51:30Z",
+            "clock_source": "keel_signed_response"
+          }
+        },
+        "anchor": {
+          "kind": "file"
+        },
+        "software": {
+          "component": "site_enforcer",
+          "version": "0.9.2",
+          "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "assurance": "self_reported",
+          "reported_by": "site"
+        },
+        "status": {
+          "disposition": "allow",
+          "effective_result": "allowed_by_site_under_lease",
+          "accounting": "counted"
+        },
+        "approval": {
+          "source": "within_lease"
+        }
+      }
+    },
+    {
+      "id": "invalid-online-purpose-observation",
+      "schema": "permit-decision-context-v2",
+      "expected": "invalid",
+      "note": "offline_observation requires mode offline.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "offline_observation",
+        "mode": "online",
+        "evaluated_by": {
+          "kind": "hosted_service",
+          "deployment": "prod-us-1"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "production",
+            "reported_by": "issuer"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "issuer"
+          },
+          "credential_class": {
+            "value": "unknown",
+            "reported_by": "issuer"
+          }
+        },
+        "authority": {
+          "kind": "keel_decision_signature",
+          "reference": "enclosing_permit",
+          "issuer": "keel-api",
+          "key_id": "keel-permit-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "decision_time",
+            "decided_at": "2026-12-17T14:02:11.482Z"
+          },
+          "recorded_at": "2026-12-17T14:02:11.519Z"
+        },
+        "connection": {
+          "path": "hosted"
+        },
+        "software": {
+          "component": "hosted_decision_service",
+          "version": "2026.12.3",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "assurance": "self_reported",
+          "reported_by": "issuer"
+        },
+        "status": {
+          "disposition": "allow",
+          "effective_result": "allowed",
+          "accounting": "counted"
+        },
+        "approval": {
+          "source": "within_policy"
+        }
+      }
+    },
+    {
+      "id": "invalid-offline-environment-reported-by-issuer",
+      "schema": "permit-decision-context-v2",
+      "expected": "invalid",
+      "note": "Offline environment is reported by the site.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "offline_observation",
+        "mode": "offline",
+        "evaluated_by": {
+          "kind": "site_enforcer",
+          "enforcer_id": "enf_01JF8Q2W",
+          "site": "plant-north"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "unknown",
+            "reported_by": "site"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "issuer"
+          },
+          "credential_class": {
+            "value": "not_applicable",
+            "reported_by": "site"
+          }
+        },
+        "authority": {
+          "kind": "keel_signed_lease",
+          "reference": {
+            "lease_id": "lease_01JF8Q4K",
+            "lease_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "lease_epoch": 3
+          },
+          "issuer": "keel-api",
+          "key_id": "keel-lease-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "site_reported_bounds",
+            "not_before": "2026-12-17T09:14:02Z",
+            "not_after": "2026-12-17T09:14:03Z",
+            "reported_by": "site",
+            "clock_source": "site_clock_with_signed_floor"
+          },
+          "recorded_at": "2026-12-17T16:40:55.004Z"
+        },
+        "connection": {
+          "path": "lease",
+          "last_contact": {
+            "status": "known",
+            "at": "2026-12-17T08:51:30Z",
+            "clock_source": "keel_signed_response"
+          }
+        },
+        "anchor": {
+          "kind": "file"
+        },
+        "software": {
+          "component": "site_enforcer",
+          "version": "0.9.2",
+          "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "assurance": "self_reported",
+          "reported_by": "site"
+        },
+        "status": {
+          "disposition": "allow",
+          "effective_result": "allowed_by_site_under_lease",
+          "accounting": "counted"
+        },
+        "approval": {
+          "source": "within_lease"
+        }
+      }
+    },
+    {
+      "id": "invalid-offline-decision-time-exact",
+      "schema": "permit-decision-context-v2",
+      "expected": "invalid",
+      "note": "A site cannot state an exact Keel decision time; it reports bounds or unknown.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "offline_observation",
+        "mode": "offline",
+        "evaluated_by": {
+          "kind": "site_enforcer",
+          "enforcer_id": "enf_01JF8Q2W",
+          "site": "plant-north"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "unknown",
+            "reported_by": "site"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "site"
+          },
+          "credential_class": {
+            "value": "not_applicable",
+            "reported_by": "site"
+          }
+        },
+        "authority": {
+          "kind": "keel_signed_lease",
+          "reference": {
+            "lease_id": "lease_01JF8Q4K",
+            "lease_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "lease_epoch": 3
+          },
+          "issuer": "keel-api",
+          "key_id": "keel-lease-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "decision_time",
+            "decided_at": "2026-12-17T09:14:02Z"
+          },
+          "recorded_at": "2026-12-17T16:40:55.004Z"
+        },
+        "connection": {
+          "path": "lease",
+          "last_contact": {
+            "status": "known",
+            "at": "2026-12-17T08:51:30Z",
+            "clock_source": "keel_signed_response"
+          }
+        },
+        "anchor": {
+          "kind": "file"
+        },
+        "software": {
+          "component": "site_enforcer",
+          "version": "0.9.2",
+          "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "assurance": "self_reported",
+          "reported_by": "site"
+        },
+        "status": {
+          "disposition": "allow",
+          "effective_result": "allowed_by_site_under_lease",
+          "accounting": "counted"
+        },
+        "approval": {
+          "source": "within_lease"
+        }
+      }
+    },
+    {
+      "id": "invalid-offline-bounds-empty",
+      "schema": "permit-decision-context-v2",
+      "expected": "invalid",
+      "note": "Site-reported bounds carry at least one bound; otherwise use unknown.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "offline_observation",
+        "mode": "offline",
+        "evaluated_by": {
+          "kind": "site_enforcer",
+          "enforcer_id": "enf_01JF8Q2W",
+          "site": "plant-north"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "unknown",
+            "reported_by": "site"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "site"
+          },
+          "credential_class": {
+            "value": "not_applicable",
+            "reported_by": "site"
+          }
+        },
+        "authority": {
+          "kind": "keel_signed_lease",
+          "reference": {
+            "lease_id": "lease_01JF8Q4K",
+            "lease_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "lease_epoch": 3
+          },
+          "issuer": "keel-api",
+          "key_id": "keel-lease-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "site_reported_bounds",
+            "reported_by": "site",
+            "clock_source": "site_clock_with_signed_floor"
+          },
+          "recorded_at": "2026-12-17T16:40:55.004Z"
+        },
+        "connection": {
+          "path": "lease",
+          "last_contact": {
+            "status": "known",
+            "at": "2026-12-17T08:51:30Z",
+            "clock_source": "keel_signed_response"
+          }
+        },
+        "anchor": {
+          "kind": "file"
+        },
+        "software": {
+          "component": "site_enforcer",
+          "version": "0.9.2",
+          "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "assurance": "self_reported",
+          "reported_by": "site"
+        },
+        "status": {
+          "disposition": "allow",
+          "effective_result": "allowed_by_site_under_lease",
+          "accounting": "counted"
+        },
+        "approval": {
+          "source": "within_lease"
+        }
+      }
+    },
+    {
+      "id": "invalid-online-last-contact",
+      "schema": "permit-decision-context-v2",
+      "expected": "invalid",
+      "note": "last_contact describes a site, not the hosted path.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "authorization",
+        "mode": "online",
+        "evaluated_by": {
+          "kind": "hosted_service",
+          "deployment": "prod-us-1"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "production",
+            "reported_by": "issuer"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "issuer"
+          },
+          "credential_class": {
+            "value": "unknown",
+            "reported_by": "issuer"
+          }
+        },
+        "authority": {
+          "kind": "keel_decision_signature",
+          "reference": "enclosing_permit",
+          "issuer": "keel-api",
+          "key_id": "keel-permit-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "decision_time",
+            "decided_at": "2026-12-17T14:02:11.482Z"
+          },
+          "recorded_at": "2026-12-17T14:02:11.519Z"
+        },
+        "connection": {
+          "path": "hosted",
+          "last_contact": {
+            "status": "unknown"
+          }
+        },
+        "software": {
+          "component": "hosted_decision_service",
+          "version": "2026.12.3",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "assurance": "self_reported",
+          "reported_by": "issuer"
+        },
+        "status": {
+          "disposition": "allow",
+          "effective_result": "allowed",
+          "accounting": "counted"
+        },
+        "approval": {
+          "source": "within_policy"
+        }
+      }
+    },
+    {
+      "id": "invalid-offline-review-allowed",
+      "schema": "permit-decision-context-v2",
+      "expected": "invalid",
+      "note": "Review offline is refused offline, never allowed.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "offline_observation",
+        "mode": "offline",
+        "evaluated_by": {
+          "kind": "site_enforcer",
+          "enforcer_id": "enf_01JF8Q2W",
+          "site": "plant-north"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "unknown",
+            "reported_by": "site"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "site"
+          },
+          "credential_class": {
+            "value": "not_applicable",
+            "reported_by": "site"
+          }
+        },
+        "authority": {
+          "kind": "keel_signed_lease",
+          "reference": {
+            "lease_id": "lease_01JF8Q4K",
+            "lease_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "lease_epoch": 3
+          },
+          "issuer": "keel-api",
+          "key_id": "keel-lease-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "unknown"
+          },
+          "recorded_at": "2026-12-17T16:40:55.004Z"
+        },
+        "connection": {
+          "path": "lease",
+          "last_contact": {
+            "status": "unknown"
+          }
+        },
+        "anchor": {
+          "kind": "file"
+        },
+        "software": {
+          "component": "site_enforcer",
+          "version": "0.9.2",
+          "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "assurance": "self_reported",
+          "reported_by": "site"
+        },
+        "status": {
+          "disposition": "review",
+          "effective_result": "allowed_by_site_under_lease",
+          "reason": "pending",
+          "accounting": "not_counted"
+        },
+        "approval": {
+          "source": "within_lease"
+        }
+      }
+    },
+    {
+      "id": "invalid-offline-keel-review-approval",
+      "schema": "permit-decision-context-v2",
+      "expected": "invalid",
+      "note": "No Keel review approval can happen offline.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "offline_observation",
+        "mode": "offline",
+        "evaluated_by": {
+          "kind": "site_enforcer",
+          "enforcer_id": "enf_01JF8Q2W",
+          "site": "plant-north"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "unknown",
+            "reported_by": "site"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "site"
+          },
+          "credential_class": {
+            "value": "not_applicable",
+            "reported_by": "site"
+          }
+        },
+        "authority": {
+          "kind": "keel_signed_lease",
+          "reference": {
+            "lease_id": "lease_01JF8Q4K",
+            "lease_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "lease_epoch": 3
+          },
+          "issuer": "keel-api",
+          "key_id": "keel-lease-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "site_reported_bounds",
+            "not_before": "2026-12-17T09:14:02Z",
+            "not_after": "2026-12-17T09:14:03Z",
+            "reported_by": "site",
+            "clock_source": "site_clock_with_signed_floor"
+          },
+          "recorded_at": "2026-12-17T16:40:55.004Z"
+        },
+        "connection": {
+          "path": "lease",
+          "last_contact": {
+            "status": "known",
+            "at": "2026-12-17T08:51:30Z",
+            "clock_source": "keel_signed_response"
+          }
+        },
+        "anchor": {
+          "kind": "file"
+        },
+        "software": {
+          "component": "site_enforcer",
+          "version": "0.9.2",
+          "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "assurance": "self_reported",
+          "reported_by": "site"
+        },
+        "status": {
+          "disposition": "allow",
+          "effective_result": "allowed_by_site_under_lease",
+          "accounting": "counted"
+        },
+        "approval": {
+          "source": "keel_review"
+        }
+      }
+    },
+    {
+      "id": "invalid-offline-refusal-counted",
+      "schema": "permit-decision-context-v2",
+      "expected": "invalid",
+      "note": "A refusal is never counted.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "offline_observation",
+        "mode": "offline",
+        "evaluated_by": {
+          "kind": "site_enforcer",
+          "enforcer_id": "enf_01JF8Q2W",
+          "site": "plant-north"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "unknown",
+            "reported_by": "site"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "site"
+          },
+          "credential_class": {
+            "value": "not_applicable",
+            "reported_by": "site"
+          }
+        },
+        "authority": {
+          "kind": "keel_signed_lease",
+          "reference": {
+            "lease_id": "lease_01JF8Q4K",
+            "lease_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "lease_epoch": 3
+          },
+          "issuer": "keel-api",
+          "key_id": "keel-lease-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "site_reported_bounds",
+            "not_before": "2026-12-17T09:14:02Z",
+            "not_after": "2026-12-17T09:14:03Z",
+            "reported_by": "site",
+            "clock_source": "site_clock_with_signed_floor"
+          },
+          "recorded_at": "2026-12-17T16:40:55.004Z"
+        },
+        "connection": {
+          "path": "lease",
+          "last_contact": {
+            "status": "known",
+            "at": "2026-12-17T08:51:30Z",
+            "clock_source": "keel_signed_response"
+          }
+        },
+        "anchor": {
+          "kind": "file"
+        },
+        "software": {
+          "component": "site_enforcer",
+          "version": "0.9.2",
+          "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "assurance": "self_reported",
+          "reported_by": "site"
+        },
+        "status": {
+          "disposition": "deny",
+          "effective_result": "refused_by_site",
+          "reason": "tool_not_permitted",
+          "accounting": "counted"
+        },
+        "approval": {
+          "source": "refused"
+        }
+      }
+    },
+    {
+      "id": "invalid-offline-missing-accounting",
+      "schema": "permit-decision-context-v2",
+      "expected": "invalid",
+      "note": "Offline observations state their accounting disposition.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "offline_observation",
+        "mode": "offline",
+        "evaluated_by": {
+          "kind": "site_enforcer",
+          "enforcer_id": "enf_01JF8Q2W",
+          "site": "plant-north"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "unknown",
+            "reported_by": "site"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "site"
+          },
+          "credential_class": {
+            "value": "not_applicable",
+            "reported_by": "site"
+          }
+        },
+        "authority": {
+          "kind": "keel_signed_lease",
+          "reference": {
+            "lease_id": "lease_01JF8Q4K",
+            "lease_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "lease_epoch": 3
+          },
+          "issuer": "keel-api",
+          "key_id": "keel-lease-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "site_reported_bounds",
+            "not_before": "2026-12-17T09:14:02Z",
+            "not_after": "2026-12-17T09:14:03Z",
+            "reported_by": "site",
+            "clock_source": "site_clock_with_signed_floor"
+          },
+          "recorded_at": "2026-12-17T16:40:55.004Z"
+        },
+        "connection": {
+          "path": "lease",
+          "last_contact": {
+            "status": "known",
+            "at": "2026-12-17T08:51:30Z",
+            "clock_source": "keel_signed_response"
+          }
+        },
+        "anchor": {
+          "kind": "file"
+        },
+        "software": {
+          "component": "site_enforcer",
+          "version": "0.9.2",
+          "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "assurance": "self_reported",
+          "reported_by": "site"
+        },
+        "status": {
+          "disposition": "allow",
+          "effective_result": "allowed_by_site_under_lease"
+        },
+        "approval": {
+          "source": "within_lease"
+        }
+      }
+    },
+    {
+      "id": "invalid-reviewed-allow-without-review-time",
+      "schema": "permit-decision-context-v2",
+      "expected": "invalid",
+      "note": "A reviewed allow preserves when the review happened.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "authorization",
+        "mode": "online",
+        "evaluated_by": {
+          "kind": "hosted_service",
+          "deployment": "prod-us-1"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "production",
+            "reported_by": "issuer"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "issuer"
+          },
+          "credential_class": {
+            "value": "unknown",
+            "reported_by": "issuer"
+          }
+        },
+        "authority": {
+          "kind": "keel_decision_signature",
+          "reference": "enclosing_permit",
+          "issuer": "keel-api",
+          "key_id": "keel-permit-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "decision_time",
+            "decided_at": "2026-12-17T14:02:11.482Z"
+          },
+          "recorded_at": "2026-12-17T14:09:40.211Z"
+        },
+        "connection": {
+          "path": "hosted"
+        },
+        "software": {
+          "component": "hosted_decision_service",
+          "version": "2026.12.3",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "assurance": "self_reported",
+          "reported_by": "issuer"
+        },
+        "status": {
+          "disposition": "review",
+          "effective_result": "allowed",
+          "reason": "amount_over_threshold",
+          "accounting": "counted"
+        },
+        "approval": {
+          "source": "keel_dashboard"
+        }
+      }
+    },
+    {
+      "id": "invalid-software-not-self-reported",
+      "schema": "permit-decision-context-v2",
+      "expected": "invalid",
+      "note": "Software identity is labelled self-reported.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "offline_observation",
+        "mode": "offline",
+        "evaluated_by": {
+          "kind": "site_enforcer",
+          "enforcer_id": "enf_01JF8Q2W",
+          "site": "plant-north"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "unknown",
+            "reported_by": "site"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "site"
+          },
+          "credential_class": {
+            "value": "not_applicable",
+            "reported_by": "site"
+          }
+        },
+        "authority": {
+          "kind": "keel_signed_lease",
+          "reference": {
+            "lease_id": "lease_01JF8Q4K",
+            "lease_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "lease_epoch": 3
+          },
+          "issuer": "keel-api",
+          "key_id": "keel-lease-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "site_reported_bounds",
+            "not_before": "2026-12-17T09:14:02Z",
+            "not_after": "2026-12-17T09:14:03Z",
+            "reported_by": "site",
+            "clock_source": "site_clock_with_signed_floor"
+          },
+          "recorded_at": "2026-12-17T16:40:55.004Z"
+        },
+        "connection": {
+          "path": "lease",
+          "last_contact": {
+            "status": "known",
+            "at": "2026-12-17T08:51:30Z",
+            "clock_source": "keel_signed_response"
+          }
+        },
+        "anchor": {
+          "kind": "file"
+        },
+        "software": {
+          "component": "site_enforcer",
+          "version": "0.9.2",
+          "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "assurance": "attested",
+          "reported_by": "site"
+        },
+        "status": {
+          "disposition": "allow",
+          "effective_result": "allowed_by_site_under_lease",
+          "accounting": "counted"
+        },
+        "approval": {
+          "source": "within_lease"
+        }
+      }
+    },
+    {
+      "id": "invalid-software-database-revision",
+      "schema": "permit-decision-context-v2",
+      "expected": "invalid",
+      "note": "Raw database revision stays in internal diagnostics.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "authorization",
+        "mode": "online",
+        "evaluated_by": {
+          "kind": "hosted_service",
+          "deployment": "prod-us-1"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "production",
+            "reported_by": "issuer"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "issuer"
+          },
+          "credential_class": {
+            "value": "unknown",
+            "reported_by": "issuer"
+          }
+        },
+        "authority": {
+          "kind": "keel_decision_signature",
+          "reference": "enclosing_permit",
+          "issuer": "keel-api",
+          "key_id": "keel-permit-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "decision_time",
+            "decided_at": "2026-12-17T14:02:11.482Z"
+          },
+          "recorded_at": "2026-12-17T14:02:11.519Z"
+        },
+        "connection": {
+          "path": "hosted"
+        },
+        "software": {
+          "component": "hosted_decision_service",
+          "version": "2026.12.3",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "assurance": "self_reported",
+          "reported_by": "issuer",
+          "database_revision": "a1b2c3d4e5f6"
+        },
+        "status": {
+          "disposition": "allow",
+          "effective_result": "allowed",
+          "accounting": "counted"
+        },
+        "approval": {
+          "source": "within_policy"
+        }
+      }
+    },
+    {
+      "id": "invalid-online-upload-time-field",
+      "schema": "permit-decision-context-v2",
+      "expected": "invalid",
+      "note": "Only decision and recorded_at; upload time never stands in for decision time.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v2",
+        "record_purpose": "authorization",
+        "mode": "online",
+        "evaluated_by": {
+          "kind": "hosted_service",
+          "deployment": "prod-us-1"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "production",
+            "reported_by": "issuer"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "issuer"
+          },
+          "credential_class": {
+            "value": "unknown",
+            "reported_by": "issuer"
+          }
+        },
+        "authority": {
+          "kind": "keel_decision_signature",
+          "reference": "enclosing_permit",
+          "issuer": "keel-api",
+          "key_id": "keel-permit-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "decision_time",
+            "decided_at": "2026-12-17T14:02:11.482Z"
+          },
+          "recorded_at": "2026-12-17T14:02:11.519Z",
+          "uploaded_at": "2026-12-17T14:02:12Z"
+        },
+        "connection": {
+          "path": "hosted"
+        },
+        "software": {
+          "component": "hosted_decision_service",
+          "version": "2026.12.3",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "assurance": "self_reported",
+          "reported_by": "issuer"
+        },
+        "status": {
+          "disposition": "allow",
+          "effective_result": "allowed",
+          "accounting": "counted"
+        },
+        "approval": {
+          "source": "within_policy"
+        }
+      }
+    },
+    {
+      "id": "invalid-v1-offline-context",
+      "schema": "permit-decision-context-v2",
+      "expected": "invalid",
+      "note": "A v1 context is not v2 evidence. Readers keep the v1 decoder for records that carry it.",
+      "document": {
+        "mode": "offline",
+        "approval": "within_lease",
+        "site": "plant-north",
+        "enforcer_id": "enf_01JF8Q2W",
+        "lease_id": "lease_01JF8Q4K",
+        "lease_signed_at": 1766000000,
+        "link_down_since": 1766001000
+      }
+    },
+    {
+      "id": "invalid-unknown-version",
+      "schema": "permit-decision-context-v2",
+      "expected": "invalid",
+      "note": "Unknown versions are rejected, not read as v2.",
+      "document": {
+        "context_version": "keel.permit_decision_context.v3",
+        "record_purpose": "authorization",
+        "mode": "online",
+        "evaluated_by": {
+          "kind": "hosted_service",
+          "deployment": "prod-us-1"
+        },
+        "environment": {
+          "deployment_class": {
+            "value": "production",
+            "reported_by": "issuer"
+          },
+          "project_mode": {
+            "value": "live",
+            "reported_by": "issuer"
+          },
+          "credential_class": {
+            "value": "unknown",
+            "reported_by": "issuer"
+          }
+        },
+        "authority": {
+          "kind": "keel_decision_signature",
+          "reference": "enclosing_permit",
+          "issuer": "keel-api",
+          "key_id": "keel-permit-2026-11"
+        },
+        "policy_reference": {
+          "policy_id": "pol_7f3a",
+          "policy_revision": 12,
+          "policy_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "time": {
+          "decision": {
+            "kind": "decision_time",
+            "decided_at": "2026-12-17T14:02:11.482Z"
+          },
+          "recorded_at": "2026-12-17T14:02:11.519Z"
+        },
+        "connection": {
+          "path": "hosted"
+        },
+        "software": {
+          "component": "hosted_decision_service",
+          "version": "2026.12.3",
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "assurance": "self_reported",
+          "reported_by": "issuer"
+        },
+        "status": {
+          "disposition": "allow",
+          "effective_result": "allowed",
+          "accounting": "counted"
+        },
+        "approval": {
+          "source": "within_policy"
+        }
+      }
+    }
+  ]
+}

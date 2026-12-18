@@ -549,6 +549,17 @@ __all__ = [
 ]
 
 
+# Decision provenance and mode, shared by the online and offline views (pilot decisions, 17 Dec).
+# The verdict wording is the same in both modes; the Mode line and the Decision line's provenance
+# say who made the decision.
+# Decision-mode wording comes from keel-permit's presentation registry v29 (pinned by digest).
+from . import decision_mode as _decision_mode  # noqa: E402
+
+MODE_LABELS = dict(_decision_mode.presentation()["mode_labels"])
+DECISION_PROVENANCE = dict(_decision_mode.presentation()["decision_provenance"])
+REVOCATION_UNKNOWN = _decision_mode.revocation_unknown()
+
+
 def render_evidence_contract(
     report: Mapping[str, Any], session: Mapping[str, Any], *, details: bool = False
 ) -> str:
@@ -587,6 +598,7 @@ def render_evidence_contract(
     facts = summary.get("authorization_facts") or {}
     if not result:
         lines.append("Decision   Signed decision not established.")
+        lines.append(f"Mode       {MODE_LABELS['online']}")
         if change_fields:
             lines.append("Change     ✗ Signed change facts not established.")
         if "authorization" in sections:
@@ -599,13 +611,17 @@ def render_evidence_contract(
             [
                 "  Key valid at issuance  unknown",
                 "  Key trusted today  unknown",
-                "  Revocation: unknown offline",
+                f"  Revocation: {REVOCATION_UNKNOWN}",
             ]
         )
     else:
         choice = decision["decision"]
         action = summary.get("authorized_action") or decision.get("action_name")
-        lines.append(f"Decision   {choice.upper()} · {action} · Attested by Keel")
+        lines.append(f"Decision   {choice.upper()} · {action} · {DECISION_PROVENANCE['online']}")
+        lines.append(f"Mode       {MODE_LABELS['online']}")
+        context = summary.get("decision_context")
+        if isinstance(context, Mapping):
+            lines.extend(f"  Context  {line}" for line in context.get("statement", []))
         for label, key in (
             ("Permit", "permit_id"),
             ("Account", "account_id"),
@@ -875,7 +891,7 @@ def render_evidence_contract(
         revocation = integrity.get("revocation", {})
         revoked_at = revocation.get("effective_at")
         lines.append(
-            f"  Revocation: {('signed · effective ' + revoked_at) if revoked_at else 'unknown offline'}"
+            f"  Revocation: {('signed · effective ' + revoked_at) if revoked_at else REVOCATION_UNKNOWN}"
         )
         timestamp = integrity.get("timestamp")
         if timestamp and timestamp.get("signer"):
@@ -938,11 +954,14 @@ _HEADER_LINES = 2
 
 
 def _spaced(lines: list[str]) -> list[str]:
-    """One blank line before every section heading (a line that is not indented)."""
+    """One blank line before every section heading (a line that is not indented).
+
+    The Mode line belongs to the Decision section and sits directly under the Decision line.
+    """
 
     out: list[str] = []
     for index, line in enumerate(lines):
-        if index >= _HEADER_LINES and line and not line.startswith(" "):
+        if index >= _HEADER_LINES and line and not line.startswith((" ", "Mode ")):
             out.append("")
         out.append(line)
     return out

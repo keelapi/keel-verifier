@@ -650,3 +650,136 @@ Use `--ledger-minimum-last-sequence N` for a trusted positive lower bound.
 Either request requires a supported ledger claim. A floor alone cannot prove freshness.
 Helper counts require a signed head with `helper_count_complete=true`.
 A slot never returns after revoke or expiry. Stop 2 is local, flagged and test-only.
+
+### Offline enforcement checks
+
+`keel-verify offline export.json --key-manifest keys.json` checks offline leases
+(`inspection.lease.v2`), the site journals signed under them, and their charges in
+the signed budget ledger. `--expected-public-key ed25519:<base64>` trusts one Keel key
+instead. It prints three claims:
+
+- `offline.lease.v1`: each lease was signed by a Keel key valid when it was issued,
+  is tied to the grant it names, carries the policy its digest names, and fits the
+  budget slice it names. Leases are calls only: every tool is priced at an explicit
+  0, and a missing price is never read as 0. A lease lives at most 24 hours and cannot
+  take a slice another lease still holds. The policy digest is a label for the
+  organization's source policy; it is not computed from the compiled rules, so the
+  rules replayed are the ones Keel signed into the lease.
+  Keys are resolved by the id a record names, and only that key is tried: it must be
+  one Ed25519 entry for Keel's Permit signing purpose, active and not revoked or
+  compromised when the record was signed. A record that names a key the manifest
+  does not hold never falls back to another key. The grant is checked against the
+  signer it names in `signing_key.key_id`: a named Keel key whose signature does not
+  verify is disproved (`OFFLINE_LEASE_GRANT_SIGNATURE_INVALID`); a named signer that
+  is not a pinned Keel key, such as an organization's own key, leaves the lease
+  `insufficient_evidence` (`OFFLINE_LEASE_GRANT_SIGNER_UNVERIFIED`). A grant that
+  names no signer is checked against the lease's own issuer key only. A grant with
+  custody tier `keel_custodied` may name Keel's key by keel-api's per-delegator record
+  id: sha256 of the RFC 8785 bytes of `{"derivation":
+  "keel.authority_edge.keel_custodied_key_id.v1", "public_key_sha256", "project_id",
+  "delegator": {"principal_id", "principal_type" (lowercased)}}`. The verifier
+  re-derives that id from each pinned Keel key active when the grant was signed, with
+  the grant's own project and delegator, and uses only the key that matches.
+  The lease's compiled policy is `keel-offline-policy-v2` (D18): it pins each tool
+  to a connector, the digest of its schema (sha256 of the schema's RFC 8785 bytes)
+  and a destination. The pins must name exactly the lease's tools, each schema
+  digest must match the schema the lease carries, the connector must be non-empty,
+  and the destination must already be in normal form (`scheme://host:port/path`:
+  lower-case `http` or `https` scheme and host, an explicit port, `/` for an empty
+  path, no user info, query or fragment); otherwise the lease is disproved
+  (`OFFLINE_LEASE_PIN_INVALID`).
+  A `keel-offline-policy-v1` lease reports `tools_pinned: false` and is
+  `insufficient_evidence` (`OFFLINE_LEASE_TOOLS_NOT_PINNED`). Non-financial is
+  declared by the policy, not established by the verifier.
+- `offline.journal.v1`: each journal is an unbroken chain signed by the enforcer key
+  the lease names, and each policy decision replays from the lease's policy. It is
+  supported only when the journal ends with the installed revocation; otherwise it
+  reports the missing entries or an unknown tail.
+  Under a pinned lease, every allow must carry its tool's pinned `destination` and
+  `schema_digest`; otherwise the journal is disproved (`OFFLINE_JOURNAL_PIN_MISMATCH`).
+  After a key rotation, Keel signs a revocation for an older lease with its current
+  key. Such a revocation names that key in its signed `issuer_key_id`; the key must be
+  in the supplied key manifest and active at the revocation's `issued` time. A
+  revocation without `issuer_key_id` is checked against the lease's own issuer key.
+  Otherwise the journal is disproved (`OFFLINE_JOURNAL_REVOCATION_INVALID`). The lease
+  itself verifies only against its own key.
+  For each lease, and in total under `revocation_timing`, it reports where each
+  allow's signed time interval falls against the revocation's issue time:
+  `before_revocation` (the interval ends before it), `at_or_after_revocation` (it
+  starts at or after it), `overlaps_revocation` (it contains it, so the order is not
+  known) and `time_unavailable`. This is reporting only; it changes no verdict.
+  `decided_after_revocation` is a deprecated alias of `at_or_after_revocation`.
+- `offline.accounting.v1`: with `budget.partition_ledger.v2` supported, each allowed
+  entry matches one signed ledger charge. It reports settled, outstanding and
+  charged-without-journal amounts. Outstanding is never counted as available. Only a
+  lease whose signed `anchor` is `tpm` may free its unused calls at close. A
+  `file` lease is charged its remainder, and a release of its calls is disproved. A
+  closed journal whose remainder the ledger neither frees nor charges is
+  `insufficient_evidence`. The outstanding amounts of every lease on a slice must
+  together fit the slice's signed remainder. A lease may hold only part of a slice,
+  so while a lease is open (from its hold to its close in the ledger) any online
+  reservation, online spend or helper slice on that slice is disproved, even on the
+  part the lease does not hold. Settling a reservation made before the lease is
+  allowed.
+  A close that charges the remainder (file mode, or TPM with the release setting
+  off) reports `closed_remainder_charged`; an admin close-unreported reports
+  `closed_unreported`. Keel names the close kind in the charge's signed
+  `reservation_id` (`offline-lease:<id>:closed` or `offline-lease:<id>:unreported`).
+  A charge without that marker, from an older ledger, is classed from the journal,
+  and `close_kind_source` says which was used.
+
+A journal shows what the site's enforcer key signed. It does not show that the
+site was honest, or that a call's effect happened. Exit code 0 means every claim is
+supported, 1 that one is disproved, 2 that evidence is insufficient.
+
+### Offline observations
+
+When a site's journal comes home, Keel signs a `keel.offline_observation.v1` record
+for each accepted allow, deny, review or throttle. It records the site's answer and
+how it was accounted; it is never a Keel decision and authorizes nothing online.
+`keel-verify offline-observation observation.json --key-manifest keys.json` checks
+one record, given alone, as keel-api's read view, or as
+`{"observation": ..., "lease": <lease bundle>, "entry": <journal entry>}`. It prints
+the claim `offline.observation.v1`:
+
+- `record`: the record is signed by the Keel key it names, active when the record
+  was accepted, and is well formed (status `offline_observed`, execution
+  `not_checked`, a charge that fits the decision).
+- `lease`: the lease verifies as under `offline.lease.v1`, and the record names it by
+  digest, id, project, epoch, enforcer and agent.
+- `entry`: the lease's enforcer key signs the entry, the record names it by digest,
+  and the record reports its sequence, decision, reason, site, time and holder proof.
+- `rules`: the holder proof, the lease's time, the tool pins and a replay of the
+  lease's rules that needs no history agree with the decision. A throttle must be one
+  that a rate rule of the policy can give.
+
+A record without its lease and entry is `insufficient_evidence`. Continuity, rate
+history and accounting require the journal export (`keel-verify offline`); the result
+says so, reports the revocation status as current status unknown, and never checks
+execution. `--text` prints the offline view: the Decision line ends "Signed by site
+enforcer <id>", then `Mode       Offline`. The enforcer is named only from a lease
+that verified; otherwise the line reads "Signed by site enforcer (ID not verified)".
+The wording comes from keel-permit's presentation registry v29, pinned by digest.
+Exit codes are as above.
+
+A record may carry a `decision_context` field inside its signed payload: a
+`keel.permit_decision_context.v2` block with mode `offline` and record purpose
+`offline_observation`. It must be valid against the schema and say what the record
+says: the same enforcer and site, the same lease id, digest and epoch, the observed
+decision as its disposition, the reason, the accounting that fits the charge, the
+acceptance time as `recorded_at`, and the site's time bounds (or `unknown` when the
+site gave none). With the lease, it must also name the lease's signing key, policy
+digest and anchor. A block that is invalid or differs is `disproved`. A valid block is
+shown on the Context lines and reported as `recorded`; environment and software in it
+are what the site reported. A record without the field is legacy: its context reads
+"Decision context was not recorded." The Decision line still names the enforcer only
+from a lease that verified.
+
+### Decision context
+
+A Permit binding v10 signs a `keel.permit_decision_context.v2` block (keel-permit's
+`permit-decision-context-v2.schema.json`, bundled) at the top level of its canonical
+payload. It must be online, for authorization, and name the Permit's own binding key
+as its authority. The verified Permit view shows it under the Mode line. A binding
+from v1 to v9 has no block, and its view says "Online binding verified. Decision
+context was not recorded."; nothing is inferred.

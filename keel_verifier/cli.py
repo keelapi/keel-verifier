@@ -58,6 +58,8 @@ LEGACY_COMMANDS = {
     "native-action-pack",
     "step-up-evidence",
     "inspection",
+    "offline",
+    "offline-observation",
 }
 
 
@@ -751,6 +753,85 @@ def _inspection_command(args: argparse.Namespace) -> int:
     return {"verified": 0, "invalid": 1, "incomplete": 2}[result["verdict"]]
 
 
+def _offline_issuer_keys(args: argparse.Namespace, scratch: str) -> tuple[list, str]:
+    from keel_verifier.offline import issuer_keys_from_manifest, issuer_keys_from_public_key
+
+    if args.expected_public_key:
+        keys = issuer_keys_from_public_key(args.expected_public_key)
+        source = str(Path(scratch) / "expected-public-key.json")
+        Path(source).write_text(json.dumps({"keys": keys}), encoding="utf-8")
+        return keys, source
+    source = _key_manifest_source_for_args(args)
+    if source is None:
+        raise ValueError("no Keel public key available")
+    return issuer_keys_from_manifest(source), source
+
+
+def _offline_observation_command(args: argparse.Namespace) -> int:
+    from keel_verifier.offline_observation import verify_offline_observation
+
+    try:
+        _public_key_alias(args)
+        if sum(bool(value) for value in (args.expected_public_key, args.key_manifest, args.key_manifest_url)) > 1:
+            raise ValueError("pass only one of --expected-public-key, --key-manifest, --key-manifest-url")
+        document = json.loads(Path(args.observation).read_bytes())
+        with tempfile.TemporaryDirectory() as scratch:
+            keys, _source = _offline_issuer_keys(args, scratch)
+            result = verify_offline_observation(document, issuer_keys=keys)
+    except (OSError, ValueError, argparse.ArgumentTypeError) as exc:
+        print(json.dumps({"error": str(exc)}, indent=2, sort_keys=True))
+        return 1
+    if args.text:
+        print("\n".join(result["view"]))
+    else:
+        print(json.dumps(result, indent=2, sort_keys=True))
+    verdict = result["claims"][0]["verdict"]
+    return 1 if verdict == "disproved" else 0 if verdict == "supported" else 2
+
+
+def _offline_command(args: argparse.Namespace) -> int:
+    from keel_verifier.offline import (
+        issuer_keys_from_manifest,
+        issuer_keys_from_public_key,
+        verify_offline_export,
+    )
+
+    try:
+        _public_key_alias(args)
+        if sum(bool(value) for value in (args.expected_public_key, args.key_manifest, args.key_manifest_url)) > 1:
+            raise ValueError("pass only one of --expected-public-key, --key-manifest, --key-manifest-url")
+        document = json.loads(Path(args.export).read_bytes())
+        if not isinstance(document, dict):
+            raise ValueError("offline export must be a JSON object")
+        with tempfile.TemporaryDirectory() as scratch:
+            if args.expected_public_key:
+                keys = issuer_keys_from_public_key(args.expected_public_key)
+                source = str(Path(scratch) / "expected-public-key.json")
+                Path(source).write_text(json.dumps({"keys": keys}), encoding="utf-8")
+            else:
+                origin = _key_manifest_source_for_args(args)
+                if origin is None:
+                    raise ValueError("no Keel public key available")
+                # Load the trust root once. The lease and ledger checks both read this one authenticated
+                # snapshot, so a second fetch can never disagree with the first; a failure to load it is a
+                # trust-source error, never a signature verdict.
+                from keel_verifier import verifier as _verifier
+
+                entries = _verifier._load_key_manifest(origin)
+                source = str(Path(scratch) / "key-manifest-snapshot.json")
+                Path(source).write_text(json.dumps({"keys": entries}), encoding="utf-8")
+                keys = issuer_keys_from_manifest(source)
+            result = verify_offline_export(document, issuer_keys=keys, key_manifest_source=source)
+    except (OSError, ValueError, argparse.ArgumentTypeError) as exc:
+        print(json.dumps({"error": str(exc)}, indent=2, sort_keys=True))
+        return 1
+    print(json.dumps(result, indent=2, sort_keys=True))
+    verdicts = {claim["verdict"] for claim in result["claims"]}
+    if "disproved" in verdicts:
+        return 1
+    return 0 if verdicts == {"supported"} else 2
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="keel-verify",
@@ -769,6 +850,35 @@ def _build_parser() -> argparse.ArgumentParser:
     p_inspection.add_argument("bundle", help="Signed inspection export JSON")
     p_inspection.add_argument("--trust", required=True, help="Independently pinned fixture keys and scope")
     p_inspection.set_defaults(func=_inspection_command)
+
+    p_offline = sub.add_parser(
+        "offline",
+        help="Verify offline leases, site journals and their ledger charges (offline.* claims).",
+    )
+    p_offline.add_argument("export", help="Export JSON with offline_leases, offline_decisions and the signed ledger")
+    p_offline.add_argument(
+        "--expected-public-key",
+        help="ed25519:<base64> Keel Permit signing key the leases and ledger head must be signed with.",
+    )
+    p_offline.add_argument("--public-key", help="Alias for --expected-public-key.")
+    _add_key_manifest_args(p_offline)
+    p_offline.set_defaults(func=_offline_command)
+
+    p_observation = sub.add_parser(
+        "offline-observation",
+        help="Verify one offline observation: Keel's signed record of an accepted site decision.",
+    )
+    p_observation.add_argument(
+        "observation",
+        help="keel.offline_observation.v1 record or read view, or {observation, lease, entry}",
+    )
+    p_observation.add_argument(
+        "--expected-public-key", help="ed25519:<base64> Keel Permit signing key the record must be signed with."
+    )
+    p_observation.add_argument("--public-key", help="Alias for --expected-public-key.")
+    p_observation.add_argument("--text", action="store_true", help="Print the person-facing statement.")
+    _add_key_manifest_args(p_observation)
+    p_observation.set_defaults(func=_offline_observation_command)
 
     p_export = sub.add_parser("export", help="Verify a signed compliance export.")
     p_export.add_argument("export_file_pos", nargs="?", metavar="EXPORT_FILE")
@@ -1365,11 +1475,25 @@ def _signed_outcome_suffix(artifact: dict) -> str:
 
 def _print_human(result: VerifyResult, export_path: str, stream) -> None:
     if result.artifact.get("kind") == "decision_record_pack":
-        print(f"Decision record pack: {'verified' if result.ok else 'failed'}", file=stream)
+        status = ("verified" if result.ok
+                  else "not fully verified" if result.artifact.get("integrity_verified") else "failed")
+        print(f"Decision record pack: {status}", file=stream)
         if result.error:
             print(result.error, file=stream)
+        counts = result.artifact.get("counts")
+        if counts:
+            online, offline = counts["online"], counts["offline"]
+            print(f"Online: {online['records']} records ({online['verified']} verified, "
+                  f"{online['unsigned_legacy']} unsigned legacy, {online['unavailable']} unavailable, "
+                  f"{online['invalid']} invalid)", file=stream)
+            print(f"Offline: {offline['records']} observations ({offline.get('observations_signed', 0)} signed by "
+                  f"Keel on acceptance, authorizing nothing online; {offline['unsupported']} not verified; "
+                  f"{offline.get('invalid', 0)} invalid; {offline.get('positions_without_observation', 0)} accepted "
+                  "actions without an observation)", file=stream)
+            print(f"Unsupported: {counts['unsupported']['records']} records", file=stream)
         for record in result.artifact.get("records", []):
-            print(f"  {record['id']} ({record['coverage']})", file=stream)
+            mode = f", {record['mode']}" if record.get("mode") else ""
+            print(f"  {record['id']} ({record['coverage']}{mode})", file=stream)
             for question, answer in record["answers"].items():
                 reason = f" — {answer['reason']}" if answer.get("reason") else ""
                 print(f"    {question}: {answer['verdict']}{reason}", file=stream)
