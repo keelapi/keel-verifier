@@ -665,6 +665,15 @@ instead. It prints three claims:
   take a slice another lease still holds. The policy digest is a label for the
   organization's source policy; it is not computed from the compiled rules, so the
   rules replayed are the ones Keel signed into the lease.
+  Keys are resolved by the id a record names, and only that key is tried: it must be
+  one Ed25519 entry for Keel's Permit signing purpose, active and not revoked or
+  compromised when the record was signed. A record that names a key the manifest
+  does not hold never falls back to another key. The grant is checked against the
+  signer it names in `signing_key.key_id`: a named Keel key whose signature does not
+  verify is disproved (`OFFLINE_LEASE_GRANT_SIGNATURE_INVALID`); a named signer that
+  is not a pinned Keel key, such as an organization's own key, leaves the lease
+  `insufficient_evidence` (`OFFLINE_LEASE_GRANT_SIGNER_UNVERIFIED`). A grant that
+  names no signer is checked against the lease's own issuer key only.
   The lease's compiled policy is `keel-offline-policy-v2` (D18): it pins each tool
   to a connector, the digest of its schema (sha256 of the schema's RFC 8785 bytes)
   and a destination. The pins must name exactly the lease's tools, each schema

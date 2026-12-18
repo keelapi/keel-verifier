@@ -160,26 +160,30 @@ def issuer_keys_from_manifest(source: str) -> list[dict[str, Any]]:
 
 
 def _issuer_key(issuer_keys: Iterable[Mapping[str, Any]], key_id: Any, at: int) -> str | None:
+    """The one pinned Keel Permit key named ``key_id`` that was active at ``at``, or None.
+
+    The key is resolved by its id only: a record that names a key no trusted entry has never
+    falls back to another key. The entry must be for Keel's Permit signing purpose, Ed25519
+    (an entry that states another algorithm is not used), active and not revoked or
+    compromised at ``at``, and unique.
+    """
+
     from .verifier import _select_pinned_trust_key
 
     if not _text(key_id):
         return None
+    entries = [dict(entry) for entry in issuer_keys
+               if entry.get("key_id") == key_id and entry.get("algorithm", "ed25519") == "ed25519"]
     key, _error = _select_pinned_trust_key(
-        [dict(entry) for entry in issuer_keys], key_id=key_id, purpose=ISSUER_PURPOSE,
-        signing_time=_millis(at),
+        entries, key_id=key_id, purpose=ISSUER_PURPOSE, signing_time=_millis(at),
     )
-    return key.removeprefix("ed25519:") if key else None
-
-
-def _keys_active_at(issuer_keys: Iterable[Mapping[str, Any]], at: datetime) -> list[str]:
-    from .verifier import _entry_not_terminal_at, _filter_by_active_window
-
-    entries = [dict(entry) for entry in issuer_keys if entry.get("purpose") == ISSUER_PURPOSE]
-    return [
-        entry["public_key"].removeprefix("ed25519:")
-        for entry in _filter_by_active_window(entries, at)
-        if _entry_not_terminal_at(entry, at) and isinstance(entry.get("public_key"), str)
-    ]
+    if not key:
+        return None
+    try:
+        raw = decode(key.removeprefix("ed25519:"))
+    except (ValueError, binascii.Error):
+        return None
+    return key.removeprefix("ed25519:") if len(raw) == 32 else None
 
 
 def _signature_verifies(public_key: str, signature: Any, message: bytes) -> bool:
@@ -249,7 +253,7 @@ def _verify_lease_v2(bundle: Mapping[str, Any], keys: list, result: dict) -> Non
     _check_lease_shape(lease)
     result["tools_pinned"] = lease["offline_policy"]["version"] == PINNED_POLICY_VERSION
     _verify_status(bundle["status"], lease, key)
-    _verify_grant(bundle["edge"], lease, keys)
+    _verify_grant(bundle["edge"], lease, keys, key)
     if lease["hold"]["usd_micros"] > 0:
         raise _insufficient("OFFLINE_LEASE_PRICED_MODE_UNSUPPORTED",
                             "lease holds money; this verifier checks calls-only leases (D9)")
@@ -432,7 +436,7 @@ def _verify_status(envelope: Any, lease: Mapping[str, Any], key: str) -> None:
            "OFFLINE_LEASE_STATUS_INVALID", "status grant does not match the lease")
 
 
-def _verify_grant(envelope: Any, lease: Mapping[str, Any], keys: list) -> None:
+def _verify_grant(envelope: Any, lease: Mapping[str, Any], keys: list, lease_key: str) -> None:
     mismatch = "OFFLINE_LEASE_GRANT_MISMATCH"
     _check(isinstance(envelope, Mapping) and set(envelope) == {"payload", "signature"}
            and isinstance(envelope["payload"], Mapping), mismatch, "grant is not a signed envelope")
@@ -467,10 +471,22 @@ def _verify_grant(envelope: Any, lease: Mapping[str, Any], keys: list) -> None:
     _check(earliest <= lease["not_before"] and lease["expires"] <= latest, mismatch,
            "lease outlives the grant it names")
     message = canonical(edge)
-    if not any(_signature_verifies(key, envelope["signature"], message)
-               for key in _keys_active_at(keys, _millis(signed_at))):
+    # The grant names its signer. Only that key is tried: a named signer that is not a pinned Keel key
+    # (an organisation's own key, say) is not checked here and never falls back to Keel's keys. A grant
+    # that names no signer is checked against the lease's own issuer key only.
+    named = edge.get("signing_key")
+    named_id = named.get("key_id") if isinstance(named, Mapping) else None
+    if named is None:
+        key = lease_key
+    else:
+        _check(isinstance(named, Mapping) and _text(named_id), mismatch, "grant names its signer malformed")
+        key = _issuer_key(keys, named_id, signed_at)
+    if key is None:
         raise _insufficient("OFFLINE_LEASE_GRANT_SIGNER_UNVERIFIED",
-                            "grant is not signed by a pinned Keel key; a customer-held signer is not checked here")
+                            f"grant names signer {named_id!r}, which is not a pinned Keel key active when the "
+                            "grant was signed; a customer-held signer is not checked here")
+    _check(_signature_verifies(key, envelope["signature"], message), "OFFLINE_LEASE_GRANT_SIGNATURE_INVALID",
+           "grant signature does not verify against the key it names")
 
 
 # --- offline.journal.v1 -------------------------------------------------------

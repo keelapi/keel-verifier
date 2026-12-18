@@ -137,7 +137,10 @@ def iso(milliseconds: int) -> str:
     return datetime.fromtimestamp(milliseconds / 1000, timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def grant(*, signer: str = "issuer") -> dict[str, Any]:
+def grant(*, signer: str = "issuer", named: str | None = None, custody: str = "keel_custodied",
+          unnamed: bool = False) -> dict[str, Any]:
+    """The holder's signed grant. ``named`` names a key other than the signer; ``unnamed`` names none."""
+
     payload = {
         "edge_version": "authority_edge.v1", "edge_id": "7a1d0c2e-0000-4000-8000-000000000e01",
         "org_id": "7a1d0c2e-0000-4000-8000-000000000e02", "project_id": PROJECT,
@@ -149,9 +152,11 @@ def grant(*, signer: str = "issuer") -> dict[str, Any]:
                              "allocated_usd_micros": 50_000, "allocated_calls": 5},
         "creation_policy": {"may_delegate": False, "max_children": 0, "remaining_depth": 0},
         "validity": {"not_before": iso(NOT_BEFORE - 3_600_000), "not_after": iso(EXPIRES + 86_400_000)},
-        "signing_key": {"key_id": key_id(signer), "custody_tier": "keel_custodied"},
+        "signing_key": {"key_id": key_id(named or signer), "custody_tier": custody},
         "policy_version": None, "signed_at": iso(NOT_BEFORE - 3_600_000),
     }
+    if unnamed:
+        del payload["signing_key"]
     envelope = sign(signer, payload)
     envelope["signature"] = "ed25519:" + envelope["signature"]
     return envelope

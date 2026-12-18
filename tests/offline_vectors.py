@@ -205,6 +205,18 @@ def leases() -> dict:
              "bundle": fx.lease_bundle(fx.lease_payload(edge=customer_edge), edge=customer_edge),
              "expected": {"verdict": "insufficient_evidence",
                           "reason_code": "OFFLINE_LEASE_GRANT_SIGNER_UNVERIFIED"}},
+            # Key trust: the grant's named signer is the only key tried; it never falls back to Keel's keys.
+            *({"name": name, "bundle": fx.lease_bundle(fx.lease_payload(edge=edge), edge=edge), "expected": expected}
+              for name, edge, expected in (
+                  ("grant_names_an_org_key_signed_by_keel_key", fx.grant(named="other", custody="org_key"),
+                   {"verdict": "insufficient_evidence", "reason_code": "OFFLINE_LEASE_GRANT_SIGNER_UNVERIFIED"}),
+                  ("grant_names_keel_key_signed_by_another", fx.grant(signer="other", named="issuer"),
+                   {"verdict": "disproved", "reason_code": "OFFLINE_LEASE_GRANT_SIGNATURE_INVALID"}),
+                  ("grant_names_no_signer_signed_by_lease_key", fx.grant(unnamed=True),
+                   {"verdict": "supported", "reason_code": "OFFLINE_LEASE_SIGNED"}),
+                  ("grant_names_no_signer_signed_by_another", fx.grant(signer="other", unnamed=True),
+                   {"verdict": "disproved", "reason_code": "OFFLINE_LEASE_GRANT_SIGNATURE_INVALID"}),
+              )),
             {"name": "calls_only_price_missing", "bundle": fx.lease_bundle(missing_price),
              "expected": {"verdict": "disproved", "reason_code": "OFFLINE_LEASE_INVALID"}},
             {"name": "calls_only_price_null", "bundle": fx.lease_bundle(null_price),

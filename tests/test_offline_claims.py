@@ -1094,6 +1094,35 @@ def test_refusing_a_rotated_in_revocation_is_hidden(tmp_path):
     offline.check_journal(lease, fx.public("issuer"), journal.entries, [])
 
 
+def _manifest_entry(**changes):
+    entry = dict(fx.manifest()["keys"][0])
+    entry.update(changes)
+    return entry
+
+
+@pytest.mark.parametrize("entries", [
+    [_manifest_entry(algorithm="ecdsa-p256")],
+    [_manifest_entry(purpose="decision_refusal_signing")],
+    [_manifest_entry(status="compromised", compromised_at="2026-01-02T00:00:00+00:00")],
+    [_manifest_entry(), _manifest_entry()],  # two entries for one id: ambiguous
+    [_manifest_entry(key_id=fx.key_id("other"))],  # the right key under another id
+], ids=["other_algorithm", "other_purpose", "compromised", "ambiguous", "listed_under_another_id"])
+def test_lease_key_must_resolve_to_one_trusted_ed25519_permit_key(entries):
+    result = offline.verify_lease_v2(fx.lease_bundle(), entries)
+    assert (result["verdict"], result["reason_code"]) == ("disproved", "OFFLINE_LEASE_ISSUER_KEY_UNKNOWN")
+
+
+def test_named_revocation_key_needs_the_permit_purpose(tmp_path):
+    bundle = fx.lease_bundle()
+    lease = bundle["lease"]["payload"]
+    revoke = fx.revocation(lease, issued=fx.NOT_BEFORE + 39_000, signer="issuer_next", named="issuer_next")
+    wrong_purpose = dict(fx.manifest("issuer_next")["keys"][0], purpose="decision_refusal_signing")
+    keys = [*fx.manifest()["keys"], wrong_purpose]
+    with pytest.raises(offline.Finding) as caught:
+        offline.check_journal(lease, fx.public("issuer"), [], [revoke], keys)
+    assert caught.value.code == "OFFLINE_JOURNAL_REVOCATION_INVALID"
+
+
 def test_pinned_lease_reports_tools_pinned():
     pinned = offline.verify_lease_v2(fx.lease_bundle(), _keys())
     unpinned = offline.verify_lease_v2(fx.lease_bundle(fx.lease_payload(pinned=False)), _keys())

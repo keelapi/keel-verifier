@@ -18,13 +18,13 @@
   "claims": [
     {
       "name": "offline.lease.v1",
-      "assertion": "Each offline lease was signed by a Keel key valid when it was issued and lives at most 24 hours; it is tied to the grant it names, and its slice is no larger than the grant's budget share in money or calls; its compiled rules are well formed and are the rules Keel signed into the lease; its policy is keel-offline-policy-v2 and pins exactly its tools, each to a connector, the digest of the schema it carries and a destination (a keel-offline-policy-v1 lease is not supported); it is a calls-only lease that prices every tool at an explicit 0; its limits fit the budget slice it names in the signed ledger, and no other lease still held that slice when it was taken.",
+      "assertion": "Each offline lease was signed by the Keel key it names, valid when it was issued, and lives at most 24 hours; it is tied to the grant it names, whose signature verifies against the pinned Keel key the grant itself names, and its slice is no larger than the grant's budget share in money or calls; its compiled rules are well formed and are the rules Keel signed into the lease; its policy is keel-offline-policy-v2 and pins exactly its tools, each to a connector, the digest of the schema it carries and a destination (a keel-offline-policy-v1 lease is not supported); it is a calls-only lease that prices every tool at an explicit 0; its limits fit the budget slice it names in the signed ledger, and no other lease still held that slice when it was taken.",
       "required_evidence": "inspection.lease.v2 bundles with the holder's grant and status grant, Keel's public keys, and the signed allocation ledger.",
       "does_not_establish": [
         "that the policy digest names these compiled rules: the digest is a label for the organization's source policy document, which the export does not carry, and is not computed from the compiled rules, so two leases can carry the same digest with different rules; the rules replayed are the ones Keel signed into each lease",
         "that a pinned tool is non-financial or that its connector and destination are the real ones; the policy declares the classification and Keel compiles the pins, and the verifier checks only that the lease and journal agree with them",
         "that the grant's budget envelopes are the ledger slice the lease names; the export carries nothing that ties envelope ids to allocation ids, so only the money and call ceilings are compared",
-        "that a grant signed by a customer-held key is genuine; such a lease stays insufficient_evidence",
+        "that a grant signed by a customer-held key is genuine; a grant that names a signer other than a pinned Keel key stays insufficient_evidence and is never checked against another key",
         "that the lease was not revoked; revocation reaches a site only when it next hears from Keel or the lease expires",
         "anything about a lease that holds money; priced leases stay insufficient_evidence"
       ],
