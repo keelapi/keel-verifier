@@ -1,0 +1,186 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/keelapi/keel-permit/schemas/delegate-exact-facts-v2.schema.json",
+  "title": "Delegate exact authorization facts v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "fact_profile_id",
+    "action",
+    "parent_principal_id",
+    "intended_child_reference_commitment",
+    "delegated_actions",
+    "delegated_resources",
+    "delegated_endpoints",
+    "has_budget_partition",
+    "maximum_depth",
+    "expires_at",
+    "request_digest"
+  ],
+  "dependentRequired": {
+    "allocated_usd_micros": [
+      "budget_currency"
+    ],
+    "budget_currency": [
+      "allocated_usd_micros"
+    ],
+    "allocated_calls": [
+      "allocated_usd_micros"
+    ]
+  },
+  "if": {
+    "properties": {
+      "has_budget_partition": {
+        "const": true
+      }
+    },
+    "required": [
+      "has_budget_partition"
+    ]
+  },
+  "then": {
+    "required": [
+      "allocated_usd_micros",
+      "budget_currency"
+    ]
+  },
+  "else": {
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "allocated_usd_micros"
+          ]
+        },
+        {
+          "required": [
+            "budget_currency"
+          ]
+        },
+        {
+          "required": [
+            "allocated_calls"
+          ]
+        }
+      ]
+    }
+  },
+  "properties": {
+    "version": {
+      "const": "keel.delegate_exact_facts.v2"
+    },
+    "fact_profile_id": {
+      "const": "keel.facts.delegate_exact.v2"
+    },
+    "action": {
+      "const": "agent.delegate"
+    },
+    "parent_principal_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "intended_child_reference_commitment": {
+      "$ref": "#/$defs/commitment"
+    },
+    "delegated_actions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "maxItems": 128,
+      "minItems": 1
+    },
+    "delegated_resources": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "maxItems": 128
+    },
+    "delegated_endpoints": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "maxItems": 128
+    },
+    "has_budget_partition": {
+      "type": "boolean",
+      "description": "Whether the delegation carries a budget of its own. False means none was asked for, so no money or call limit is stated here; it is not a statement that nothing limits the child."
+    },
+    "allocated_usd_micros": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Money the child may spend, in millionths of a US dollar. 0 means no money. Present exactly when has_budget_partition is true."
+    },
+    "budget_currency": {
+      "const": "USD"
+    },
+    "allocated_calls": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991,
+      "description": "Calls the child may make. Absent with has_budget_partition true means the budget carries no call limit."
+    },
+    "maximum_depth": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "maximum_uses": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Present only when the request set max_uses."
+    },
+    "not_before": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Absent means the grant starts when it is created."
+    },
+    "expires_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "required_identity_assurance": {
+      "enum": [
+        "A1",
+        "A2",
+        "A3-K",
+        "A3-P",
+        "A3-H"
+      ],
+      "description": "Present only when a stated requirement sets it."
+    },
+    "request_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Commits to the parent, the child, the idempotency key and the complete delegated_authority request."
+    }
+  },
+  "$defs": {
+    "commitment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method",
+        "digest"
+      ],
+      "properties": {
+        "method": {
+          "const": "keel.salted_sha256_jcs.v1"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      }
+    }
+  }
+}

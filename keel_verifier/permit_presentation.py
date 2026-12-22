@@ -63,6 +63,7 @@ _SEMANTIC_REGISTRY_BY_VERSION = {
     "keel.semantic_selector_registry.v24": "semantic_registry/v24.json",
     "keel.semantic_selector_registry.v25": "semantic_registry/v25.json",
     "keel.semantic_selector_registry.v26": "semantic_registry/v26.json",
+    "keel.semantic_selector_registry.v27": "semantic_registry/v27.json",
 }
 
 # Registry used for permits carrying no version at all (pre-versioning records).

@@ -569,6 +569,18 @@ COPIES = {
     "fact_profiles/test-vectors/generate-text-v2.json": (
         "permit_to_x/test_vectors/fact_profiles/generate-text-v2.json"
     ),
+    # Delegate exact facts v2: selector v27 is v26 with the delegate selector
+    # naming the v2 profile; fact profiles v24 keep every v23 profile.
+    "semantic_registry/v27.json": "permit_to_x/semantic_registry/v27.json",
+    "semantic_registry/v27.schema.json": ("permit_to_x/semantic_registry/v27.schema.json"),
+    "fact_profiles/v24.json": "permit_to_x/fact_profiles/v24.json",
+    "fact_profiles/v24.schema.json": "permit_to_x/fact_profiles/v24.schema.json",
+    "schemas/delegate-exact-facts-v2.schema.json": (
+        "permit_to_x/schemas/delegate-exact-facts-v2.schema.json"
+    ),
+    "fact_profiles/test-vectors/delegate-v2.json": (
+        "permit_to_x/test_vectors/fact_profiles/delegate-v2.json"
+    ),
 }
 
 
