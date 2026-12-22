@@ -1589,7 +1589,6 @@ def _verify_self_attesting_bundle_payload(
         public_key_url=signer_trust.public_key_url,
         key_manifest_source=signer_trust.key_manifest_source,
         signing_time=_parse_iso_or_none(body.get("generated_at")),
-        reject_terminal_keys=True,
     )
     if trust_error is not None or trusted_pub is None:
         message = (
@@ -3596,6 +3595,23 @@ def _resolve_from_manifest(
     )
 
 
+def _key_entry_trusted_at(
+    entry: Mapping[str, Any],
+    purpose: str,
+    signing_time: datetime | None,
+) -> bool:
+    """Whether a manifest entry may verify an artifact signed at ``signing_time``.
+
+    One rule for every place that picks a key from a manifest. A Permit
+    signing key keeps verifying what it signed inside its validity window
+    before it was revoked or compromised. Any other key is refused once the
+    manifest marks it revoked or compromised.
+    """
+    if purpose == PERMIT_BINDING_SIGNING_PURPOSE:
+        return _permit_historical_key_eligible(entry, signing_time)
+    return _entry_not_terminal_at(entry, signing_time)
+
+
 def _resolve_trust_key(
     *,
     artifact_pub: str | None,
@@ -3605,7 +3621,6 @@ def _resolve_trust_key(
     public_key_url: str | None,
     key_manifest_source: str | None,
     signing_time: datetime | None = None,
-    reject_terminal_keys: bool = False,
 ) -> tuple[str | None, str, str | None]:
     """Resolve which public key to trust for verifying an artifact.
 
@@ -3616,8 +3631,12 @@ def _resolve_trust_key(
     filter retired candidates by their active window. None falls back to
     the legacy single-candidate rule.
 
-    ``reject_terminal_keys`` refuses a manifest entry that is revoked or
-    compromised at ``signing_time`` (the rule pinned Permit keys follow).
+    A manifest entry that is revoked or compromised is refused for every
+    caller. A Permit signing key is refused from its revocation or
+    compromise time on and outside its validity window; any other key is
+    refused once the manifest marks it, whatever time the artifact claims.
+    There is no switch to skip this: the check was once opt-in per caller,
+    and most callers never opted in.
     """
     if expected_public_key is not None:
         return expected_public_key, "user-supplied", None
@@ -3647,11 +3666,7 @@ def _resolve_trust_key(
         if err is not None:
             return None, "", err
         assert pub is not None and entry is not None
-        if reject_terminal_keys and not (
-            _permit_historical_key_eligible(entry, signing_time)
-            if purpose == PERMIT_BINDING_SIGNING_PURPOSE
-            else _entry_not_terminal_at(entry, signing_time)
-        ):
+        if not _key_entry_trusted_at(entry, purpose, signing_time):
             return None, "", (
                 f"key_id {entry.get('key_id')!r} is {entry.get('status')} in the key "
                 f"manifest for purpose={purpose!r}"
@@ -8283,6 +8298,12 @@ def _permit_binding_key_candidates(
     ]
     if signing_time is not None:
         candidates = _filter_by_active_window(candidates, signing_time)
+    # A revoked or compromised key is not a candidate from that time on.
+    candidates = [
+        entry
+        for entry in candidates
+        if _key_entry_trusted_at(entry, PERMIT_BINDING_SIGNING_PURPOSE, signing_time)
+    ]
     if not candidates:
         return [], "no active permit-binding key found in trust root"
     return candidates, None
@@ -8930,7 +8951,6 @@ def _adjudicate_permit_decision_v1(
         public_key_url=None,
         key_manifest_source=key_manifest_source,
         signing_time=signing_time,
-        reject_terminal_keys=True,
     )
     if err is not None or trusted_pub is None:
         reason = (
@@ -9437,7 +9457,6 @@ def _adjudicate_permit_revoked_v1(
             public_key_url=None,
             key_manifest_source=key_manifest_source,
             signing_time=signed_at,
-            reject_terminal_keys=True,
         )
         if key and _binding_key_id_from_public_key(key) != issuer_key_id:
             key_error = "The revocation signing key differs from its pinned issuer key."
@@ -12371,6 +12390,12 @@ def _resolve_scope_trust_key(
         if not active:
             return None, None, "CHECKPOINT_SCOPE_STATE_KEY_NOT_ACTIVE"
         matches = active
+    # A key the manifest marks revoked or compromised is not active.
+    matches = [
+        entry for entry in matches if _key_entry_trusted_at(entry, purpose, signing_time)
+    ]
+    if not matches:
+        return None, None, "CHECKPOINT_SCOPE_STATE_KEY_NOT_ACTIVE"
     if len(matches) != 1:
         return None, None, "CHECKPOINT_SCOPE_STATE_KEY_UNRESOLVED"
     pub = matches[0].get("public_key")
@@ -17139,7 +17164,6 @@ def _apply_approval_evidence(
             public_key_url=None,
             key_manifest_source=key_source,
             signing_time=signed_at,
-            reject_terminal_keys=True,
         )
         require(
             key and _binding_key_id_from_public_key(key) == row.get("issuer_key_id"),

@@ -756,6 +756,17 @@ def _verify_manifest_signature(
             "embedded key manifest signer is not uniquely pinned by the trust root",
             (root_source,),
         )
+    if not core._key_entry_trusted_at(
+        matches[0],
+        "export_signing",
+        core._parse_iso_or_none(manifest.get("generated_at")),
+    ):
+        raise _Failure(
+            "insufficient_evidence",
+            "WORK_SCOPE_COMMITMENT_SIGNATURE_INVALID",
+            f"embedded key manifest signer is {matches[0].get('status')} in the trust root",
+            (root_source,),
+        )
     public_key = str(matches[0]["public_key"])
     if core._public_key_fingerprint(public_key) != signer_id:
         raise _Failure(

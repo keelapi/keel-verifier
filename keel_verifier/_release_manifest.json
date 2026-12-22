@@ -1,13 +1,13 @@
 {
   "version": "1.0",
   "release_name": "keel-verifier",
-  "version_tag": "v3.50.0",
-  "expected_signing_identity": "https://github.com/keelapi/keel-verifier/.github/workflows/release.yml@refs/tags/v3.50.0",
-  "release_manifest_url": "https://github.com/keelapi/keel-verifier/releases/download/v3.50.0/manifest.json",
-  "release_manifest_signature_url": "https://github.com/keelapi/keel-verifier/releases/download/v3.50.0/manifest.json.sigstore",
-  "release_manifest_tsa_witness_url": "https://github.com/keelapi/keel-verifier/releases/download/v3.50.0/manifest.json.tsa.json",
+  "version_tag": "v3.50.1",
+  "expected_signing_identity": "https://github.com/keelapi/keel-verifier/.github/workflows/release.yml@refs/tags/v3.50.1",
+  "release_manifest_url": "https://github.com/keelapi/keel-verifier/releases/download/v3.50.1/manifest.json",
+  "release_manifest_signature_url": "https://github.com/keelapi/keel-verifier/releases/download/v3.50.1/manifest.json.sigstore",
+  "release_manifest_tsa_witness_url": "https://github.com/keelapi/keel-verifier/releases/download/v3.50.1/manifest.json.tsa.json",
   "per_file_digests": {
-    "keel_verifier/__init__.py": "10a8b16bb379a4a8bd76622bfde6a4068a31709492939c8d4641137d7db58926",
+    "keel_verifier/__init__.py": "688d1a9354c3cb3a69b0f5496666e1b6cf5a8170faad4dc95f202ef456184fe6",
     "keel_verifier/__main__.py": "8b4cb85d4ef4dd0c4112b69ec713a8ae1589c32b04919daf0d827430be20f603",
     "keel_verifier/action_classification_derivation.py": "886b95d8c1350c2bad9aa7d209d7b02dd3637e40a8a20c583c54e4ab51a490e8",
     "keel_verifier/action_mapping_evidence.py": "9b53f8cfbf5a209fc991a7965dc0582b7c002c4a1a6de588b398bd765485e905",
@@ -16,7 +16,7 @@
     "keel_verifier/canonical/__init__.py": "28718e49f1657838c1ef73525879d3281629005d069c5de9acd6a72263edeb49",
     "keel_verifier/canonical/permit_binding.py": "08e8216052f524c11f5349df84cbb6dc375bb4aa0d294ad1dffc63dc58c1c3cf",
     "keel_verifier/capability/README.md": "1e7768b1f78b6f7f24fafe52d29febcd863c05f4e60cffcb0dd0852a59f52678",
-    "keel_verifier/capability/v1.json": "07671aba855ff76cc9a57fcefbc2bb02566c16ef0d412e89a7d56d6e59ccc3da",
+    "keel_verifier/capability/v1.json": "c08b026c9594a94b2b9852cf7d890757c7b6c964b0d99e2154f2cfe434cf42ee",
     "keel_verifier/classification_basis.py": "b094ffab054bf575b086836e5d219ae1b09bdc9ded9e5a26721b432e2cdb35b0",
     "keel_verifier/cli.py": "5ff491015a6bf0e965e160e89a1d2963cd725eef8920197e5ff0bb4cefde07ce",
     "keel_verifier/data/claim_registry/historical/v0-sha256-02b6fa04d9471905bee9d7e45698c96bd16124bf167ee19ae859213935b264e5.json": "02b6fa04d9471905bee9d7e45698c96bd16124bf167ee19ae859213935b264e5",
@@ -532,9 +532,9 @@
     "keel_verifier/standing_approval.py": "e59a96f39463e418a75d9ade97077ebb52202ab50e578f99f7dcac50cc8aea69",
     "keel_verifier/step_up.py": "5191a240550500675ec83c26b19415179cd25590f0499157c6b6dcf41d37b626",
     "keel_verifier/verdicts.py": "39772bacc7b4eaead1c4f7a9de5ed90d54d1f22f420b94832dda0d80ec257758",
-    "keel_verifier/verifier.py": "aa51f8104c8068cdbdeff1c1697abda5ff7a2bc5449d83df90c20f4cc6ae9702",
+    "keel_verifier/verifier.py": "3f049e8e0587378f276c44b0a90d85aefd4a2d0529022eabc2eb9bee41f232e7",
     "keel_verifier/verifier_output_render.py": "af29253b764dce39d8c2a04a25155eca63ad2524437040fdd248d891196424f6",
-    "keel_verifier/work_chain.py": "9a026a140a5f62dad1d2e395e79d627a1b26c888fee07ffb0c5cfe568d865bf7",
+    "keel_verifier/work_chain.py": "b7880c50f7e306c00d61830e9c93c3b71da3d1c4659e472261077c1cb49b1f64",
     "keel_verifier/work_chain_v2.py": "806015ab9571ee3af8a63f115ef83e3ce98e9e0708ab1d3478753073b96c686b"
   }
 }

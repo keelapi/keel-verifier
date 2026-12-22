@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.50.1 (unreleased candidate)
+
+### Security hardening
+
+- Every signature check now refuses a key the key manifest marks revoked or compromised. Until now only Permit decisions, Permit revocation statements that name their issuer key, approval statements and the evidence-bundle signer applied that rule. These paths did not, and verified under such a key: closures (`closure_v1`, `closure_v2`), workflow declarations and amendments, the workflow evidence sibling file, work-authority ends, permit-exact child artifacts, legacy split-file exports, bare integrity checkpoints, the checkpoint a scope-state sidecar cites, scope-state sidecars, root-status and key-status events in authority proofs, Permit revocation statements that name no issuer key, and the trust-root key that signs a Work pack's key manifest.
+- The rule is the one already in use. A Permit signing key is refused from its revocation or compromise time on and outside its validity window, and keeps verifying what it signed before. An export, checkpoint or scope-state key is refused once the manifest marks it, whatever time the artifact claims. A revoked or compromised status with no date is refused.
+- The shared key lookup no longer has a per-caller switch for this check (`reject_terminal_keys` is removed), so no path can skip it. A key pinned by hand with `--public-key` is used as given: it has no manifest entry to check.
+- No Keel production key is revoked or compromised, so production evidence verifies unchanged. No reason code is added: each path reports the refusal with its existing trust-root code, and the message names the key's status where the path prints one.
+- Still open: an export, checkpoint or scope-state key that an artifact names by `key_id` is matched without a validity-window check, as 3.29.1 noted.
+
 ## 3.50.0
 
 - Add `keel-verify offline <export.json>` and three claims for offline enforcement: `offline.lease.v1` (an `inspection.lease.v2` lease is signed by a Keel key valid when it was issued, tied to its grant and policy, and fits its budget slice), `offline.journal.v1` (the site journal is an unbroken chain signed by the lease's enforcer key, its policy decisions replay from the lease, and it ends with the installed revocation) and `offline.accounting.v1` (each allowed entry is charged once in the signed budget ledger; reports settled, outstanding and charged-without-journal amounts, and never counts outstanding as available). Trust comes from Keel's public keys.
