@@ -262,20 +262,17 @@ def _line(name: str, grant: str, used: str, body: Mapping[str, Any], supply: _Su
 def unused_slices(body: Mapping[str, Any], supply: _Supply, slices: Mapping[str, str], project: str, root: str,
                   issuer_keys: list, authority_keys: Mapping[str, Any] | None
                   ) -> Iterator[tuple[str, list[dict[str, Any]]]]:
-    """Each slice that was opened and never charged, joined to its grant. The caller adds each to ``slices``.
+    """Each slice that no lease and no call named, joined to its grant. The caller adds each to ``slices``.
 
     No signed document names both. The ledger signs the slice's agent, envelope, parent slice and budget, and the
     grant signs its own. A slice is joined only when exactly one supplied grant that opened no other slice agrees
-    with all four. With none or several it is left out, and its rows stay unexplained. A slice that was charged is
-    left out too: a lease or a decision must name its grant.
+    with all four. With none or several it is left out, and its rows stay unexplained. This explains only that the slice
+    was opened: a charge on it is still refused, because no lease and no signed decision accounts for it.
     """
 
-    events = body["budget_allocation_events"]
-    charged = {row["allocation_id"] for row in events if isinstance(row.get("conservation"), Mapping)
-               and row["conservation"]["movement"]["kind"] == "spend"}
-    for name, (row, part) in _entries(events).items():  # a parent slice opens before the ones carved from it
+    for name, (row, part) in _entries(body["budget_allocation_events"]).items():  # a parent slice opens before the ones carved from it
         parent = part.get("parent_allocation_id")
-        if name in slices or name in charged or (parent is not None and parent not in slices):
+        if name in slices or (parent is not None and parent not in slices):
             continue
         taken = set(slices.values())
         found = [grant for grant, edge in supply.by_digest.items() if grant not in taken

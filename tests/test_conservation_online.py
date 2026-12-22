@@ -300,12 +300,12 @@ def _cases():
             return tree, options(tree) if options else {}
         return make
 
-    def separate(change=None, **build):
+    def separate(change=None, options=None, **build):
         def make():
             tree = _separate(**build)
             if change:
                 change(tree)
-            return tree, {}
+            return tree, options(tree) if options else {}
         return make
 
     def second(**changes):
@@ -487,6 +487,9 @@ def _cases():
         "a slice nobody used": (separate(unused=True), scope, "CONSERVATION_LEDGER_ROW_UNEXPLAINED"),
         "no lease and no decision records": (alone(options=lambda tree: {"pack": None}), gap,
                                              "CONSERVATION_DECISIONS_MISSING"),
+        "charges beside a lease, grants shown, no decision records": (
+            separate(lambda tree: tree.document.__setitem__("budget_share_grants", [tree.root, tree.leaf, tree.online]),
+                     options=lambda tree: {"pack": None}), scope, unexplained),
         "no lease, a call without its decision": (alone(drop), gap, "CONSERVATION_CALL_MISSING"),
         "no lease, a slice without a review": (alone(no_review), gap, "CONSERVATION_REVIEW_MISSING"),
         "no lease, records of another project": (alone(options=lambda tree: {"pack": _pack([], project=OTHER)}), no,
