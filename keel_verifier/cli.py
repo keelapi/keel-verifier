@@ -62,6 +62,7 @@ LEGACY_COMMANDS = {
     "offline",
     "offline-observation",
     "grant-ledger-link",
+    "conservation",
 }
 
 
@@ -812,12 +813,34 @@ def _grant_ledger_link_command(args: argparse.Namespace) -> int:
     from keel_verifier.grant_budget import verify_grant_ledger_link
 
     def verify(document: dict, **keys: object) -> dict:
-        authority_keys = None
-        if args.authority_keys:
-            authority_keys = json.loads(Path(args.authority_keys).read_bytes())
-            if not isinstance(authority_keys, dict) or not isinstance(authority_keys.get("keys"), list):
-                raise ValueError("--authority-keys must be a JSON object with a keys list")
-        return verify_grant_ledger_link(document, authority_keys=authority_keys, **keys)
+        return verify_grant_ledger_link(document, authority_keys=_authority_keys(args), **keys)
+
+    return _offline_export_command(args, verify)
+
+
+def _authority_keys(args: argparse.Namespace) -> dict | None:
+    if not args.authority_keys:
+        return None
+    authority_keys = json.loads(Path(args.authority_keys).read_bytes())
+    if not isinstance(authority_keys, dict) or not isinstance(authority_keys.get("keys"), list):
+        raise ValueError("--authority-keys must be a JSON object with a keys list")
+    return authority_keys
+
+
+def _conservation_command(args: argparse.Namespace) -> int:
+    from keel_verifier.conservation import read_review, verify_conservation
+
+    def verify(document: dict, *, key_manifest_source: str, **keys: object) -> dict:
+        return verify_conservation(
+            document,
+            reviews=[read_review(path, key_manifest_source) for path in args.review],
+            expected_root=args.expected_root,
+            expected_project=args.expected_project,
+            expected_challenge=args.expected_challenge,
+            authority_keys=_authority_keys(args),
+            key_manifest_source=key_manifest_source,
+            **keys,
+        )
 
     return _offline_export_command(args, verify)
 
@@ -917,6 +940,33 @@ def _build_parser() -> argparse.ArgumentParser:
     p_link.add_argument("--public-key", help="Alias for --expected-public-key.")
     _add_key_manifest_args(p_link)
     p_link.set_defaults(func=_grant_ledger_link_command)
+
+    p_conservation = sub.add_parser(
+        "conservation",
+        help=(
+            "Verify one offline work tree from the root approval, through each review, grant and lease, "
+            "to the settled ledger (authority.conservation.v1)."
+        ),
+    )
+    p_conservation.add_argument("export", help="Export JSON with the offline sections and the signed ledger")
+    p_conservation.add_argument(
+        "--review", action="append", default=[], metavar="PACK",
+        help="Signed Permit evidence bundle of one approved delegation. Repeat it for each grant below the root.",
+    )
+    p_conservation.add_argument("--expected-root", required=True, help="Digest of the root grant you approved.")
+    p_conservation.add_argument("--expected-project", required=True, help="Project id you expect.")
+    p_conservation.add_argument(
+        "--expected-challenge", required=True, help="The ledger freshness challenge you sent with the export request.",
+    )
+    p_conservation.add_argument(
+        "--authority-keys", help="Authority-edge signing keys (GET /v1/authority/verifier-keys).",
+    )
+    p_conservation.add_argument(
+        "--expected-public-key", help="Trust exactly this Keel key (ed25519:<base64>) instead of a key manifest.",
+    )
+    p_conservation.add_argument("--public-key", help="Alias for --expected-public-key.")
+    _add_key_manifest_args(p_conservation)
+    p_conservation.set_defaults(func=_conservation_command)
 
     p_observation = sub.add_parser(
         "offline-observation",

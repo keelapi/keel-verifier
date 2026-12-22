@@ -782,6 +782,17 @@ For an authority-chain proof, `keel-verify authority-proof ... --check-budgets` 
 exits 1 unless it is supported. `permit.authority_chain.v1` compares money only and keeps
 its released verdicts.
 
+### From the approval to the settled ledger
+
+`keel-verify conservation export.json --review delegation-1.json --expected-root
+<digest> --expected-project <id> --expected-challenge <text> --key-manifest keys.json
+--authority-keys authority-keys.json` checks `authority.conservation.v1` for one settled
+offline tree. Give one `--review` for each grant below the root: the signed Permit evidence
+bundle of the delegation someone approved. The three expected values are yours: the digest
+of the root grant you approved, your project, and the challenge you sent when you asked for
+the export. It exits 0 only when every grant was reviewed as issued, every ledger row is
+accounted for and the sums close.
+
 ### Offline observations
 
 When a site's journal comes home, Keel signs a `keel.offline_observation.v1` record

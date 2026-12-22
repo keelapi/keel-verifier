@@ -25,7 +25,8 @@ def test_current_claim_registry_composes_full_pinned_chain() -> None:
     assert registry.claim("mcp.review_journey.v1").does_not_establish
     assert registry.claim("budget.partition_ledger.v2").does_not_establish
     for name in ("offline.lease.v1", "offline.journal.v1", "offline.accounting.v1",
-                 "authority.budget_attenuation.v1", "budget.grant_ledger_link.v1"):
+                 "authority.budget_attenuation.v1", "budget.grant_ledger_link.v1",
+                 "authority.conservation.v1"):
         assert registry.claim(name).does_not_establish
 
 

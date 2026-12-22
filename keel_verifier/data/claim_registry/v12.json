@@ -54,6 +54,25 @@
         "insufficient_evidence",
         "unverifiable_scope"
       ]
+    },
+    {
+      "name": "authority.conservation.v1",
+      "assertion": "In one signed export, every offline lease leads up to the expected root grant in the expected project. Each grant below the root was approved in a signed review of a Permit whose signed facts state that grant's delegator, actions, resources, tools, depth, times, calls and money, and Keel signed that it issued that grant, by digest, under that Permit. No grant gives more than the grant above it. Every lease is v3 and its journal and charges verify. Every row of the signed ledger belongs to one of these grants or leases, no lease still holds calls or money, and the ledger's root budget equals what was charged plus what is left, in calls and in money. The signed ledger head answers the verifier's challenge.",
+      "required_evidence": "The signed export with offline leases, decisions, parent grants, ledger rows and head; the signed Permit evidence bundle of each delegation, with its delegation facts v2, review transition and issuance linkage; and, from the verifying party, the expected root grant digest, project, freshness challenge, Keel's public keys and any delegator's authority keys.",
+      "does_not_establish": [
+        "who the reviewer was beyond the identity Keel signed",
+        "that the review showed the request's data classes, other constraints or parent grant: the facts do not state them, and Keel's signature on the issued grant is what ties them to the review",
+        "what a top-level agent spent itself, which the ledger does not sign as a partition movement",
+        "that an enforcer's journal is complete, or that no call went around the enforcer",
+        "that any call had a physical effect, or that one task was executed only once",
+        "that a grant was unrevoked when it was used; see offline.journal.v1 and authority.edge_revocation.v1"
+      ],
+      "verdict_enum": [
+        "supported",
+        "disproved",
+        "insufficient_evidence",
+        "unverifiable_scope"
+      ]
     }
   ]
 }

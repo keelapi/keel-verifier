@@ -166,6 +166,19 @@
       ]
     },
     {
+      "name": "authority.conservation.v1",
+      "status": "implemented",
+      "description": "For one expected root grant, joins the reviewed terms and issuance of every grant below it, scope, time, call and money limits down the chain, lease v3 bundles, journals, holds and every signed ledger row, up to a head that answers the verifier's own challenge. Online spending and other lease formats are reported as unsupported.",
+      "depends_on_semantics": [],
+      "semantics_resolution": "verifier implementation; a permit specification is not yet released",
+      "verdicts": [
+        "supported",
+        "disproved",
+        "insufficient_evidence",
+        "unverifiable_scope"
+      ]
+    },
+    {
       "name": "budget.grant_ledger_link.v1",
       "status": "implemented",
       "description": "For each offline lease, walks its grant up to the signed root grant and its ledger slice up to the signed ledger root, matching project, envelope, agent and amounts at each step. A v2 ledger entry names no grant, so above the lease the link rests on signed ids, not a digest; missing parent grants are reported as not checked.",
