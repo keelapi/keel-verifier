@@ -18,7 +18,7 @@ import rfc8785
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from keel_verifier import inspection
-from keel_verifier.offline import LEASE_V2, PINNED_POLICY_VERSION, POLICY_VERSION
+from keel_verifier.offline import LEASE_V2, LEASE_V3, PINNED_POLICY_VERSION, POLICY_VERSION
 
 PROJECT = "7a1d0c2e-0000-4000-8000-000000000001"
 ROOT_ALLOCATION = "7a1d0c2e-0000-4000-8000-0000000000a1"
@@ -171,6 +171,40 @@ def grant(*, signer: str = "issuer", named: str | None = None, custody: str = "k
     envelope = sign(signer, payload)
     envelope["signature"] = "ed25519:" + envelope["signature"]
     return envelope
+
+
+SCOPE = {"action_verbs": ["mcp.tool.call"], "action_classes": ["tool_call"], "resources": {}, "data_classes": [],
+         "constraints": {}}
+
+
+def scoped_grant(*, scope: Any = None, partition: dict | None = None, signer: str = "issuer",
+                 **named: Any) -> dict[str, Any]:
+    """A grant with keel-api's full five-field scope (lease v3). ``scope`` replaces the fields it names, or
+    the whole scope when it is not a dict; a ``KeyError`` value drops the field, there and in ``partition``."""
+
+    payload = deepcopy(grant(signer=signer, **named)["payload"])
+    if scope is None or isinstance(scope, dict):
+        payload["scope"] = {**deepcopy(SCOPE), **(scope or {})}
+    else:
+        payload["scope"] = scope
+    payload["budget_partition"].update(partition or {})
+    for fields in (payload["scope"], payload["budget_partition"]):
+        for field in [name for name in fields if fields[name] is KeyError] if isinstance(fields, dict) else []:
+            del fields[field]
+    envelope = sign(signer, payload)
+    envelope["signature"] = "ed25519:" + envelope["signature"]
+    return envelope
+
+
+def lease_v3(edge: dict | None = None, *, version: str = LEASE_V3, cap_money: int | None = None,
+             **options: Any) -> dict[str, Any]:
+    """A signed v3 bundle. The payload is v2's, field for field, under the v3 type."""
+
+    edge = edge or scoped_grant()
+    payload = {**lease_payload(edge=edge, **options), "type": version}
+    if cap_money is not None:
+        payload["allocation"]["cap_usd_micros"] = cap_money
+    return lease_bundle(payload, edge=edge)
 
 
 def lease_payload(*, uses: int = 5, hold_money: int = 0, anchor: str = "tpm", lease_id: str = LEASE_ID,

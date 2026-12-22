@@ -1,4 +1,4 @@
-"""Offline enforcement evidence: signed leases (v2), site journals and their charges.
+"""Offline enforcement evidence: signed leases (v2 and v3), site journals and their charges.
 
 An enforcer at a customer site applies an organization's rules for one agent
 while Keel cannot be reached, under a lease Keel signed. Every decision is a
@@ -23,6 +23,7 @@ import binascii
 import hashlib
 import heapq
 import json
+import re
 from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping
 from urllib.parse import urlsplit
@@ -43,7 +44,9 @@ from .inspection import (
 )
 from .inspection_offline import MAX_ARGUMENT_BYTES, PRODUCT, outcome, valid_schema
 
-LEASE_V2 = "inspection.lease.v2"
+LEASE_V2 = "inspection.lease.v2"  # does not establish that its tools were within the grant's scope
+LEASE_V3 = "inspection.lease.v3"  # v2's fields; the grant's signed scope must permit every tool
+LEASE_VERSIONS = (LEASE_V2, LEASE_V3)
 POLICY_VERSION = "keel-offline-policy-v1"  # no tool pins (before D18)
 PINNED_POLICY_VERSION = "keel-offline-policy-v2"  # pins each tool's connector, schema and destination (D18)
 POLICY_VERSIONS = (POLICY_VERSION, PINNED_POLICY_VERSION)
@@ -61,6 +64,15 @@ CONDITION_OPS = ("eq", "in", "gt", "gte", "lte")
 GRANT_PARTITION_FIELDS = frozenset({"budget_envelope_id", "parent_budget_envelope_id", "allocated_usd_micros",
                                     "allocated_calls"})
 MAX_SAFE_INTEGER = 2**53 - 1
+# Lease v3 grant scope. Every tool in a lease is an MCP tool call, so the grant must name this verb and class.
+GRANT_SCOPE_FIELDS = frozenset({"action_verbs", "action_classes", "resources", "data_classes", "constraints"})
+MCP_TOOL_VERB = "mcp.tool.call"
+MCP_TOOL_CLASS = "tool_call"
+# The only constraints a v3 lease may stand on. They describe the grant and limit no call at the site.
+# Any other constraint is a limit nothing at the site applies, so the lease is disproved.
+DESCRIPTIVE_CONSTRAINTS = frozenset({"purpose"})
+_LEASE_FAMILY = re.compile(r"inspection\.lease\.v[1-9][0-9]*")
+_REHEARSAL_LEASE = "inspection.lease.v1"
 RESERVATION_PREFIX = "offline-lease:"
 SPEND_PREFIX = "inspection:"
 UNREPORTED_SUFFIX = ":unreported"
@@ -245,12 +257,53 @@ def verify_lease_v2(bundle: Mapping[str, Any], issuer_keys: Iterable[Mapping[str
     Returns ``verdict`` (``supported``, ``disproved`` or ``insufficient_evidence``),
     ``reason_code``, ``message`` and, once the lease signature has verified,
     ``lease`` (the signed payload) and ``issuer_key`` (base64 public key).
+
+    Only v2 is read here; ``verify_lease`` reads every supported version. A
+    supported v2 lease does not establish that its tools were within the
+    grant's scope: v2 never compared them.
     """
 
+    return _verify_lease_as(LEASE_V2, bundle, issuer_keys)
+
+
+def verify_lease_v3(bundle: Mapping[str, Any], issuer_keys: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    """Check one ``inspection.lease.v3`` bundle. Answers as ``verify_lease_v2`` does.
+
+    v3 has v2's fields and checks, and two differences. The grant's signed
+    scope must permit every tool in the lease, and hold no restriction the
+    site cannot apply (``_check_grant_scope``). The grant's
+    ``allocated_usd_micros`` may be an explicit integer 0 (a calls-only grant).
+    """
+
+    return _verify_lease_as(LEASE_V3, bundle, issuer_keys)
+
+
+def verify_lease(bundle: Mapping[str, Any], issuer_keys: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    """Check one lease bundle under the version its payload names.
+
+    A later ``inspection.lease.vN`` is ``insufficient_evidence``
+    (``OFFLINE_LEASE_VERSION_UNSUPPORTED``): this verifier does not know its
+    rules and never reads it as an earlier version. Any other type, the
+    rehearsal's v1 included, is disproved (``OFFLINE_LEASE_PROFILE``).
+    """
+
+    try:
+        named = bundle["lease"]["payload"].get("type")
+    except _MALFORMED:
+        named = None
+    if type(named) is str and named not in LEASE_VERSIONS and named != _REHEARSAL_LEASE \
+            and _LEASE_FAMILY.fullmatch(named):
+        return {"verdict": "insufficient_evidence", "reason_code": "OFFLINE_LEASE_VERSION_UNSUPPORTED",
+                "message": f"lease version {named} is not supported by this verifier"}
+    return _verify_lease_as(LEASE_V3 if named == LEASE_V3 else LEASE_V2, bundle, issuer_keys)
+
+
+def _verify_lease_as(version: str, bundle: Mapping[str, Any],
+                     issuer_keys: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     keys = list(issuer_keys)
     result: dict[str, Any] = {}
     try:
-        _verify_lease_v2(bundle, keys, result)
+        _verify_lease_bundle(version, bundle, keys, result)
     except Finding as finding:
         result.update(verdict=finding.verdict, reason_code=finding.code, message=finding.message)
         return result
@@ -259,11 +312,14 @@ def verify_lease_v2(bundle: Mapping[str, Any], issuer_keys: Iterable[Mapping[str
                       message=str(exc) or type(exc).__name__)
         return result
     result.update(verdict="supported", reason_code="OFFLINE_LEASE_SIGNED",
-                  message="lease is signed by a pinned Keel key and bound to its grant and policy")
+                  message="lease is signed by a pinned Keel key and bound to its grant and policy"
+                  if version == LEASE_V2 else
+                  "lease is signed by a pinned Keel key and bound to its grant and policy, and the grant's "
+                  "scope permits every tool it names")
     return result
 
 
-def _verify_lease_v2(bundle: Mapping[str, Any], keys: list, result: dict) -> None:
+def _verify_lease_bundle(version: str, bundle: Mapping[str, Any], keys: list, result: dict) -> None:
     _check(isinstance(bundle, Mapping) and set(bundle) == {"lease", "edge", "status"},
            "OFFLINE_LEASE_MALFORMED", "lease bundle must hold exactly lease, edge and status")
     envelope = bundle["lease"]
@@ -271,10 +327,10 @@ def _verify_lease_v2(bundle: Mapping[str, Any], keys: list, result: dict) -> Non
            and isinstance(envelope["payload"], Mapping),
            "OFFLINE_LEASE_MALFORMED", "lease is not a signed envelope")
     payload = envelope["payload"]
-    _check(payload.get("type") == LEASE_V2, "OFFLINE_LEASE_PROFILE", f"lease type is not {LEASE_V2}")
+    _check(payload.get("type") == version, "OFFLINE_LEASE_PROFILE", f"lease type is not {version}")
     fields = set(payload)
     _check(LEASE_FIELDS <= fields <= LEASE_FIELDS | OPTIONAL_LEASE_FIELDS, "OFFLINE_LEASE_FIELDS",
-           "lease fields differ from inspection.lease.v2: "
+           f"lease fields differ from {version}: "
            f"missing {sorted(LEASE_FIELDS - fields)}, unknown {sorted(fields - LEASE_FIELDS - OPTIONAL_LEASE_FIELDS)}")
     _check(_int(payload["issued_at"], minimum=1), "OFFLINE_LEASE_INVALID", "issued_at must be a positive integer")
     key = _issuer_key(keys, payload["issuer_key_id"], payload["issued_at"])
@@ -283,7 +339,7 @@ def _verify_lease_v2(bundle: Mapping[str, Any], keys: list, result: dict) -> Non
                          f"lease names issuer key {payload['issuer_key_id']!r}, which is not a pinned "
                          "Keel key valid at issued_at")
     try:
-        lease = signed_payload(dict(envelope), key, LEASE_V2)
+        lease = signed_payload(dict(envelope), key, version)
     except (InvalidSignature, ValueError, binascii.Error):
         raise _disproved("OFFLINE_LEASE_SIGNATURE_INVALID",
                          "lease signature does not verify against the named Keel key") from None
@@ -487,12 +543,14 @@ def _verify_grant(envelope: Any, lease: Mapping[str, Any], keys: list, lease_key
     _check(isinstance(policy, Mapping) and policy.get("may_delegate") is False, mismatch,
            "the holder's grant must not allow it to create helpers")
     partition = edge.get("budget_partition")
+    # v3 also reads an explicit integer 0 as a calls-only grant. Missing, null and boolean stay refused.
+    least_money = 0 if lease["type"] == LEASE_V3 else 1
     # keel-api's shape. A helper may share its parent's envelope (one allocation per agent per envelope),
     # and nothing here joins envelope ids to the ledger, so they are only checked to be present.
     _check(isinstance(partition, Mapping) and set(partition) == GRANT_PARTITION_FIELDS
            and _text(partition["budget_envelope_id"]) and _text(partition["parent_budget_envelope_id"])
-           and all(_int(partition[name], minimum=1) and partition[name] <= MAX_SAFE_INTEGER
-                   for name in ("allocated_usd_micros", "allocated_calls")), mismatch,
+           and all(_int(partition[name], minimum=minimum) and partition[name] <= MAX_SAFE_INTEGER
+                   for name, minimum in (("allocated_usd_micros", least_money), ("allocated_calls", 1))), mismatch,
            "the holder's grant carries no well-formed budget slice with a call limit")
     _check(lease["allocation"]["cap_usd_micros"] <= partition["allocated_usd_micros"]
            and lease["allocation"]["cap_calls"] <= partition["allocated_calls"], mismatch,
@@ -508,6 +566,9 @@ def _verify_grant(envelope: Any, lease: Mapping[str, Any], keys: list, lease_key
         raise _disproved(mismatch, "grant times are malformed") from None
     _check(earliest <= lease["not_before"] and lease["expires"] <= latest, mismatch,
            "lease outlives the grant it names")
+    if lease["type"] == LEASE_V3:
+        # Before the signer: a scope that does not permit the lease is a defect whoever signed the grant.
+        _check_grant_scope(edge.get("scope"), lease)
     message = canonical(edge)
     # The grant names its signer. Only that key is tried: a named signer that is not a pinned Keel key
     # (an organisation's own key, say) is not checked here and never falls back to Keel's keys. A
@@ -529,6 +590,40 @@ def _verify_grant(envelope: Any, lease: Mapping[str, Any], keys: list, lease_key
                             "grant was signed; a customer-held signer is not checked here")
     _check(_signature_verifies(key, envelope["signature"], message), "OFFLINE_LEASE_GRANT_SIGNATURE_INVALID",
            "grant signature does not verify against the key it names")
+
+
+def _check_grant_scope(scope: Any, lease: Mapping[str, Any]) -> None:
+    """Lease v3: the grant's signed scope permits every tool, and holds no limit the site cannot apply.
+
+    keel-api, keel-sidecar and this verifier read the scope the same way. Text is compared exactly:
+    no case folding, trimming or aliases. A restriction nothing at the site applies is refused, never
+    ignored. ``purpose`` is allowed as a description; it is not compared with any call.
+    """
+
+    exceeded, unenforceable = "OFFLINE_LEASE_GRANT_SCOPE_EXCEEDED", "OFFLINE_LEASE_GRANT_SCOPE_UNENFORCEABLE"
+    _check(isinstance(scope, Mapping) and GRANT_SCOPE_FIELDS <= set(scope), exceeded,
+           "the grant's scope is missing or incomplete")
+    _check(set(scope) == GRANT_SCOPE_FIELDS, unenforceable, "the grant's scope has a field this version does not know")
+    verbs, classes, data = scope["action_verbs"], scope["action_classes"], scope["data_classes"]
+    resources, constraints = scope["resources"], scope["constraints"]
+    _check(all(type(names) is list and all(_text(name) for name in names) for names in (verbs, classes, data))
+           and isinstance(resources, Mapping) and isinstance(constraints, Mapping), exceeded,
+           "the grant's scope is malformed")
+    _check(MCP_TOOL_VERB in verbs, exceeded, f"the lease names MCP tools and the grant does not allow {MCP_TOOL_VERB}")
+    _check(MCP_TOOL_CLASS in classes, exceeded,
+           f"the lease names MCP tools and the grant does not allow action class {MCP_TOOL_CLASS}")
+    _check(set(resources) <= {"project_id"}, unenforceable,
+           "the grant restricts a resource the site cannot establish for a call")
+    if "project_id" in resources:
+        pattern = resources["project_id"]
+        _check(_text(pattern) and (lease["project"].startswith(pattern[:-1]) if pattern.endswith("*")
+                                   else pattern == lease["project"]), exceeded,
+               "the grant's project restriction does not cover the lease's project")
+    _check(not data, unenforceable, "the grant restricts data classes, which the site cannot establish for a call")
+    _check(set(constraints) <= DESCRIPTIVE_CONSTRAINTS, unenforceable,
+           "the grant carries a constraint the site cannot apply")
+    _check(all(_text(value) for value in constraints.values()), unenforceable,
+           "the grant carries a constraint that is not readable text")
 
 
 # --- offline.journal.v1 -------------------------------------------------------
@@ -1258,7 +1353,7 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
 
     for entry in entries:
         bundle = entry.get("bundle") if isinstance(entry, Mapping) else None
-        result = verify_lease_v2(bundle, keys) if isinstance(bundle, Mapping) else {
+        result = verify_lease(bundle, keys) if isinstance(bundle, Mapping) else {
             "verdict": "disproved", "reason_code": "OFFLINE_LEASE_MALFORMED", "message": "lease entry has no bundle"}
         lease = result.get("lease")
         lease_id = lease.get("id") if isinstance(lease, Mapping) else None

@@ -654,7 +654,7 @@ A slot never returns after revoke or expiry. Stop 2 is local, flagged and test-o
 ### Offline enforcement checks
 
 `keel-verify offline export.json --key-manifest keys.json` checks offline leases
-(`inspection.lease.v2`), the site journals signed under them, and their charges in
+(`inspection.lease.v2` and `inspection.lease.v3`), the site journals signed under them, and their charges in
 the signed budget ledger. `--expected-public-key ed25519:<base64>` trusts one Keel key
 instead. It prints three claims:
 
@@ -691,6 +691,18 @@ instead. It prints three claims:
   A `keel-offline-policy-v1` lease reports `tools_pinned: false` and is
   `insufficient_evidence` (`OFFLINE_LEASE_TOOLS_NOT_PINNED`). Non-financial is
   declared by the policy, not established by the verifier.
+  A v3 lease has the same fields as v2, and its grant's signed `scope` must permit
+  every tool it names: `mcp.tool.call` in `action_verbs`, `tool_call` in
+  `action_classes`, and a `project_id` resource equal to the lease's project or a
+  `prefix*` of it. Text is compared exactly. A scope that is missing, malformed or
+  does not permit the tools is disproved (`OFFLINE_LEASE_GRANT_SCOPE_EXCEEDED`). So is
+  one with a restriction the site cannot apply, such as another resource, a data class
+  or any constraint except `purpose` (`OFFLINE_LEASE_GRANT_SCOPE_UNENFORCEABLE`).
+  `purpose` describes the grant; it is not compared with each call. A v3 lease's grant
+  may hold an explicit 0 of money with at least 1 call; a missing amount is never 0.
+  A v2 lease does not establish that its tools were within the grant's scope: that was
+  not checked. A lease version this verifier does not read is `insufficient_evidence`
+  (`OFFLINE_LEASE_VERSION_UNSUPPORTED`).
 - `offline.journal.v1`: each journal is an unbroken chain signed by the enforcer key
   the lease names, and each policy decision replays from the lease's policy. It is
   supported only when the journal ends with the installed revocation; otherwise it

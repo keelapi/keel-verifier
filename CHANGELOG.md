@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `offline.lease.v1` reads `inspection.lease.v3`. A v3 lease has exactly the fields of a v2 lease; only `type` differs. Its grant's signed `scope` must permit every tool the lease names, each one an MCP tool call: `action_verbs` must contain `mcp.tool.call`, `action_classes` must contain `tool_call`, and a `project_id` resource must cover the lease's project. A missing or malformed scope, or one that does not permit the tools, is disproved (`OFFLINE_LEASE_GRANT_SCOPE_EXCEEDED`). A restriction an offline site cannot apply is disproved, never ignored (`OFFLINE_LEASE_GRANT_SCOPE_UNENFORCEABLE`): any other scope field or resource, any data class, and any constraint except `purpose`, which is accepted as a description and is not compared with each call.
+- A v3 lease's grant may hold no money: `allocated_usd_micros` may be an explicit integer 0 when `allocated_calls` is at least 1. A missing, null, boolean or negative amount, or zero calls, is disproved (`OFFLINE_LEASE_GRANT_MISMATCH`). v2 still needs at least 1 of each.
+- A v2 lease does not establish that its tools were within the grant's scope. Its verdicts, codes and vectors are unchanged.
+- An `inspection.lease.vN` this verifier does not read is `insufficient_evidence` (`OFFLINE_LEASE_VERSION_UNSUPPORTED`), never supported. It was disproved as `OFFLINE_LEASE_PROFILE`, which stays the code for `inspection.lease.v1` and any other type.
+- v3 vectors are in `tests/vectors/offline/leases_v3.json`, pinned by `digests_v3.json`. The 3.50.0 vector files and their `digests.json` are unchanged.
+
 ## 3.50.0
 
 - Add `keel-verify offline <export.json>` and three claims for offline enforcement: `offline.lease.v1` (an `inspection.lease.v2` lease is signed by a Keel key valid when it was issued, tied to its grant and policy, and fits its budget slice), `offline.journal.v1` (the site journal is an unbroken chain signed by the lease's enforcer key, its policy decisions replay from the lease, and it ends with the installed revocation) and `offline.accounting.v1` (each allowed entry is charged once in the signed budget ledger; reports settled, outstanding and charged-without-journal amounts, and never counts outstanding as available). Trust comes from Keel's public keys.
