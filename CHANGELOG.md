@@ -7,6 +7,10 @@
 - A v2 lease does not establish that its tools were within the grant's scope. Its verdicts, codes and vectors are unchanged.
 - An `inspection.lease.vN` this verifier does not read is `insufficient_evidence` (`OFFLINE_LEASE_VERSION_UNSUPPORTED`), never supported. It was disproved as `OFFLINE_LEASE_PROFILE`, which stays the code for `inspection.lease.v1` and any other type.
 - v3 vectors are in `tests/vectors/offline/leases_v3.json`, pinned by `digests_v3.json`. The 3.50.0 vector files and their `digests.json` are unchanged.
+- Add `keel-verify grant-ledger-link <export.json> [--authority-keys <file>]` and the claim `budget.grant_ledger_link.v1`. For each offline lease it walks the lease's grant up to the signed root grant and the lease's slice up to the root of the signed budget ledger, and checks that each step is the same project, envelope and agent and carries the same calls and money. It reads the parent grants from a new optional export section, `offline_parent_grants`; an export without them is reported as not checked (`insufficient_evidence`, `GRANT_PARENTS_MISSING`). A v2 ledger entry names no grant, so above the lease the link rests on signed ids, and the result says so. Equal amounts never make a link.
+- Add the claim `authority.budget_attenuation.v1`, which compares calls as well as money along a signed grant chain. `keel-verify authority-proof --check-budgets` adds it to the output; without the option the output is unchanged. Explicit zero money with at least one call is a calls-only grant, and no grant below it may hold money. Missing or malformed amounts are disproved.
+- `permit.authority_chain.v1` still compares money only: older signed chains may hold more calls than their parent, and their verdicts must not change. A chain whose money is missing or of a type that cannot be compared used to stop the verifier with a TypeError; it is now `authority_chain.evidence_incomplete`.
+- The claim registry moves to `verifier-claims.v12`, which extends v11 by digest. Vectors are in `tests/vectors/grant_budget/`. No existing verdict changes.
 
 ## 3.50.0
 

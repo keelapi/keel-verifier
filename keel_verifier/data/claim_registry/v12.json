@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/keelapi/keel-permit/blob/main/claim_registry/v12.json",
+  "title": "Verifier Claim Registry - v12",
+  "version": "verifier-claims.v12",
+  "description": "Call and money budgets from the signed root grant down to the signed budget ledger.",
+  "extends": {
+    "artifact_id": "keel.verifier_claim_registry.v11",
+    "version": "verifier-claims.v11",
+    "sha256": "5c1522f2872db99b756bb9bca155213fac7b4f325c9a03fc3d377a2514a4ff04"
+  },
+  "verdict_enum": [
+    "supported",
+    "disproved",
+    "insufficient_evidence",
+    "unverifiable_scope"
+  ],
+  "claims": [
+    {
+      "name": "authority.budget_attenuation.v1",
+      "assertion": "In one chain of signed grants from a root grant to a leaf, each grant verifies against the key it names, was given by the holder of the grant above it in the same project, and gives no more than that grant: where the grant above limits calls, a call limit no larger than it; money no larger than it; and a budget drawn from the envelope that grant gives. A missing or malformed amount is disproved and is never read as 0 or as no limit. An explicit 0 money is a calls-only grant, needs a call limit, and lets no grant below it hold money.",
+      "required_evidence": "Every signed authority_edge.v1 grant of the chain, the chain's edge digests in order, and the keys that signed the grants.",
+      "does_not_establish": [
+        "that the chain is the one a Permit was decided under; permit.authority_chain.v1 establishes that",
+        "anything permit.authority_chain.v1 reports: that claim compares money only, and its verdicts are unchanged by this one",
+        "that grants given side by side under one parent fit it together; the signed budget ledger shows that (budget.partition_ledger.v2)",
+        "scope, depth, validity windows or revocation",
+        "that any call was made or not made"
+      ],
+      "verdict_enum": [
+        "supported",
+        "disproved",
+        "insufficient_evidence",
+        "unverifiable_scope"
+      ]
+    },
+    {
+      "name": "budget.grant_ledger_link.v1",
+      "assertion": "For each offline lease, the lease's grant and every grant above it up to a root grant given by a user or a service principal are signed, each gives no more calls or money than the grant above it, and they are the same line of budgets as the slices in the signed ledger: the lease, signed by Keel, names its grant by digest and its slice by id; above it, the parent grants named by signed digests and the parent slices named by signed ids are walked together, and at every step the ledger entry's signed project, envelope and agent are those of the grant. Each slice opens with exactly the calls and money of its grant, and the ledger's root budget is no larger in calls or money than the root grant approved. Matching amounts are never used to make the link.",
+      "required_evidence": "Signed offline leases with their grants, the parent grants (offline_parent_grants), a supported budget.partition_ledger.v2 with its events and signed head, Keel's public keys, and the delegators' authority keys where a grant was not signed by Keel.",
+      "does_not_establish": [
+        "that the ledger's entries were opened because of these grants: a v2 ledger entry names no grant, so above the lease the link rests on the signed project, envelope, agent and parent ids",
+        "that a person approved the root grant: its giver may be a service principal, and Keel may have signed for the giver with a key it holds; the result names the giver and where the key came from",
+        "what a top-level agent spent itself: a v2 ledger signs partition movements for carved slices only, so a top budget's own spending is not in the root's signed remainder",
+        "that any call had a physical effect",
+        "that an enforcer's journal is complete, or that no call went around the enforcer",
+        "that one task was executed only once",
+        "that the grants were in force, unrevoked or wide enough in scope for the lease; permit.authority_chain.v1, authority.edge_revocation.v1 and offline.lease.v1 are the claims for that",
+        "that the lease's own policy and times are valid, or that its journal and charges agree; see offline.lease.v1, offline.journal.v1 and offline.accounting.v1"
+      ],
+      "verdict_enum": [
+        "supported",
+        "disproved",
+        "insufficient_evidence",
+        "unverifiable_scope"
+      ]
+    }
+  ]
+}

@@ -5388,7 +5388,21 @@ def _adjudicate_permit_authority_chain_v1(
                 evidence=["authority_edges.payload.budget_partition"],
             )
         if isinstance(parent_budget, dict) and isinstance(child_budget, dict):
-            if child_budget.get("allocated_usd_micros") > parent_budget.get("allocated_usd_micros"):
+            # Money only, as released. Calls are compared by authority.budget_attenuation.v1:
+            # adding them here would change the verdict of older, valid exports.
+            try:
+                exceeds = child_budget.get("allocated_usd_micros") > parent_budget.get(
+                    "allocated_usd_micros"
+                )
+            except TypeError:  # a missing or mistyped amount is never read as within the parent
+                return _authority_chain_claim(
+                    input_doc=input_doc,
+                    verdict=_authority_code_verdict("authority_chain.evidence_incomplete"),
+                    reason_code="authority_chain.evidence_incomplete",
+                    message="a budget partition states no comparable allocated_usd_micros",
+                    evidence=["authority_edges.payload.budget_partition.allocated_usd_micros"],
+                )
+            if exceeds:
                 return _authority_chain_claim(
                     input_doc=input_doc,
                     verdict=_authority_code_verdict("authority_chain.budget_exceeds_parent"),

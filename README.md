@@ -744,6 +744,44 @@ A journal shows what the site's enforcer key signed. It does not show that the
 site was honest, or that a call's effect happened. Exit code 0 means every claim is
 supported, 1 that one is disproved, 2 that evidence is insufficient.
 
+### Budgets from the root grant to the ledger
+
+`keel-verify grant-ledger-link export.json --key-manifest keys.json --authority-keys
+authority-keys.json` checks `budget.grant_ledger_link.v1`: that the calls and money an
+offline lease draws on come, step by step, from the signed root grant.
+
+- The lease, signed by Keel, names its grant by digest and its ledger slice by id.
+- Above the lease, each grant names its parent grant by digest and each ledger entry
+  names its parent slice by id. Both lines are walked together. At every step the
+  project, envelope and agent must be the same, and the slice must open with exactly
+  the grant's calls and money.
+- No grant may give more calls or money than the grant above it. A grant that states no
+  call limit under a parent that has one is disproved.
+- The ledger's root budget may not be larger than the root grant.
+
+The parent grants come from the export's `offline_parent_grants` section. Without them
+the claim is `insufficient_evidence` (`GRANT_PARENTS_MISSING`): not checked, never
+supported. `--authority-keys` is the project's response from
+`GET /v1/authority/verifier-keys`; it is needed for grants that Keel did not sign. Get
+it yourself: keys carried by an export are never used. Exit codes are those of
+`keel-verify offline`.
+
+The claim does not show:
+
+- that a ledger entry was opened because of a grant. A v2 ledger entry names no grant,
+  so above the lease the link rests on signed ids. Equal amounts are never used as a link.
+- that a person approved the root grant. The giver may be a service principal, and Keel
+  may have signed for the giver; `root_approver` states both.
+- what a top-level agent spent itself. That is not a signed partition movement in a v2
+  ledger.
+- physical effect, that an enforcer's journal is complete, or that a task was executed
+  only once.
+
+For an authority-chain proof, `keel-verify authority-proof ... --check-budgets` adds
+`authority.budget_attenuation.v1`, which compares calls and money along the chain and
+exits 1 unless it is supported. `permit.authority_chain.v1` compares money only and keeps
+its released verdicts.
+
 ### Offline observations
 
 When a site's journal comes home, Keel signs a `keel.offline_observation.v1` record
