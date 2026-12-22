@@ -547,6 +547,8 @@ Trust sources, strongest first:
 
 When no flag is passed, the verifier resolves the trust root in this order: explicit `--key-manifest[-url]` → cached `~/.keel-verifier/trust-root.json` (if present) → wheel-bundled `data/trust_root.json`.
 
+A key the manifest marks `revoked` or `compromised` is refused for every artifact type. A Permit signing key still verifies what it signed inside its validity window before that time. An export, checkpoint or scope-state key is refused once it is marked, whatever time the artifact claims. A key given directly with `--public-key` or `--expected-public-key` has no manifest entry, so no status is checked for it.
+
 ### Refreshing trust roots after key rotation
 
 The wheel ships a snapshot of the trust root from build time. After a key rotation, a wheel published before the rotation will not verify post-rotation artifacts out of the box. Three resolutions:
