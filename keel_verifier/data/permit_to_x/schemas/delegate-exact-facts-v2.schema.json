@@ -236,12 +236,18 @@
         "connector": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 256
+          "maxLength": 256,
+          "not": {
+            "pattern": "[^!-~]"
+          }
         },
         "tool": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 256
+          "maxLength": 256,
+          "not": {
+            "pattern": "[^!-~]"
+          }
         },
         "limits": {
           "type": "array",
@@ -259,7 +265,10 @@
               "argument": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 256
+                "maxLength": 256,
+                "not": {
+                  "pattern": "[^!-~]"
+                }
               },
               "values": {
                 "type": "array",

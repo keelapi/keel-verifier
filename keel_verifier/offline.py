@@ -659,9 +659,23 @@ def _grant_tools(lease: Mapping[str, Any], edge: Any) -> ToolLimits | None:
 
 
 def _outside_grant(lease: Mapping[str, Any], request: Mapping[str, Any], tools: ToolLimits | None) -> bool:
+    if tools is None:
+        return False
     record = request["record"]
-    return tools is not None and not tool_call_allowed(
+    # The tool receives the signed bytes, and tools differ on which of two equal keys they read.
+    return _repeats_a_key(decode(request["content"])) or not tool_call_allowed(
         tools, lease["offline_policy"]["pins"][record]["connector"], record, _arguments(request))
+
+
+def _repeats_a_key(raw: bytes) -> bool:
+    repeated = False
+
+    def fields(pairs: list[tuple[str, Any]]) -> None:
+        nonlocal repeated
+        repeated = repeated or len({key for key, _ in pairs}) != len(pairs)
+
+    json.loads(raw, object_pairs_hook=fields)
+    return repeated
 
 
 # --- offline.journal.v1 -------------------------------------------------------

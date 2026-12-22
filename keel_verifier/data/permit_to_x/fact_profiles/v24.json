@@ -80184,7 +80184,7 @@
       ],
       "authorized_action": "agent.delegate",
       "facts_schema": "schemas/delegate-exact-facts-v2.schema.json",
-      "facts_schema_digest": "sha256:46d0cbd3164f917749a35269ee2c67623ac4416209189a60aec2ceaab622d761",
+      "facts_schema_digest": "sha256:b13229192159d5cdabae8885156f79d328389d4db0a0b4e30215f53984325ca1",
       "target_fact_paths": [
         "/parent_principal_id",
         "/intended_child_reference_commitment"

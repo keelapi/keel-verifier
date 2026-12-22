@@ -371,6 +371,188 @@
    "allowed": false,
    "call": {
     "arguments": {
+     "PANEL": "west",
+     "panel": "east"
+    },
+    "connector": "bayline",
+    "tool": "sim.inspect"
+   },
+   "name": "limited_argument_twice_by_case",
+   "tools": [
+    {
+     "connector": "bayline",
+     "limits": [
+      {
+       "argument": "panel",
+       "values": [
+        "east"
+       ]
+      }
+     ],
+     "tool": "sim.inspect"
+    }
+   ]
+  },
+  {
+   "allowed": false,
+   "call": {
+    "arguments": {
+     "Panel": "east",
+     "panel": "east"
+    },
+    "connector": "bayline",
+    "tool": "sim.inspect"
+   },
+   "name": "same_value_twice_by_case",
+   "tools": [
+    {
+     "connector": "bayline",
+     "limits": [
+      {
+       "argument": "panel",
+       "values": [
+        "east"
+       ]
+      }
+     ],
+     "tool": "sim.inspect"
+    }
+   ]
+  },
+  {
+   "allowed": false,
+   "call": {
+    "arguments": {
+     "status": "on",
+     "\u017ftatus": "off"
+    },
+    "connector": "bayline",
+    "tool": "sim.inspect"
+   },
+   "name": "limited_argument_twice_by_long_s",
+   "tools": [
+    {
+     "connector": "bayline",
+     "limits": [
+      {
+       "argument": "status",
+       "values": [
+        "on"
+       ]
+      }
+     ],
+     "tool": "sim.inspect"
+    }
+   ]
+  },
+  {
+   "allowed": false,
+   "call": {
+    "arguments": {
+     "kind": "a",
+     "\u212aind": "b"
+    },
+    "connector": "bayline",
+    "tool": "sim.inspect"
+   },
+   "name": "limited_argument_twice_by_kelvin_sign",
+   "tools": [
+    {
+     "connector": "bayline",
+     "limits": [
+      {
+       "argument": "kind",
+       "values": [
+        "a"
+       ]
+      }
+     ],
+     "tool": "sim.inspect"
+    }
+   ]
+  },
+  {
+   "allowed": true,
+   "call": {
+    "arguments": {
+     "X": 2,
+     "panel": "east",
+     "x": 1
+    },
+    "connector": "bayline",
+    "tool": "sim.inspect"
+   },
+   "name": "unlimited_arguments_that_differ_by_case",
+   "tools": [
+    {
+     "connector": "bayline",
+     "limits": [
+      {
+       "argument": "panel",
+       "values": [
+        "east"
+       ]
+      }
+     ],
+     "tool": "sim.inspect"
+    }
+   ]
+  },
+  {
+   "allowed": true,
+   "call": {
+    "arguments": {
+     "X": 2,
+     "x": 1
+    },
+    "connector": "bayline",
+    "tool": "sim.inspect"
+   },
+   "name": "no_argument_limits_and_names_that_differ_by_case",
+   "tools": [
+    {
+     "connector": "bayline",
+     "tool": "sim.inspect"
+    }
+   ]
+  },
+  {
+   "allowed": false,
+   "call": {
+    "arguments": {
+     "dry_run": true,
+     "level": 1.0
+    },
+    "connector": "bayline",
+    "tool": "sim.inspect"
+   },
+   "name": "integer_written_as_a_fraction",
+   "tools": [
+    {
+     "connector": "bayline",
+     "limits": [
+      {
+       "argument": "level",
+       "values": [
+        1,
+        2
+       ]
+      },
+      {
+       "argument": "dry_run",
+       "values": [
+        true
+       ]
+      }
+     ],
+     "tool": "sim.inspect"
+    }
+   ]
+  },
+  {
+   "allowed": false,
+   "call": {
+    "arguments": {
      "target": {
       "panel": "east"
      }
@@ -1209,6 +1391,106 @@
        "argument": "panel",
        "values": [
         "west"
+       ]
+      }
+     ],
+     "tool": "sim.inspect"
+    }
+   ],
+   "valid": false
+  },
+  {
+   "name": "arguments_differ_only_by_case",
+   "tools": [
+    {
+     "connector": "bayline",
+     "limits": [
+      {
+       "argument": "panel",
+       "values": [
+        "a"
+       ]
+      },
+      {
+       "argument": "Panel",
+       "values": [
+        "a"
+       ]
+      }
+     ],
+     "tool": "sim.inspect"
+    }
+   ],
+   "valid": false
+  },
+  {
+   "name": "tool_with_a_space",
+   "tools": [
+    {
+     "connector": "bayline",
+     "tool": "sim inspect"
+    }
+   ],
+   "valid": false
+  },
+  {
+   "name": "tool_not_ascii",
+   "tools": [
+    {
+     "connector": "bayline",
+     "tool": "sim.\u0456nspect"
+    }
+   ],
+   "valid": false
+  },
+  {
+   "name": "connector_with_a_line_break",
+   "tools": [
+    {
+     "connector": "bayline\n",
+     "tool": "sim.inspect"
+    }
+   ],
+   "valid": false
+  },
+  {
+   "name": "connector_not_ascii",
+   "tools": [
+    {
+     "connector": "bayline\u3164",
+     "tool": "sim.inspect"
+    }
+   ],
+   "valid": false
+  },
+  {
+   "name": "argument_with_a_space",
+   "tools": [
+    {
+     "connector": "bayline",
+     "limits": [
+      {
+       "argument": "panel ",
+       "values": [
+        "east"
+       ]
+      }
+     ],
+     "tool": "sim.inspect"
+    }
+   ],
+   "valid": false
+  },
+  {
+   "name": "argument_not_ascii",
+   "tools": [
+    {
+     "connector": "bayline",
+     "limits": [
+      {
+       "argument": "p\u0430nel",
+       "values": [
+        "east"
        ]
       }
      ],

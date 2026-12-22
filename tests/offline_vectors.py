@@ -275,12 +275,23 @@ def grant_decisions() -> dict:
     def orders(**changed) -> dict:
         return {"table": "orders", "row_limit": 10, **changed}
 
+    def raw(text: str) -> str:
+        return base64.b64encode(text.encode()).decode()
+
     return {"policy": fx.offline_policy(), "tools": LIMITED_TOOLS, "cases": [
         _case("allowed_values", read, orders(), "allow", 0, None, _facts(read, **orders())),
         _case("another_table_never_reaches_the_review_rule", read, orders(table="payroll"), "deny", None, outside, None),
         _case("another_row_limit", read, orders(row_limit=11), "deny", None, outside, None),
         _case("policy_still_denies", read, orders(row_limit=80), "deny", 1, "policy_denied",
               _facts(read, **orders(row_limit=80))),
+        _case("limited_argument_twice", read, None, "deny", None, outside, None,
+              content=raw('{"table":"payroll","table":"orders","row_limit":10}')),
+        _case("limited_argument_twice_with_an_escape", read, None, "deny", None, outside, None,
+              content=raw('{"table":"payroll","t\\u0061ble":"orders","row_limit":10}')),
+        _case("unlimited_argument_twice", ticket, None, "deny", None, outside, None,
+              content=raw('{"title":"a","title":"b"}')),
+        _case("arguments_with_spaces", read, None, "allow", 0, None, _facts(read, **orders()),
+              content=raw(' { "table" : "orders" , "row_limit" : 10 } ')),
         _case("schema_is_checked_first", read, {"table": "customers"}, "deny", None, "invalid_tool_arguments", None),
         _case("tool_without_argument_limits", ticket, {"title": "restock"}, "allow", 0, None,
               _facts(ticket, table=None)),

@@ -321,6 +321,68 @@
       }
     },
     {
+      "name": "tool_name_with_a_space",
+      "facts": {
+        "version": "keel.delegate_exact_facts.v2",
+        "fact_profile_id": "keel.facts.delegate_exact.v2",
+        "action": "agent.delegate",
+        "parent_principal_id": "10000000-0000-4000-8000-000000000001",
+        "intended_child_reference_commitment": {
+          "method": "keel.salted_sha256_jcs.v1",
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "delegated_actions": [
+          "mcp.tool.call"
+        ],
+        "delegated_resources": [],
+        "delegated_endpoints": [],
+        "has_tool_limits": true,
+        "has_budget_partition": true,
+        "maximum_depth": 0,
+        "expires_at": "2027-01-01T00:00:00+00:00",
+        "request_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "allocated_usd_micros": 1000,
+        "budget_currency": "USD",
+        "delegated_tools": [
+          {
+            "connector": "bayline",
+            "tool": "sim.inspect "
+          }
+        ]
+      }
+    },
+    {
+      "name": "tool_name_not_ascii",
+      "facts": {
+        "version": "keel.delegate_exact_facts.v2",
+        "fact_profile_id": "keel.facts.delegate_exact.v2",
+        "action": "agent.delegate",
+        "parent_principal_id": "10000000-0000-4000-8000-000000000001",
+        "intended_child_reference_commitment": {
+          "method": "keel.salted_sha256_jcs.v1",
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "delegated_actions": [
+          "mcp.tool.call"
+        ],
+        "delegated_resources": [],
+        "delegated_endpoints": [],
+        "has_tool_limits": true,
+        "has_budget_partition": true,
+        "maximum_depth": 0,
+        "expires_at": "2027-01-01T00:00:00+00:00",
+        "request_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "allocated_usd_micros": 1000,
+        "budget_currency": "USD",
+        "delegated_tools": [
+          {
+            "connector": "bayline",
+            "tool": "sim.іnspect"
+          }
+        ]
+      }
+    },
+    {
       "name": "tool_without_connector",
       "facts": {
         "version": "keel.delegate_exact_facts.v2",

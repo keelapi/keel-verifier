@@ -21471,6 +21471,66 @@
         "record": "database.rows.read"
       },
       {
+        "content_b64": "eyJ0YWJsZSI6InBheXJvbGwiLCJ0YWJsZSI6Im9yZGVycyIsInJvd19saW1pdCI6MTB9",
+        "expected": {
+          "decision": "deny",
+          "facts": null,
+          "reason": "outside_grant",
+          "rule_index": null
+        },
+        "lower_time": 1797400010000,
+        "name": "limited_argument_twice",
+        "policy": "standard",
+        "prior_allowed_upper_times": [],
+        "record": "database.rows.read"
+      },
+      {
+        "content_b64": "eyJ0YWJsZSI6InBheXJvbGwiLCJ0XHUwMDYxYmxlIjoib3JkZXJzIiwicm93X2xpbWl0IjoxMH0=",
+        "expected": {
+          "decision": "deny",
+          "facts": null,
+          "reason": "outside_grant",
+          "rule_index": null
+        },
+        "lower_time": 1797400010000,
+        "name": "limited_argument_twice_with_an_escape",
+        "policy": "standard",
+        "prior_allowed_upper_times": [],
+        "record": "database.rows.read"
+      },
+      {
+        "content_b64": "eyJ0aXRsZSI6ImEiLCJ0aXRsZSI6ImIifQ==",
+        "expected": {
+          "decision": "deny",
+          "facts": null,
+          "reason": "outside_grant",
+          "rule_index": null
+        },
+        "lower_time": 1797400010000,
+        "name": "unlimited_argument_twice",
+        "policy": "standard",
+        "prior_allowed_upper_times": [],
+        "record": "ticket.create"
+      },
+      {
+        "content_b64": "IHsgInRhYmxlIiA6ICJvcmRlcnMiICwgInJvd19saW1pdCIgOiAxMCB9IA==",
+        "expected": {
+          "decision": "allow",
+          "facts": {
+            "row_limit": 10,
+            "table": "orders",
+            "tool_name": "database.rows.read"
+          },
+          "reason": null,
+          "rule_index": 0
+        },
+        "lower_time": 1797400010000,
+        "name": "arguments_with_spaces",
+        "policy": "standard",
+        "prior_allowed_upper_times": [],
+        "record": "database.rows.read"
+      },
+      {
         "arguments": {
           "table": "customers"
         },
