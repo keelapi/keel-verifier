@@ -3362,6 +3362,29 @@ def _entry_not_terminal_at(entry: Mapping[str, Any], signing_time: datetime | No
     return entry.get("status") not in {"revoked", "compromised"}
 
 
+def _terminal_status_at(entry: Mapping[str, Any], signing_time: datetime | None) -> str | None:
+    """Name the terminal status that bars a time-judged key, or None.
+
+    For keys that keep verifying what they signed before they were revoked
+    or compromised. Returns ``"revoked"`` or ``"compromised"`` when that
+    event is at or before ``signing_time``, and also when the entry gives no
+    usable date for it: a status of revoked or compromised with no date, or
+    a date that does not parse, leaves nothing to compare with, so the key
+    is refused. ``_permit_historical_key_eligible`` applies the same rule to
+    the Permit signing key.
+    """
+    for status, field in (("revoked", "revoked_at"), ("compromised", "compromised_at")):
+        raw = entry.get(field)
+        effective = _parse_iso_or_none(raw)
+        if effective is None:
+            if raw is not None or entry.get("status") == status:
+                return status
+            continue
+        if signing_time is not None and signing_time >= effective:
+            return status
+    return None
+
+
 def _select_pinned_trust_key(
     entries: list[dict[str, Any]],
     *,
@@ -5091,14 +5114,12 @@ def _authority_revocation_temporal_code(
     payload: dict[str, Any],
     record: dict[str, Any],
 ) -> str | None:
-    signed_at = _parse_iso_or_none(payload.get("signed_at"))
-    if signed_at is None:
-        return None
-    revoked_at = _parse_iso_or_none(record.get("revoked_at"))
-    if revoked_at is not None and signed_at >= revoked_at:
+    # An undated revoked or compromised key is refused whatever the edge
+    # claims, including an edge with no readable signed_at.
+    terminal = _terminal_status_at(record, _parse_iso_or_none(payload.get("signed_at")))
+    if terminal == "revoked":
         return "authority_revocation.signed_at_at_or_after_revoked_at"
-    compromised_at = _parse_iso_or_none(record.get("compromised_at"))
-    if compromised_at is not None and signed_at >= compromised_at:
+    if terminal == "compromised":
         return "authority_revocation.compromised_key_retroactive_taint"
     return None
 
@@ -5547,7 +5568,10 @@ def _adjudicate_authority_revocation_temporal_v1(
                 input_doc=input_doc,
                 verdict=_authority_code_verdict(temporal_code, revocation_temporal=True),
                 reason_code=temporal_code,
-                message="edge signed_at is at or after signing-key revocation or compromise",
+                message=(
+                    "edge signed_at is at or after signing-key revocation or compromise, "
+                    "or the key is revoked or compromised with no usable date"
+                ),
                 evidence=["authority_edges.payload.signed_at", "trust_root.keys"],
             )
 
@@ -7724,11 +7748,7 @@ def _permit_v2_key_entry_active_at(entry: dict[str, Any], signing_time: datetime
     )
     if valid_until is not None and signing_time >= valid_until:
         return False
-    revoked_at = _parse_iso_or_none(entry.get("revoked_at"))
-    if revoked_at is not None and signing_time >= revoked_at:
-        return False
-    compromised_at = _parse_iso_or_none(entry.get("compromised_at"))
-    return not (compromised_at is not None and signing_time >= compromised_at)
+    return _terminal_status_at(entry, signing_time) is None
 
 
 def _permit_v2_key_entry_matches(

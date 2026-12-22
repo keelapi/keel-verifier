@@ -532,7 +532,7 @@
     "keel_verifier/standing_approval.py": "e59a96f39463e418a75d9ade97077ebb52202ab50e578f99f7dcac50cc8aea69",
     "keel_verifier/step_up.py": "5191a240550500675ec83c26b19415179cd25590f0499157c6b6dcf41d37b626",
     "keel_verifier/verdicts.py": "39772bacc7b4eaead1c4f7a9de5ed90d54d1f22f420b94832dda0d80ec257758",
-    "keel_verifier/verifier.py": "3f049e8e0587378f276c44b0a90d85aefd4a2d0529022eabc2eb9bee41f232e7",
+    "keel_verifier/verifier.py": "24f83b3c09b3d8fdd39427be8cd8c418f610ae1fc8df3f6992f63035bda07ccc",
     "keel_verifier/verifier_output_render.py": "af29253b764dce39d8c2a04a25155eca63ad2524437040fdd248d891196424f6",
     "keel_verifier/work_chain.py": "b7880c50f7e306c00d61830e9c93c3b71da3d1c4659e472261077c1cb49b1f64",
     "keel_verifier/work_chain_v2.py": "806015ab9571ee3af8a63f115ef83e3ce98e9e0708ab1d3478753073b96c686b"
