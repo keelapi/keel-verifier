@@ -47,7 +47,7 @@ from .offline import (
     _issuer_key,
     _replay,
     _text,
-    verify_lease_v2,
+    verify_lease,
 )
 
 OBSERVATION_TYPE = "keel.offline_observation.v1"
@@ -213,7 +213,7 @@ def _check_context(payload: Mapping[str, Any]) -> None:
 
 
 def _check_lease(observation: Mapping[str, Any], bundle: Any, keys: list) -> dict[str, Any]:
-    result = verify_lease_v2(bundle, keys)
+    result = verify_lease(bundle, keys)
     lease = result.get("lease")
     if lease is None or result["verdict"] == "disproved":
         raise ObservationFinding(result["verdict"], result["reason_code"], result["message"])

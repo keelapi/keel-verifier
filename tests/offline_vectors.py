@@ -261,6 +261,134 @@ def leases() -> dict:
     }
 
 
+def leases_v3() -> dict:
+    """Lease v3: the grant's signed scope must permit every tool, and money may be an explicit 0.
+
+    ``v3`` is the answer under the version the payload names. ``v2_reader`` is the answer of a
+    component that only knows v2 (keel-verifier 3.50.0, keel-enforcer 0.1.0).
+    """
+
+    signed = ("supported", "OFFLINE_LEASE_SIGNED")
+    exceeded = ("disproved", "OFFLINE_LEASE_GRANT_SCOPE_EXCEEDED")
+    unenforceable = ("disproved", "OFFLINE_LEASE_GRANT_SCOPE_UNENFORCEABLE")
+    mismatch = ("disproved", "OFFLINE_LEASE_GRANT_MISMATCH")
+    invalid = ("disproved", "OFFLINE_LEASE_INVALID")
+    unverified = ("insufficient_evidence", "OFFLINE_LEASE_GRANT_SIGNER_UNVERIFIED")
+    profile = ("disproved", "OFFLINE_LEASE_PROFILE")
+    prefix = fx.PROJECT[:8]
+    scopes = [
+        ("scope_permits_mcp_tools", None, signed),
+        ("scope_with_other_verbs_and_classes",
+         {"action_verbs": ["ai_generate", "mcp.tool.call"], "action_classes": ["data_read", "tool_call"]}, signed),
+        ("scope_names_this_project", {"resources": {"project_id": fx.PROJECT}}, signed),
+        ("scope_names_this_project_by_prefix", {"resources": {"project_id": prefix + "*"}}, signed),
+        ("scope_names_every_project", {"resources": {"project_id": "*"}}, signed),
+        ("purpose_is_descriptive", {"constraints": {"purpose": "scan-sha256-" + "ab" * 32}}, signed),
+        ("tools_outside_the_verbs", {"action_verbs": ["ai_generate"], "action_classes": []}, exceeded),
+        ("verbs_empty", {"action_verbs": []}, exceeded),
+        ("verb_tool_call_is_not_an_mcp_verb", {"action_verbs": ["tool.call"]}, exceeded),
+        ("verb_payment_execute_is_not_an_mcp_verb", {"action_verbs": ["payment_execute"]}, exceeded),
+        ("verb_in_another_case", {"action_verbs": ["MCP.tool.call"]}, exceeded),
+        ("verb_with_a_space", {"action_verbs": ["mcp.tool.call "]}, exceeded),
+        ("verb_wildcard", {"action_verbs": ["*"]}, exceeded),
+        ("verbs_null", {"action_verbs": None}, exceeded),
+        ("verbs_as_text", {"action_verbs": "mcp.tool.call"}, exceeded),
+        ("verbs_with_a_non_text_entry", {"action_verbs": ["mcp.tool.call", 1]}, exceeded),
+        ("verbs_missing", {"action_verbs": KeyError}, exceeded),
+        ("class_missing_from_list", {"action_classes": ["data_read"]}, exceeded),
+        ("classes_empty", {"action_classes": []}, exceeded),
+        ("classes_missing", {"action_classes": KeyError}, exceeded),
+        ("resources_missing", {"resources": KeyError}, exceeded),
+        ("data_classes_missing", {"data_classes": KeyError}, exceeded),
+        ("constraints_missing", {"constraints": KeyError}, exceeded),
+        ("constraints_null", {"constraints": None}, exceeded),
+        ("resources_as_list", {"resources": []}, exceeded),
+        ("scope_as_list", [], exceeded),
+        ("scope_empty", {name: KeyError for name in fx.SCOPE}, exceeded),
+        ("scope_has_an_unknown_field", {"max_payload_bytes": 10}, unenforceable),
+        ("another_project", {"resources": {"project_id": "7a1d0c2e-0000-4000-8000-0000000000ff"}}, exceeded),
+        ("another_project_by_prefix", {"resources": {"project_id": "8b*"}}, exceeded),
+        ("project_empty", {"resources": {"project_id": ""}}, exceeded),
+        ("project_null", {"resources": {"project_id": None}}, exceeded),
+        ("a_resource_the_site_cannot_establish", {"resources": {"table": "orders"}}, unenforceable),
+        ("this_project_and_another_resource",
+         {"resources": {"project_id": fx.PROJECT, "table": "orders"}}, unenforceable),
+        ("data_classes_restricted", {"data_classes": ["public"]}, unenforceable),
+        *((f"constraint_{name}", {"constraints": {name: value}}, unenforceable) for name, value in (
+            ("requires_human_approval", True), ("max_recipients", 1), ("max_item_amount_usd_micros", 1_000),
+            ("allow_domains", ["example.test"]), ("deny_external_domains", ["example.test"]),
+            ("allowed_hours", {"tz": "UTC", "start": 8, "end": 17}), ("max_table_rows", 10))),
+        # Presence is what is read. A constraint that is there but empty is still not one the site knows.
+        ("constraint_requires_human_approval_false", {"constraints": {"requires_human_approval": False}},
+         unenforceable),
+        ("constraint_max_recipients_null", {"constraints": {"max_recipients": None}}, unenforceable),
+        ("purpose_and_a_limit", {"constraints": {"purpose": "p", "max_recipients": 1}}, unenforceable),
+        ("purpose_null", {"constraints": {"purpose": None}}, unenforceable),
+        ("purpose_not_text", {"constraints": {"purpose": {"sha256": "ab"}}}, unenforceable),
+    ]
+    partitions = [
+        ("money_zero", {"allocated_usd_micros": 0}, {"cap_money": 0}, signed),
+        ("money_zero_one_call", {"allocated_usd_micros": 0, "allocated_calls": 1}, {"cap_money": 0, "uses": 1}, signed),
+        ("money_zero_slice_with_money", {"allocated_usd_micros": 0}, {}, mismatch),
+        ("money_missing", {"allocated_usd_micros": KeyError}, {"cap_money": 0}, mismatch),
+        ("money_null", {"allocated_usd_micros": None}, {"cap_money": 0}, mismatch),
+        ("money_false", {"allocated_usd_micros": False}, {"cap_money": 0}, mismatch),
+        ("money_text", {"allocated_usd_micros": "0"}, {"cap_money": 0}, mismatch),
+        ("money_negative", {"allocated_usd_micros": -1}, {"cap_money": 0}, mismatch),
+        ("calls_zero", {"allocated_usd_micros": 0, "allocated_calls": 0}, {"cap_money": 0}, mismatch),
+        ("calls_null", {"allocated_usd_micros": 0, "allocated_calls": None}, {"cap_money": 0}, mismatch),
+        ("calls_missing", {"allocated_usd_micros": 0, "allocated_calls": KeyError}, {"cap_money": 0}, mismatch),
+        ("calls_true", {"allocated_usd_micros": 0, "allocated_calls": True}, {"cap_money": 0, "uses": 1}, mismatch),
+        ("calls_fewer_than_the_slice", {"allocated_usd_micros": 0, "allocated_calls": 4}, {"cap_money": 0}, mismatch),
+        ("budget_mode_added", {"allocated_usd_micros": 0, "budget_mode": "calls_only"}, {"cap_money": 0}, mismatch),
+    ]
+    cases = [(name, fx.lease_v3(fx.scoped_grant(scope=scope)), expected, profile) for name, scope, expected in scopes]
+    cases += [(name, fx.lease_v3(fx.scoped_grant(partition=partition), **options), expected, profile)
+              for name, partition, options, expected in partitions]
+    customer = {"signer": "other", "named": "other", "custody": "org_key"}
+    old_scope = fx.scoped_grant(scope={"action_verbs": ["ai_generate"], "action_classes": []})
+    no_calls = fx.lease_payload(edge=fx.scoped_grant())
+    no_calls.update(type="inspection.lease.v3", uses=0, hold={"usd_micros": 0, "calls": 0})
+    extra = {**fx.lease_payload(edge=fx.scoped_grant()), "type": "inspection.lease.v3", "grant_scope": "checked"}
+    v3 = fx.lease_v3()
+    relabelled = {**v3, "lease": {**v3["lease"], "payload": {**v3["lease"]["payload"], "type": "inspection.lease.v2"}}}
+    unsupported = ("insufficient_evidence", "OFFLINE_LEASE_VERSION_UNSUPPORTED")
+    zero = fx.scoped_grant(partition={"allocated_usd_micros": 0})
+    cases += [
+        # A customer-held grant signer does not hide a scope defect: an enforcer may pin that signer.
+        ("customer_grant_in_scope", fx.lease_v3(fx.scoped_grant(**customer)), unverified, profile),
+        ("customer_grant_out_of_scope", fx.lease_v3(fx.scoped_grant(scope={"action_verbs": ["ai_generate"]}, **customer)),
+         exceeded, profile),
+        ("lease_holds_no_calls", fx.lease_bundle(no_calls, edge=fx.scoped_grant()), invalid, profile),
+        ("lease_has_a_field_v3_does_not", fx.lease_bundle(extra, edge=fx.scoped_grant()),
+         ("disproved", "OFFLINE_LEASE_FIELDS"), profile),
+        ("tools_not_pinned", fx.lease_v3(pinned=False),
+         ("insufficient_evidence", "OFFLINE_LEASE_TOOLS_NOT_PINNED"), profile),
+        ("signed_v3_relabelled_v2", relabelled, ("disproved", "OFFLINE_LEASE_SIGNATURE_INVALID"),
+         ("disproved", "OFFLINE_LEASE_SIGNATURE_INVALID")),
+        # Versions. v2 keeps its verdicts: it never compared scope, and keeps its minimum of 1 micro-dollar.
+        ("v2_grant_out_of_scope_still_supported", fx.lease_v3(old_scope, version="inspection.lease.v2"), signed, signed),
+        ("v2_money_zero_refused", fx.lease_v3(zero, version="inspection.lease.v2", cap_money=0), mismatch, mismatch),
+        ("version_4", fx.lease_v3(version="inspection.lease.v4"), unsupported, profile),
+        ("version_10", fx.lease_v3(version="inspection.lease.v10"), unsupported, profile),
+        ("version_1_rehearsal", fx.lease_v3(version="inspection.lease.v1"), profile, profile),
+        ("version_with_a_leading_zero", fx.lease_v3(version="inspection.lease.v03"), profile, profile),
+        ("version_in_another_case", fx.lease_v3(version="inspection.lease.V3"), profile, profile),
+        ("version_with_a_newline", fx.lease_v3(version="inspection.lease.v4\n"), profile, profile),
+        ("version_null", fx.lease_v3(version=None), profile, profile),
+    ]
+    assert len({case[0] for case in cases}) == len(cases)
+
+    def answer(verdict):
+        return {"verdict": verdict[0], "reason_code": verdict[1]}
+
+    return {"issuer_keys": fx.manifest()["keys"],
+            "scope_rule": {"tool_verb": "mcp.tool.call", "tool_class": "tool_call", "resources": ["project_id"],
+                           "data_classes": "must be empty", "descriptive_constraints": ["purpose"]},
+            "cases": [{"name": name, "bundle": bundle, "expected": answer(expected), "expected_v2_reader": answer(old)}
+                      for name, bundle, expected, old in cases]}
+
+
 def requests() -> dict:
     lease = fx.lease_payload()
     good = fx.request(lease, "database.rows.read", {"table": "orders", "row_limit": 10}, request_id="req-1")
@@ -598,6 +726,12 @@ def build() -> dict[str, bytes]:
     files["digests.json"] = render({
         "description": "Shared offline enforcement vectors. Pin this file's digest; it pins the others.",
         "files": {name: hashlib.sha256(data).hexdigest() for name, data in sorted(files.items())},
+    })
+    # Lease v3 has its own pin file, so digests.json shows that no earlier vector changed.
+    files["leases_v3.json"] = render(leases_v3())
+    files["digests_v3.json"] = render({
+        "description": "Shared lease v3 vectors. Pin this file's digest; it pins the others.",
+        "files": {"leases_v3.json": hashlib.sha256(files["leases_v3.json"]).hexdigest()},
     })
     return files
 

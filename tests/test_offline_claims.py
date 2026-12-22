@@ -90,6 +90,71 @@ def test_lease_vectors(case):
     assert {"verdict": result["verdict"], "reason_code": result["reason_code"]} == case["expected"]
 
 
+LEASES_V3 = json.loads((VECTORS / "leases_v3.json").read_text())
+
+
+def _answer(result):
+    return {"verdict": result["verdict"], "reason_code": result["reason_code"]}
+
+
+@pytest.mark.parametrize("case", LEASES_V3["cases"], ids=lambda case: case["name"])
+def test_lease_v3_vectors(case):
+    keys = LEASES_V3["issuer_keys"]
+    assert _answer(offline.verify_lease(case["bundle"], keys)) == case["expected"]
+    # What a component that knows only v2 says about the same bytes.
+    assert _answer(offline.verify_lease_v2(case["bundle"], keys)) == case["expected_v2_reader"]
+
+
+@pytest.mark.parametrize("case", json.loads((VECTORS / "leases.json").read_text())["cases"],
+                         ids=lambda case: case["name"])
+def test_released_v2_leases_answer_the_same_through_verify_lease(case):
+    # The whole answer, message included: v3 changes nothing about a v2 lease.
+    keys = json.loads((VECTORS / "leases.json").read_text())["issuer_keys"]
+    assert offline.verify_lease(case["bundle"], keys) == offline.verify_lease_v2(case["bundle"], keys)
+
+
+def test_verify_lease_v3_reads_only_v3():
+    assert offline.verify_lease_v3(fx.lease_v3(), _keys())["verdict"] == "supported"
+    result = offline.verify_lease_v3(fx.lease_bundle(), _keys())
+    assert (result["verdict"], result["reason_code"]) == ("disproved", "OFFLINE_LEASE_PROFILE")
+
+
+@pytest.mark.parametrize("bundle", [None, [], {}, {"lease": None}, {"lease": {"payload": []}}, {"lease": []}])
+def test_verify_lease_never_raises_on_a_malformed_bundle(bundle):
+    assert offline.verify_lease(bundle, _keys())["verdict"] == "disproved"
+
+
+def _v3_scenario(bundle, *, slice_=(50_000, 5)):
+    lease = bundle["lease"]["payload"]
+    journal, ledger = fx.Journal(lease), fx.Ledger(slice_=slice_)
+    ledger.hold("reserve", lease["id"], 0, 5)
+    ledger.settle(journal.allow("ticket.create", {"title": "restock"}, at=T + 10_000))
+    return journal, ledger
+
+
+def test_v3_lease_carries_its_journal_and_charges_through_the_export(tmp_path):
+    bundle = fx.lease_v3()
+    journal, ledger = _v3_scenario(bundle)
+    claims = _claims(_verify(fx.export([bundle], [journal], ledger), tmp_path))
+    assert claims["offline.lease.v1"]["verdict"] == "supported", claims["offline.lease.v1"]
+    assert "scope permits every tool" in claims["offline.lease.v1"]["subjects"][0]["message"]
+    assert claims["offline.journal.v1"]["verdict"] == "insufficient_evidence"  # not closed yet
+    assert claims["offline.accounting.v1"]["verdict"] == "supported", claims["offline.accounting.v1"]
+
+
+def test_unknown_lease_version_is_unsupported_in_an_export(tmp_path):
+    bundle = fx.lease_v3(version="inspection.lease.v4")
+    journal, ledger = _v3_scenario(bundle)
+    claims = _claims(_verify(fx.export([bundle], [journal], ledger), tmp_path))
+    assert (claims["offline.lease.v1"]["verdict"], claims["offline.lease.v1"]["reason_code"]) == (
+        "insufficient_evidence", "OFFLINE_LEASE_VERSION_UNSUPPORTED")
+    assert "supported" not in {claims[name]["verdict"] for name in ("offline.journal.v1", "offline.accounting.v1")}
+
+
+def test_v2_message_never_claims_the_grant_scope_was_checked():
+    assert "scope" not in offline.verify_lease(fx.lease_bundle(), _keys())["message"]
+
+
 def test_lease_v1_and_v2_do_not_cross():
     trust = {"issuer": fx.public("issuer"), "project": fx.PROJECT}
     with pytest.raises(ValueError, match="unexpected signed profile"):
@@ -480,9 +545,12 @@ def test_offline_vectors_are_reproducible_and_pinned():
     assert sorted(path.name for path in VECTORS.iterdir()) == sorted(built)
     for name, data in built.items():
         assert (VECTORS / name).read_bytes() == data, f"{name} drifted; run python tests/offline_vectors.py"
-    pins = json.loads((VECTORS / "digests.json").read_text())["files"]
-    for name, expected in pins.items():
-        assert hashlib.sha256((VECTORS / name).read_bytes()).hexdigest() == expected
+    for index in ("digests.json", "digests_v3.json"):
+        for name, expected in json.loads((VECTORS / index).read_text())["files"].items():
+            assert hashlib.sha256((VECTORS / name).read_bytes()).hexdigest() == expected
+    # Released with 3.50.0 and copied by keel-sidecar. Lease v3 changes none of it.
+    assert hashlib.sha256((VECTORS / "digests.json").read_bytes()).hexdigest() == (
+        "e03efefeb8023924c641f24b86871389b1c5f3f881ec233c85336ed0203e45df")
 
 
 def test_request_vectors():
