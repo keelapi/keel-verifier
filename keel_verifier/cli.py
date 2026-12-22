@@ -838,11 +838,21 @@ def _conservation_command(args: argparse.Namespace) -> int:
             expected_project=args.expected_project,
             expected_challenge=args.expected_challenge,
             authority_keys=_authority_keys(args),
+            decisions=_decision_records(args.decisions),
             key_manifest_source=key_manifest_source,
             **keys,
         )
 
     return _offline_export_command(args, verify)
+
+
+def _decision_records(path: str | None) -> dict | None:
+    if path is None:
+        return None
+    pack = json.loads(Path(path).read_bytes())
+    if not isinstance(pack, dict) or not isinstance(pack.get("record"), dict):
+        raise ValueError("--decisions must be a signed decision-record pack")
+    return pack
 
 
 def _offline_export_command(args: argparse.Namespace, verify: Callable[..., dict]) -> int:
@@ -952,6 +962,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_conservation.add_argument(
         "--review", action="append", default=[], metavar="PACK",
         help="Signed Permit evidence bundle of one approved delegation. Repeat it for each grant below the root.",
+    )
+    p_conservation.add_argument(
+        "--decisions", metavar="PACK",
+        help=(
+            "Signed decision records of the project (GET /v1/permits/decision-records) for the whole time the "
+            "budget was in use. Needed when part of it was used online."
+        ),
     )
     p_conservation.add_argument("--expected-root", required=True, help="Digest of the root grant you approved.")
     p_conservation.add_argument("--expected-project", required=True, help="Project id you expect.")

@@ -115,7 +115,8 @@ def _review(edge: dict, *, facts: dict | None = None, event: dict | None = None,
 
 
 def _tree(root=(0, 100), slice_=(0, 5), *, leaf: dict | None = None, top: dict | None = None,
-          settled: bool = True, returned: bool = True, version: str = fx.LEASE_V3, rows=None, extra=None) -> SimpleNamespace:
+          settled: bool = True, returned: bool = True, version: str = fx.LEASE_V3, rows=None, extra=None,
+          content: str | None = None, before=None) -> SimpleNamespace:
     """A root of 100 calls, one reviewed slice of 5, two calls made and the rest returned."""
 
     above = gb.root_grant(gb.budget(*root), **{
@@ -123,11 +124,14 @@ def _tree(root=(0, 100), slice_=(0, 5), *, leaf: dict | None = None, top: dict |
         **(top or {})})
     below = gb.leaf_grant(above, gb.budget(*slice_), **{"scope": SCOPE, **(leaf or {})})
     edge = {name: below[name] for name in ("payload", "signature")}
-    bundle = fx.lease_v3(edge, version=version, cap_money=slice_[0])
+    bundle = fx.lease_v3(edge, version=version, cap_money=slice_[0], cap_calls=slice_[1])
     lease = bundle["lease"]["payload"]
     journal, ledger = fx.Journal(lease), fx.Ledger(root=root, slice_=slice_)
+    if before:
+        before(ledger)
     ledger.hold("reserve", lease["id"], 0, 5)
-    ledger.settle(journal.allow("database.rows.read", {"table": "orders", "row_limit": 10}, at=fx.NOT_BEFORE + 10_000))
+    ledger.settle(journal.allow("database.rows.read", {"table": "orders", "row_limit": 10}, at=fx.NOT_BEFORE + 10_000,
+                                content=content))
     ledger.settle(journal.allow("ticket.create", {"title": "restock"}, at=fx.NOT_BEFORE + 30_000))
     if settled:
         journal.install_revocation(at=fx.NOT_BEFORE + 40_000)
@@ -153,13 +157,14 @@ def _answer(document: dict, challenge: str) -> dict:
     return document
 
 
-def _run(tree, tmp_path, capsys, *, reviews=None, root=None, project=fx.PROJECT, challenge=CHALLENGE):
+def _run(tree, tmp_path, capsys, *, reviews=None, root=None, project=fx.PROJECT, challenge=CHALLENGE,
+         decisions=None, authority_keys=None, keys=None):
     """The stock command on files, as the person verifying runs it."""
 
-    keys = fx.manifest()["keys"] + [{
+    keys = (keys or fx.manifest()["keys"]) + [{
         "key_id": EXPORT_KEY[2], "algorithm": "ed25519", "public_key": "ed25519:" + EXPORT_KEY[1],
         "purpose": "export_signing", "status": "active", "valid_from": "2026-01-01T00:00:00Z", "valid_to": None}]
-    files = {"export": tree.document, "keys": {"keys": keys}, "authority": gb.authority_keys()}
+    files = {"export": tree.document, "keys": {"keys": keys}, "authority": authority_keys or gb.authority_keys()}
     for name, value in files.items():
         (tmp_path / f"{name}.json").write_text(json.dumps(value))
     command = ["conservation", str(tmp_path / "export.json"), "--key-manifest", str(tmp_path / "keys.json"),
@@ -168,6 +173,9 @@ def _run(tree, tmp_path, capsys, *, reviews=None, root=None, project=fx.PROJECT,
     for number, review in enumerate(tree.reviews if reviews is None else reviews):
         (tmp_path / f"review-{number}.json").write_text(json.dumps(review))
         command += ["--review", str(tmp_path / f"review-{number}.json")]
+    if decisions is not None:
+        (tmp_path / "decisions.json").write_text(json.dumps(decisions))
+        command += ["--decisions", str(tmp_path / "decisions.json")]
     exit_code = main(command)
     result = json.loads(capsys.readouterr().out)
     claim = result["claims"][0]
@@ -186,6 +194,26 @@ def test_a_settled_tree_is_supported(root, slice_, tmp_path, capsys):
 OTHER = "7a1d0c2e-0000-4000-8000-00000000ffff"
 WIDE = {**SCOPE, "action_verbs": ["mcp.tool.call", "payment.execute"]}
 ONE_TOOL = {**SCOPE, "constraints": {"tools": TOOLS[:1]}}
+# A v2 lease needs a grant with money.
+V2 = {"version": fx.LEASE_V2, "root": (1_000_000, 100), "slice_": (50_000, 5)}
+NO_MCP = {**SCOPE, "action_verbs": ["payment.execute"]}
+DATA_LIMIT = {**SCOPE, "data_classes": ["public"]}
+
+
+def _limited(table: str) -> dict:
+    """The tools of SCOPE, where database.rows.read may read only ``table``."""
+
+    return {**SCOPE, "constraints": {"tools": [
+        {**tool, "limits": [{"argument": "table", "values": [table]}]} if tool["tool"] == "database.rows.read" else tool
+        for tool in TOOLS]}}
+
+
+@pytest.mark.parametrize("leaf", [None, {"scope": _limited("orders")}], ids=["tools", "tools and arguments"])
+def test_a_v2_lease_is_supported_when_its_tools_and_calls_are_within_the_signed_grant(leaf, tmp_path, capsys):
+    exit_code, verdict, code, message, detail = _run(
+        _tree(**V2, leaf=leaf), tmp_path, capsys)
+    assert (exit_code, verdict, code) == (0, "supported", "AUTHORITY_CONSERVED"), message
+    assert detail["charged"]["calls"] == 2
 
 
 def _tampered(tree):
@@ -276,7 +304,19 @@ def _cases():
         "another slice": (lambda: (_tree(extra=carve), {}), scope, "CONSERVATION_LEDGER_ROW_UNEXPLAINED"),
         "online permit on the slice": (lambda: (_tree(extra=lambda ledger: ledger.permit("reserve", "r1", 0)), {}),
                                        scope, "CONSERVATION_LEDGER_ROW_UNEXPLAINED"),
-        "older lease format": (lambda: (_tree(version=fx.LEASE_V2), {}), scope, "CONSERVATION_LEASE_FORMAT"),
+        "v2 lease for a tool its grant does not list": (
+            lambda: (_tree(**V2, leaf={"scope": ONE_TOOL}), {}), no, "CONSERVATION_LEASE_OUTSIDE_GRANT"),
+        "v2 lease under a grant for other actions": (lambda: (_tree(
+            **V2, top={"scope": NO_MCP}, leaf={"scope": NO_MCP}), {}), no, "CONSERVATION_LEASE_OUTSIDE_GRANT"),
+        "v2 call with an argument its grant does not allow": (
+            lambda: (_tree(**V2, leaf={"scope": _limited("other")}), {}), no,
+            "CONSERVATION_CALL_OUTSIDE_GRANT"),
+        "v2 call that repeats a limited argument": (lambda: (_tree(
+            **V2, leaf={"scope": _limited("orders")},
+            content=base64.b64encode(b'{"table":"secrets","table":"orders","row_limit":10}').decode()), {}), gap, "CONSERVATION_CALL_AMBIGUOUS"),
+        "v2 lease under a limit the site cannot apply": (lambda: (_tree(
+            **V2, top={"scope": DATA_LIMIT}, leaf={"scope": DATA_LIMIT}), {}), scope,
+            "CONSERVATION_LEASE_FORMAT"),
     }
 
 
