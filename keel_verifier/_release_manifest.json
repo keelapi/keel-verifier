@@ -19,7 +19,7 @@
     "keel_verifier/capability/v1.json": "604d017997f9ba5d2c665d08bff1cd6daa226c1c244cf877c69a06a3d0122be2",
     "keel_verifier/classification_basis.py": "b094ffab054bf575b086836e5d219ae1b09bdc9ded9e5a26721b432e2cdb35b0",
     "keel_verifier/cli.py": "0c90af45991c1b159d77b7104874e2842fde2e01bcac4e56675a4878cf386451",
-    "keel_verifier/conservation.py": "7d8bc093ba3d2ee1a9c19ce61b6afc0be9434c890b4e0408cb07e9afa4ffe82f",
+    "keel_verifier/conservation.py": "14846b1ed9f53e122a6717d11f17be3824c349b7096d23289fe6b00468031950",
     "keel_verifier/data/claim_registry/historical/v0-sha256-02b6fa04d9471905bee9d7e45698c96bd16124bf167ee19ae859213935b264e5.json": "02b6fa04d9471905bee9d7e45698c96bd16124bf167ee19ae859213935b264e5",
     "keel_verifier/data/claim_registry/historical/v0-sha256-0b27a8346fac861a8c7298055fc763c0bad0dfcd068af38dd2c620b6a7d610c4.json": "0b27a8346fac861a8c7298055fc763c0bad0dfcd068af38dd2c620b6a7d610c4",
     "keel_verifier/data/claim_registry/historical/v0-sha256-193003abced927dd7be5acb9d41d5bde6cab72cdb04a022496c1f59139d75eb6.json": "193003abced927dd7be5acb9d41d5bde6cab72cdb04a022496c1f59139d75eb6",

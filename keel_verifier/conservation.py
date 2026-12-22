@@ -213,21 +213,33 @@ def _conserved(body: Mapping[str, Any], reviews: list[Review], root: str, projec
         raise _disproved("CONSERVATION_PROJECT_MISMATCH", "the signed ledger is for another project than expected")
     detail["head"] = {name: head[name] for name in ("last_seq", "head_hash", "signed_at")}
 
-    signed = Decisions() if decisions is None else read_decisions(
-        decisions, issuer_keys=keys, authority_keys=authority_keys, project=project)
-    supplied = [*((edge, edge.get("edge_digest") if isinstance(edge, Mapping) else None) for edge in signed.grants),
-                *exported]
-    _same_contents(supplied, keys, records)
+    def recorded() -> tuple[Decisions, list[tuple[Any, Any]]]:
+        signed = Decisions() if decisions is None else read_decisions(
+            decisions, issuer_keys=keys, authority_keys=authority_keys, project=project)
+        supplied = [*((edge, edge.get("edge_digest") if isinstance(edge, Mapping) else None) for edge in signed.grants),
+                    *exported]
+        _same_contents(supplied, keys, records)
+        return signed, supplied
 
     # Only an absent or empty list says there was no lease. Anything else is held to the offline claims.
     if any(body.get(name, []) != [] for name in ("offline_leases", "offline_decisions")):
-        totals, chains = _leased(body, keys, source, authority_keys)
+        try:
+            totals, chains = _leased(body, keys, source, authority_keys)
+        except Finding as found:
+            if found.verdict != "disproved":  # a gap here must not hide a contradiction in the decision records
+                try:
+                    recorded()
+                except Finding as other:
+                    if other.code == "CONSERVATION_GRANT_CONTRADICTED":
+                        raise
+            raise
     elif decisions is None:
         raise _insufficient("CONSERVATION_DECISIONS_MISSING",
                             "not checked: the export has no lease, so the tree needs its signed decision records")
     else:
         totals = {name: {"calls": 0, "usd_micros": 0} for name in ("settled", "outstanding", "charged_without_journal")}
         chains = []
+    signed, supplied = recorded()
 
     online, online_seqs = ({}, set()) if decisions is None else online_rows(body["budget_allocation_events"])
     supply = _Supply([edge for edge, _stated in supplied])

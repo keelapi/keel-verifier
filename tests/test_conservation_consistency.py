@@ -177,6 +177,28 @@ def test_a_contradiction_is_reported_before_a_gap(tmp_path, capsys):
         assert found == BAD, message
 
 
+def test_a_lease_gap_does_not_hide_a_contradiction_in_the_decision_records(tmp_path, capsys):
+    tree = leased()
+    tree.document["offline_parent_grants"] = []
+    found, message, _ = answer(tree, tmp_path, capsys)
+    assert found == (2, "insufficient_evidence", "CONSERVATION_GRANTS_NOT_LINKED"), message
+    # A second grant under the same id, properly signed: only the decision records show that there are two.
+    second = gb.leaf_grant(tree.root, gb.budget(0, 3), scope=tc.SCOPE, edge_id=tree.leaf["payload"]["edge_id"])
+    tree.proof = [tree.root, second]
+    tree.decisions = [*tree.decisions, tco._decide(9, tree.proof)]
+    found, message, _ = answer(tree, tmp_path, capsys)
+    assert found == BAD, message
+
+
+def test_keys_that_cannot_check_the_grants_are_a_gap(tmp_path, capsys):
+    tree = leased()
+    for keys in ({**tco._authority_keys(), "project_id": OTHER}, {**tco._authority_keys(), "keys": []}):
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(tco, "_authority_keys", lambda keys=keys: keys)
+            found, message, _ = answer(leased(), tmp_path, capsys)
+        assert found == (2, "insufficient_evidence", "CONSERVATION_GRANTS_NOT_LINKED"), message
+
+
 @pytest.mark.parametrize("build", [online, mixed, leased])
 def test_equal_copies_and_left_out_spare_copies_change_nothing(build, tmp_path, capsys):
     tree = build()
