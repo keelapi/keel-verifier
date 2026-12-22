@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import json
+import uuid
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,7 @@ OTHER = "7a1d0c2e-0000-4000-8000-00000000ffff"
 ROOT = (1_000_000, 100)  # what the person approved: money, calls
 SLICE = (50_000, 5)
 CUSTOMER_KEY = "customer-root-key-1"
+ONE_ID_EACH = False  # Keel never gives two grants one id. The stored vectors were made before that mattered here.
 
 
 def budget(money: Any, calls: Any, **changes: Any) -> dict[str, Any]:
@@ -55,6 +57,8 @@ def edge(giver: tuple[str, str], holder: str, partition: Any, parent: dict | Non
             "key_id": fx.custodied_id(principal_id=giver[0], principal_type=giver[1]),
             "custody_tier": "keel_custodied"},
         **changes})
+    if ONE_ID_EACH and "edge_id" not in changes:
+        payload["edge_id"] = str(uuid.uuid5(uuid.NAMESPACE_OID, inspection.digest(payload)))
     signed = fx.sign(signer or ("other" if customer else "issuer"), payload)
     return {"edge_digest": inspection.digest(payload), "payload": payload, "signature": "ed25519:" + signed["signature"]}
 

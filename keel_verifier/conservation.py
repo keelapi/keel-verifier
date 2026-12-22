@@ -12,13 +12,16 @@ Asked for by name; no released claim changes. It joins evidence that other claim
 * with the project's signed decision records, every call charged online is one Keel allowed, under the grant of
   the slice it was charged to, and every call allowed there was charged (see ``online_calls``);
 * a slice nobody used is joined to the one reviewed grant with its agent, envelope, parent and budget;
+* every supplied copy of a grant says the same thing, whether this claim needed that copy or not;
+* no slice opened more slices below it than its grant allows helpers. That the ledger shows every helper is claimed
+  only when Keel signed that it does (``helper_count`` in the result);
 * every row of the signed ledger belongs to one of those grants, leases or calls, nothing is still held, and calls
   and money add up: what the root was given is what was charged plus what is left;
 * the ledger's signed head answers the challenge the person verifying chose.
 
-Missing evidence is ``insufficient_evidence``, a contradiction is ``disproved``, and work this claim has no
-rules for (other lease formats, other roots, a slice that no exported grant accounts for, and online calls when no
-decision records are supplied) is ``unverifiable_scope``. None is ``supported``.
+Missing evidence (a slice whose grant is not exported or cannot be told apart from another among it) is
+``insufficient_evidence``, a contradiction is ``disproved``, and work this claim has no rules for (other lease formats,
+other roots, and online calls when no decision records are supplied) is ``unverifiable_scope``. None is ``supported``.
 """
 
 from __future__ import annotations
@@ -31,11 +34,13 @@ from .grant_budget import (
     PARTITION_EVENT,
     _same_id,
     _Supply,
+    authority_records as _authority_records,
     grant_budget,
+    verify_grant,
     verify_grant_ledger_link,
 )
 from .grant_tools import read_tool_limits
-from .inspection import digest, timestamp
+from .inspection import digest
 from .offline import (
     LEASE_V2,
     LEASE_VERSIONS,
@@ -58,6 +63,7 @@ from .online_calls import (
     OnlineSlice,
     chain_of_slice,
     check_online,
+    exact_time,
     online_rows,
     read_decisions,
     unused_slices,
@@ -89,6 +95,9 @@ LIMITS = {
     "online_call_cost": "as_recorded_by_keel",
     # The ledger does not name a grant. A lease or a call does; for a slice nobody used these signed terms do.
     "unused_slice_grant": "joined_by_agent_envelope_parent_and_budget",
+    # Replaced by "recorded_and_within_each_grant" when Keel signed that the ledger shows every helper.
+    "helper_count": "not_recorded",
+    "distinct_tasks": "not_checked",
     "physical_effect": "not_checked",
     "site_journal": "the_site_key_holders_own_record",
 }
@@ -179,7 +188,8 @@ def verify_conservation(document: Mapping[str, Any], *, reviews: Iterable[Review
     subject = VerdictSubject(type="authority_root", id=expected_root, verdict=verdict, reason_code=code,
                              message=message, evidence=EVIDENCE)
     claim = ClaimVerdict(name=CLAIM, subjects=[subject], semantics=[], evidence=EVIDENCE, reason_code=code,
-                         message=message, epistemic_state=dict(LIMITS))
+                         message=message,
+                         epistemic_state={**LIMITS, "helper_count": detail.get("helper_count", LIMITS["helper_count"])})
     return {"claims": [claim.to_dict()], "conservation": detail}
 
 
@@ -188,6 +198,9 @@ def _conserved(body: Mapping[str, Any], reviews: list[Review], root: str, projec
                decisions: Mapping[str, Any] | None, detail: dict[str, Any]) -> None:
     from .verifier import _adjudicate_budget_partition_ledger_v2
 
+    records = _authority_records(authority_keys)
+    exported = list(_grants_of(body))
+    _same_contents(exported, keys, records)  # first, so that a contradiction is never reported as a gap
     ledger = _adjudicate_budget_partition_ledger_v2(body, key_manifest_source=source,
                                                     expected_freshness_challenge=challenge)[0].to_dict()
     if ledger["verdict"] != "supported":
@@ -200,6 +213,12 @@ def _conserved(body: Mapping[str, Any], reviews: list[Review], root: str, projec
         raise _disproved("CONSERVATION_PROJECT_MISMATCH", "the signed ledger is for another project than expected")
     detail["head"] = {name: head[name] for name in ("last_seq", "head_hash", "signed_at")}
 
+    signed = Decisions() if decisions is None else read_decisions(
+        decisions, issuer_keys=keys, authority_keys=authority_keys, project=project)
+    supplied = [*((edge, edge.get("edge_digest") if isinstance(edge, Mapping) else None) for edge in signed.grants),
+                *exported]
+    _same_contents(supplied, keys, records)
+
     # Only an absent or empty list says there was no lease. Anything else is held to the offline claims.
     if any(body.get(name, []) != [] for name in ("offline_leases", "offline_decisions")):
         totals, chains = _leased(body, keys, source, authority_keys)
@@ -210,11 +229,8 @@ def _conserved(body: Mapping[str, Any], reviews: list[Review], root: str, projec
         totals = {name: {"calls": 0, "usd_micros": 0} for name in ("settled", "outstanding", "charged_without_journal")}
         chains = []
 
-    signed = Decisions() if decisions is None else read_decisions(
-        decisions, issuer_keys=keys, authority_keys=authority_keys, project=project)
     online, online_seqs = ({}, set()) if decisions is None else online_rows(body["budget_allocation_events"])
-    supply = _Supply([*signed.grants, *(body.get(PARENT_GRANTS) or []), *(body.get(SHARE_GRANTS) or []),
-                      *(entry["bundle"]["edge"] for entry in body.get("offline_leases") or [])])
+    supply = _Supply([edge for edge, _stated in supplied])
     slices: dict[str, str] = {}  # allocation -> the grant that opened it
     for chain in chains:
         _join(chain["links"], root, supply, slices)
@@ -226,7 +242,8 @@ def _conserved(body: Mapping[str, Any], reviews: list[Review], root: str, projec
     for name, links in unused_slices(body, supply, slices, project, root, keys, authority_keys):
         _join(links, root, supply, slices)
         if slices[name] != root:
-            detail["unused"].append({"allocation_id": name, "edge_digest": slices[name]})
+            detail["unused"].append({"allocation_id": name, "edge_digest": slices[name],
+                                     "joined_by": LIMITS["unused_slice_grant"]})
     if len(set(slices.values())) != len(slices):
         raise _disproved("CONSERVATION_GRANT_CARVED_TWICE", "one grant opened more than one ledger slice")
 
@@ -246,8 +263,52 @@ def _conserved(body: Mapping[str, Any], reviews: list[Review], root: str, projec
         raise _insufficient("CONSERVATION_REVIEW_UNUSED",
                             f"a review pack issued grant {next(iter(issued))}, which is not joined to any slice of the ledger")
     detail["online"] = [] if decisions is None else check_online(
-        online, signed, slices, root, supply, keys, timestamp(body["budget_partition_ledger_head"]["signed_at"]))
+        online, signed, slices, root, supply, keys, exact_time(body["budget_partition_ledger_head"]["signed_at"]))
     _settled(body, totals, slices, online, online_seqs, detail)
+    _helpers(body, ledger, slices, supply, detail)
+
+
+def _grants_of(body: Mapping[str, Any]) -> Iterable[tuple[Any, Any]]:
+    """Every grant the export carries, each with the digest it is supplied as. A lease signs its own grant's."""
+
+    for name in (PARENT_GRANTS, SHARE_GRANTS):
+        for edge in body.get(name) or []:
+            yield edge, edge.get("edge_digest") if isinstance(edge, Mapping) else None
+    for entry in body.get("offline_leases") or []:
+        yield entry["bundle"]["edge"], entry["bundle"]["lease"]["payload"].get("edge_digest")
+
+
+def _same_contents(supplied: Iterable[tuple[Any, Any]], keys: list, records: Mapping[str, Any]) -> None:
+    """No supplied copy of a grant contradicts another copy, or the digest it is supplied as.
+
+    An intact copy elsewhere does not excuse one that says something else, and the order of the copies never
+    matters. An entry without contents is a gap that keel-api states, not a contradiction.
+    """
+
+    contents: dict[str, str] = {}  # the grant's own id -> digest
+    signatures: dict[str, dict[str, Mapping[str, Any]]] = {}
+    for edge, stated in supplied:
+        if isinstance(edge, Mapping) and edge.get("payload") is None:
+            continue
+        if not (isinstance(edge, Mapping) and isinstance(edge["payload"], Mapping)):
+            raise _disproved("CONSERVATION_GRANT_CONTRADICTED", "a supplied grant has no readable contents")
+        payload = edge["payload"]
+        actual = digest(payload)
+        if stated is not None and str(stated).removeprefix("sha256:") != actual:
+            raise _disproved("CONSERVATION_GRANT_CONTRADICTED",
+                             f"a copy of grant {stated} has other contents than the grant of that digest")
+        own_id = str(payload.get("edge_id")).lower()
+        if payload.get("edge_id") is not None and contents.setdefault(own_id, actual) != actual:
+            raise _disproved("CONSERVATION_GRANT_CONTRADICTED", f"two copies of grant {own_id} have different contents")
+        signatures.setdefault(actual, {})[str(edge.get("signature"))] = edge
+    for name, copies in signatures.items():
+        for edge in copies.values() if len(copies) > 1 else ():
+            try:
+                verify_grant(edge, issuer_keys=keys, authority_records=records)
+            except Finding as finding:
+                if finding.verdict == "disproved":
+                    raise _disproved("CONSERVATION_GRANT_CONTRADICTED",
+                                     f"two copies of grant {name} are signed differently: {finding.message}") from None
 
 
 def _leased(body: Mapping[str, Any], keys: list, source: str | None, authority_keys: Mapping[str, Any] | None
@@ -381,8 +442,8 @@ def _same_terms(facts: Mapping[str, Any], grant: Mapping[str, Any]) -> None:
         # digest() tells true from 1 and 1 from 1.0, which == does not.
         if digest({"value": shown}) != digest({"value": value}):
             raise _disproved("CONSERVATION_REVIEW_MISMATCH", f"the grant's {name} is not what the review approved")
-    if timestamp(facts["expires_at"]) != timestamp(validity["not_after"]) or (
-            "not_before" in facts and timestamp(facts["not_before"]) != timestamp(validity["not_before"])):
+    if exact_time(facts["expires_at"]) != exact_time(validity["not_after"]) or (
+            "not_before" in facts and exact_time(facts["not_before"]) != exact_time(validity["not_before"])):
         raise _disproved("CONSERVATION_REVIEW_MISMATCH", "the grant's times are not what the review approved")
 
 
@@ -405,8 +466,8 @@ def _within(below: Mapping[str, Any], above: Mapping[str, Any]) -> None:
         "constraints": _v._authority_constraints_subset(narrow.get("constraints"), wide.get("constraints")),
         "right to delegate": given["may_delegate"] is True and 0 <= depth < deepest,
         "number of helpers": children is None or most is None or children <= most,
-        "times": timestamp(above["validity"]["not_before"]) <= timestamp(below["validity"]["not_before"])
-        and timestamp(below["validity"]["not_after"]) <= timestamp(above["validity"]["not_after"]),
+        "times": exact_time(above["validity"]["not_before"]) <= exact_time(below["validity"]["not_before"])
+        and exact_time(below["validity"]["not_after"]) <= exact_time(above["validity"]["not_after"]),
     }
     for name, holds in checks.items():
         if not holds:
@@ -422,13 +483,19 @@ def _settled(body: Mapping[str, Any], totals: Mapping[str, Any], slices: Mapping
 
     events = body["budget_allocation_events"]
     leases = {entry["bundle"]["lease"]["payload"]["id"] for entry in body.get("offline_leases") or []}
+    tree_of = {row.get("allocation_id"): row["conservation"].get("root_allocation_id") for row in events
+               if isinstance(row.get("conservation"), Mapping)}
     given = None
     for row in events:
         part, key = row.get("conservation"), str(row.get("idempotency_key"))
         kind, seq = row.get("transition"), row.get("seq")
         if row.get("allocation_id") not in slices:
-            raise _unsupported("CONSERVATION_LEDGER_ROW_UNEXPLAINED",
-                               f"ledger row {seq} is for a slice that no exported grant accounts for")
+            if tree_of.get(row.get("allocation_id")) not in slices:
+                raise _unsupported("CONSERVATION_LEDGER_ROW_UNEXPLAINED",
+                                   f"ledger row {seq} belongs to another root than the expected one")
+            raise _insufficient("CONSERVATION_SLICE_GRANT_MISSING",
+                                f"not checked: ledger row {seq} is for a slice that no exported grant, or more than "
+                                "one, accounts for")
         if seq in online_seqs:
             continue
         if isinstance(part, Mapping) and part.get("version") == PARTITION_EVENT:
@@ -463,3 +530,38 @@ def _settled(body: Mapping[str, Any], totals: Mapping[str, Any], slices: Mapping
         if amount != charged[unit] + left[unit]:
             raise _disproved("CONSERVATION_SUM_MISMATCH",
                              f"{amount} {unit} were given, {charged[unit]} charged and {left[unit]} are left")
+
+
+def _helpers(body: Mapping[str, Any], ledger: Mapping[str, Any], slices: Mapping[str, str], supply: _Supply,
+             detail: dict[str, Any]) -> None:
+    """The slices opened below each slice against the number of helpers its grant allows.
+
+    A helper with no budget of its own opens no slice, so the ledger alone can show that a limit was passed and not
+    that it was kept. Only when Keel signed that the ledger shows every helper is the limit established, and then the
+    limits the ledger states are the grants'.
+    """
+
+    recorded = (ledger.get("epistemic_state") or {}).get("helper_count") == "recorded"
+    opened: dict[str, int] = dict.fromkeys(slices, 0)
+    stated: dict[str, Any] = {}
+    for row in body["budget_allocation_events"]:
+        part = row.get("conservation")
+        if not isinstance(part, Mapping) or part.get("version") != PARTITION_EVENT \
+                or part["movement"]["kind"] not in ("root", "allocate"):
+            continue
+        stated[part["child_allocation_id"]] = part["child_remainder"].get("helpers")
+        if part["movement"]["kind"] == "allocate":
+            opened[part["parent_allocation_id"]] += 1
+    rows = []
+    for name, grant in slices.items():
+        policy = supply.take(grant)["payload"]["creation_policy"]
+        most = policy.get("max_children") if policy.get("may_delegate") is True else 0
+        if most is not None and (type(most) is not int or opened[name] > most):
+            raise _disproved("CONSERVATION_HELPERS_EXCEED_GRANT",
+                             f"slice {name} opened {opened[name]} slices and its grant allows {most} helpers")
+        if recorded and stated.get(name) != policy.get("max_children"):
+            raise _disproved("CONSERVATION_HELPERS_EXCEED_GRANT", f"the ledger gives slice {name} {stated.get(name)} "
+                             f"helpers and its grant {policy.get('max_children')}")
+        rows.append({"allocation_id": name, "allowed": most, "opened_in_ledger": opened[name]})
+    detail["helper_count"] = "recorded_and_within_each_grant" if recorded else "not_recorded"
+    detail["helpers"] = rows

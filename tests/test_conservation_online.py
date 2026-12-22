@@ -28,6 +28,11 @@ V9 = json.loads((Path(__file__).parent / "fixtures/decision_binding_v9.json").re
 MONEY = [(1_000_000, 50_000, 700), (0, 0, 0)]  # root money, slice money, cost of one online call
 
 
+@pytest.fixture(autouse=True)
+def _one_id_each(monkeypatch):
+    monkeypatch.setattr(gb, "ONE_ID_EACH", True)
+
+
 def _permit(number: int) -> str:
     return f"7a1d0c2e-0000-4000-8000-00000000c{number:03d}"
 
@@ -253,7 +258,8 @@ def test_an_unused_share_beside_a_lease_is_supported_when_its_grant_is_exported(
     tree.reviews.append(tc._review(grant))
     exit_code, _, code, message, detail = _run(tree, tmp_path, capsys)
     assert (exit_code, code) == (0, "AUTHORITY_CONSERVED"), message
-    assert detail["unused"] == [{"allocation_id": UNUSED_SLICE, "edge_digest": grant["edge_digest"]}]
+    assert detail["unused"] == [{"allocation_id": UNUSED_SLICE, "edge_digest": grant["edge_digest"],
+                                 "joined_by": "joined_by_agent_envelope_parent_and_budget"}]
     assert detail["left"]["calls"] == 96
 
 
@@ -484,7 +490,7 @@ def _cases():
             "principal_id": OTHER, "principal_type": "agent"}}), no, "CONSERVATION_GRANTS_NOT_LINKED"),
         "online slice larger than its grant": (separate(online={"budget_partition": gb.budget(0, 3)}), no,
                                                "CONSERVATION_GRANTS_NOT_LINKED"),
-        "a slice nobody used": (separate(unused=True), scope, "CONSERVATION_LEDGER_ROW_UNEXPLAINED"),
+        "a slice nobody used": (separate(unused=True), gap, "CONSERVATION_SLICE_GRANT_MISSING"),
         "no lease and no decision records": (alone(options=lambda tree: {"pack": None}), gap,
                                              "CONSERVATION_DECISIONS_MISSING"),
         "charges beside a lease, grants shown, no decision records": (
@@ -511,7 +517,7 @@ def _cases():
                                                     gap, unjoined),
         "unused share, unreadable budget": (alone(shares=1, grants=replaced(partition={"allocated_calls": 4})), gap, unjoined),
         "unused share, neither grant nor review": (alone(no_review, shares=1, grants=lambda root, leaf, _: [root, leaf]),
-                                                   scope, unexplained),
+                                                   gap, "CONSERVATION_SLICE_GRANT_MISSING"),
         "unused share, another signature": (alone(shares=1, grants=forged), no, "CONSERVATION_GRANTS_NOT_LINKED"),
         "a share used online, shown as unused": (separate(without_decisions, unused=True), gap, linked),
     }

@@ -35,6 +35,11 @@ SCOPE = {**fx.SCOPE, "constraints": {"tools": TOOLS}}
 MONEY_AND_CALLS = [((1_000_000, 100), (50_000, 5)), ((0, 100), (0, 5))]
 
 
+@pytest.fixture(autouse=True)
+def _one_id_each(monkeypatch):
+    monkeypatch.setattr(gb, "ONE_ID_EACH", True)
+
+
 def _b64(name: str, message: str) -> str:
     return "ed25519:" + base64.b64encode(fx.private(name).sign(message.encode())).decode()
 
@@ -301,7 +306,7 @@ def _cases():
             "may_delegate": False, "max_children": 0, "remaining_depth": 0}}), {}), no, "CONSERVATION_GRANT_WIDENED"),
         "lease still open": (lambda: (_tree(settled=False), {}), gap, "CONSERVATION_OFFLINE_NOT_SUPPORTED"),
         "calls still held": (lambda: (_tree(returned=False), {}), gap, "CONSERVATION_OFFLINE_NOT_SUPPORTED"),
-        "another slice": (lambda: (_tree(extra=carve), {}), scope, "CONSERVATION_LEDGER_ROW_UNEXPLAINED"),
+        "another slice": (lambda: (_tree(extra=carve), {}), gap, "CONSERVATION_SLICE_GRANT_MISSING"),
         "online permit on the slice": (lambda: (_tree(extra=lambda ledger: ledger.permit("reserve", "r1", 0)), {}),
                                        scope, "CONSERVATION_LEDGER_ROW_UNEXPLAINED"),
         "v2 lease for a tool its grant does not list": (

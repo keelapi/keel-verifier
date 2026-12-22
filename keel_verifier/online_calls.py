@@ -12,6 +12,7 @@ the calls charged, the Permits the ledger names and the calls allowed under the 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any, Iterable, Iterator, Mapping
 
 from .grant_budget import (
@@ -45,8 +46,25 @@ class Decisions:
 
     by_permit: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     grants: tuple[Mapping[str, Any], ...] = ()
-    start: int = 0
-    end: int = 0
+    start: datetime = datetime.min.replace(tzinfo=timezone.utc)
+    end: datetime = datetime.min.replace(tzinfo=timezone.utc)
+
+
+def exact_time(value: Any) -> datetime:
+    """The instant a signed time states, to the microsecond, however it is spelled.
+
+    The same reading as ``authority.chain``. ``timestamp`` drops what is below a millisecond, so it is used only
+    where Keel's own field is in milliseconds: the times a pinned key was active.
+    """
+
+    from .verifier import _authority_instant
+
+    instant = _authority_instant(value)
+    if instant is None:
+        timestamp(value)  # raises when it is not a time at all
+        raise Finding("unverifiable_scope", "CONSERVATION_TIME_FORMAT",
+                      f"this claim cannot read the time {value!r} exactly")
+    return instant
 
 
 @dataclass
@@ -147,8 +165,8 @@ def read_decisions(pack: Mapping[str, Any], *, issuer_keys: list, authority_keys
         decisions[entry["id"]] = entry["decision"]
         for proof in (entry.get("authority_proof") or {}).get("authority_chain_proofs", []):
             edges.extend(proof.get("authority_edges") or [])
-    return Decisions(decisions, tuple(edges), timestamp(record["from"]),
-                     min(timestamp(record["to"]), timestamp(record["generated_at"])))
+    return Decisions(decisions, tuple(edges), exact_time(record["from"]),
+                     min(exact_time(record["to"]), exact_time(record["generated_at"])))
 
 
 def _named_chain(decision: Mapping[str, Any]) -> list[str]:
@@ -172,8 +190,8 @@ def _check_call(name: str, decision: Mapping[str, Any], chain: list[str], grant:
 
     payload, attributes = decision["canonical_payload"], decision.get("resource_attributes_json") or {}
     no, call = "CONSERVATION_CALL_OUTSIDE_GRANT", f"online call {name}"
-    issued = timestamp(payload["issued_at"])
-    key = _issuer_key(issuer_keys, payload["binding_key_id"], issued)
+    issued = exact_time(payload["issued_at"])
+    key = _issuer_key(issuer_keys, payload["binding_key_id"], timestamp(payload["issued_at"]))
     if key is None:
         raise _insufficient("CONSERVATION_DECISIONS_NOT_VERIFIED", f"{call} names no pinned Keel key")
     # The pack may list the keys of earlier decisions itself. Only the pinned one counts here. This also checks
@@ -199,7 +217,7 @@ def _check_call(name: str, decision: Mapping[str, Any], chain: list[str], grant:
     if not _same_id(payload.get("subject_id"), grant["delegate"]["principal_id"]):
         raise _disproved(no, f"{call} was made by another agent than the grant's holder")
     validity, scope = grant["validity"], grant["scope"]
-    if not max(timestamp(validity["not_before"]), timestamp(grant["signed_at"])) <= issued <= timestamp(
+    if not max(exact_time(validity["not_before"]), exact_time(grant["signed_at"])) <= issued <= exact_time(
             validity["not_after"]):
         raise _disproved(no, f"{call} was allowed outside the grant's times")
     if digest({"scope": authority.get("leaf_scope")}) != digest({"scope": scope}):
@@ -297,14 +315,14 @@ def _opens(grant: Mapping[str, Any], row: Mapping[str, Any], part: Mapping[str, 
 
 
 def check_online(online: Mapping[str, OnlineSlice], pack: Decisions, slices: Mapping[str, str], root: str,
-                 supply: _Supply, issuer_keys: list, ledger_signed_at: int) -> list[dict[str, Any]]:
+                 supply: _Supply, issuer_keys: list, ledger_signed_at: datetime) -> list[dict[str, Any]]:
     """On every slice the calls charged, the Permits named and the calls allowed are the same.
 
     ``ledger_signed_at`` is when Keel signed the ledger. A call allowed later cannot be in it and is left out.
     """
 
     decisions = pack.by_permit
-    first = min(timestamp(supply.take(grant)["payload"]["signed_at"]) for grant in slices.values())
+    first = min(exact_time(supply.take(grant)["payload"]["signed_at"]) for grant in slices.values())
     if pack.start > first or pack.end < ledger_signed_at:
         raise _insufficient("CONSERVATION_DECISIONS_WINDOW",
                             "the decision records do not cover the time from the first grant to the signed ledger")
@@ -322,7 +340,7 @@ def check_online(online: Mapping[str, OnlineSlice], pack: Decisions, slices: Map
         chain = _named_chain(decision)
         if not _draws_budget(decision) or not chain or chain[0] != root:
             continue
-        if permit not in charges and timestamp(decision["canonical_payload"]["issued_at"]) > ledger_signed_at:
+        if permit not in charges and exact_time(decision["canonical_payload"]["issued_at"]) > ledger_signed_at:
             continue
         if chain[-1] not in allowed:
             raise _insufficient("CONSERVATION_CALL_NOT_LINKED",
