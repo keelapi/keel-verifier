@@ -153,6 +153,32 @@
       ]
     },
     {
+      "name": "authority.budget_attenuation.v1",
+      "status": "implemented",
+      "description": "Compares the call and money budgets along one chain of signed grants, from a root grant to a leaf: each grant is signed by the key it names and gives no more than the grant above it. permit.authority_chain.v1 compares money only and keeps its verdicts.",
+      "depends_on_semantics": [],
+      "semantics_resolution": "verifier implementation; a permit specification is not yet released",
+      "verdicts": [
+        "supported",
+        "disproved",
+        "insufficient_evidence",
+        "unverifiable_scope"
+      ]
+    },
+    {
+      "name": "budget.grant_ledger_link.v1",
+      "status": "implemented",
+      "description": "For each offline lease, walks its grant up to the signed root grant and its ledger slice up to the signed ledger root, matching project, envelope, agent and amounts at each step. A v2 ledger entry names no grant, so above the lease the link rests on signed ids, not a digest; missing parent grants are reported as not checked.",
+      "depends_on_semantics": [],
+      "semantics_resolution": "verifier implementation; a permit specification is not yet released",
+      "verdicts": [
+        "supported",
+        "disproved",
+        "insufficient_evidence",
+        "unverifiable_scope"
+      ]
+    },
+    {
       "name": "export.scope_identity.v1",
       "status": "implemented",
       "description": "Verifies the export's manifest identity fields against the signed payload shape: export_id, project_id, export_type, format, compressed, and record_count.",

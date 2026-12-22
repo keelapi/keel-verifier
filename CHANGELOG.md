@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Add `keel-verify grant-ledger-link <export.json> [--authority-keys <file>]` and the claim `budget.grant_ledger_link.v1`. For each offline lease it walks the lease's grant up to the signed root grant and the lease's slice up to the root of the signed budget ledger, and checks that each step is the same project, envelope and agent and carries the same calls and money. It reads the parent grants from a new optional export section, `offline_parent_grants`; an export without them is reported as not checked (`insufficient_evidence`, `GRANT_PARENTS_MISSING`). A v2 ledger entry names no grant, so above the lease the link rests on signed ids, and the result says so. Equal amounts never make a link.
+- Add the claim `authority.budget_attenuation.v1`, which compares calls as well as money along a signed grant chain. `keel-verify authority-proof --check-budgets` adds it to the output; without the option the output is unchanged. Explicit zero money with at least one call is a calls-only grant, and no grant below it may hold money. Missing or malformed amounts are disproved.
+- `permit.authority_chain.v1` still compares money only: older signed chains may hold more calls than their parent, and their verdicts must not change. A chain whose money is missing or of a type that cannot be compared used to stop the verifier with a TypeError; it is now `authority_chain.evidence_incomplete`.
+- The claim registry moves to `verifier-claims.v12`, which extends v11 by digest. Vectors are in `tests/vectors/grant_budget/`. No existing verdict changes.
+
 ## 3.50.0
 
 - Add `keel-verify offline <export.json>` and three claims for offline enforcement: `offline.lease.v1` (an `inspection.lease.v2` lease is signed by a Keel key valid when it was issued, tied to its grant and policy, and fits its budget slice), `offline.journal.v1` (the site journal is an unbroken chain signed by the lease's enforcer key, its policy decisions replay from the lease, and it ends with the installed revocation) and `offline.accounting.v1` (each allowed entry is charged once in the signed budget ledger; reports settled, outstanding and charged-without-journal amounts, and never counts outstanding as available). Trust comes from Keel's public keys.
