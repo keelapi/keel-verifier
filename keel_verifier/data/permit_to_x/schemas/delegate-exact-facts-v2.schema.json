@@ -13,6 +13,7 @@
     "delegated_actions",
     "delegated_resources",
     "delegated_endpoints",
+    "has_tool_limits",
     "has_budget_partition",
     "maximum_depth",
     "expires_at",
@@ -29,43 +30,71 @@
       "allocated_usd_micros"
     ]
   },
-  "if": {
-    "properties": {
-      "has_budget_partition": {
-        "const": true
-      }
-    },
-    "required": [
-      "has_budget_partition"
-    ]
-  },
-  "then": {
-    "required": [
-      "allocated_usd_micros",
-      "budget_currency"
-    ]
-  },
-  "else": {
-    "not": {
-      "anyOf": [
-        {
-          "required": [
-            "allocated_usd_micros"
-          ]
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "has_budget_partition": {
+            "const": true
+          }
         },
-        {
-          "required": [
-            "budget_currency"
-          ]
-        },
-        {
-          "required": [
-            "allocated_calls"
+        "required": [
+          "has_budget_partition"
+        ]
+      },
+      "then": {
+        "required": [
+          "allocated_usd_micros",
+          "budget_currency"
+        ]
+      },
+      "else": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "allocated_usd_micros"
+              ]
+            },
+            {
+              "required": [
+                "budget_currency"
+              ]
+            },
+            {
+              "required": [
+                "allocated_calls"
+              ]
+            }
           ]
         }
-      ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "has_tool_limits": {
+            "const": true
+          }
+        },
+        "required": [
+          "has_tool_limits"
+        ]
+      },
+      "then": {
+        "required": [
+          "delegated_tools"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "delegated_tools"
+          ]
+        }
+      }
     }
-  },
+  ],
   "properties": {
     "version": {
       "const": "keel.delegate_exact_facts.v2"
@@ -110,6 +139,20 @@
         "minLength": 1
       },
       "maxItems": 128
+    },
+    "has_tool_limits": {
+      "type": "boolean",
+      "description": "Whether the grant lists the tools the child may use. False means it does not limit tools beyond delegated_actions."
+    },
+    "delegated_tools": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/tool"
+      },
+      "description": "The grant's scope.constraints.tools. The child may call only these tools, and a limited argument only with a listed value. Present exactly when has_tool_limits is true."
     },
     "has_budget_partition": {
       "type": "boolean",
@@ -179,6 +222,70 @@
         "digest": {
           "type": "string",
           "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      }
+    },
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "connector",
+        "tool"
+      ],
+      "properties": {
+        "connector": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "tool": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "limits": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "description": "The values an argument may take. Each argument is listed once. An argument not listed is not limited.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "argument",
+              "values"
+            ],
+            "properties": {
+              "argument": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "values": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 64,
+                "uniqueItems": true,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    },
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  ]
+                }
+              }
+            }
+          }
         }
       }
     }

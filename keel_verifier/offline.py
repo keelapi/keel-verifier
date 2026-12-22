@@ -42,6 +42,7 @@ from .inspection import (
     timestamp,
     verify_holder,
 )
+from .grant_tools import ToolLimits, read_tool_limits, tool_call_allowed
 from .inspection_offline import MAX_ARGUMENT_BYTES, PRODUCT, outcome, valid_schema
 
 LEASE_V2 = "inspection.lease.v2"  # does not establish that its tools were within the grant's scope
@@ -68,9 +69,11 @@ MAX_SAFE_INTEGER = 2**53 - 1
 GRANT_SCOPE_FIELDS = frozenset({"action_verbs", "action_classes", "resources", "data_classes", "constraints"})
 MCP_TOOL_VERB = "mcp.tool.call"
 MCP_TOOL_CLASS = "tool_call"
-# The only constraints a v3 lease may stand on. They describe the grant and limit no call at the site.
-# Any other constraint is a limit nothing at the site applies, so the lease is disproved.
+# The constraints a v3 lease may stand on. ``purpose`` describes the grant and limits no call. ``tools`` lists
+# the tools and argument values the grant allows, and the site applies it to every call. Any other
+# constraint is a limit nothing at the site applies, so the lease is disproved.
 DESCRIPTIVE_CONSTRAINTS = frozenset({"purpose"})
+TOOLS_CONSTRAINT = "tools"
 _LEASE_FAMILY = re.compile(r"inspection\.lease\.v[1-9][0-9]*")
 _REHEARSAL_LEASE = "inspection.lease.v1"
 RESERVATION_PREFIX = "offline-lease:"
@@ -83,6 +86,7 @@ DECISIONS = ("allow", "deny", "review", "throttle", "status", "policy")
 POLICY_REASONS = {
     "policy_denied": "deny",
     "invalid_tool_arguments": "deny",
+    "outside_grant": "deny",  # the call is not one the grant's ``tools`` limit allows
     "rate_exceeded": "throttle",
     "pending": "review",
 }
@@ -620,10 +624,44 @@ def _check_grant_scope(scope: Any, lease: Mapping[str, Any]) -> None:
                                    else pattern == lease["project"]), exceeded,
                "the grant's project restriction does not cover the lease's project")
     _check(not data, unenforceable, "the grant restricts data classes, which the site cannot establish for a call")
-    _check(set(constraints) <= DESCRIPTIVE_CONSTRAINTS, unenforceable,
+    _check(set(constraints) <= DESCRIPTIVE_CONSTRAINTS | {TOOLS_CONSTRAINT}, unenforceable,
            "the grant carries a constraint the site cannot apply")
-    _check(all(_text(value) for value in constraints.values()), unenforceable,
+    _check(all(_text(value) for name, value in constraints.items() if name in DESCRIPTIVE_CONSTRAINTS), unenforceable,
            "the grant carries a constraint that is not readable text")
+    if TOOLS_CONSTRAINT in constraints:
+        limits = read_tool_limits(constraints[TOOLS_CONSTRAINT])
+        _check(limits is not None, unenforceable, "the grant's tools limit is empty or malformed")
+        pins = lease["offline_policy"].get("pins")
+        _check(pins is not None, unenforceable,
+               "the grant limits tools and the lease does not say which connector each tool is on")
+        _check(all((pins[name]["connector"], name) in limits for name in lease["records"]), exceeded,
+               "the lease names a tool the grant does not list")
+
+
+def _grant_tools(lease: Mapping[str, Any], edge: Any) -> ToolLimits | None:
+    """The grant's ``tools`` limit for replaying a v3 lease's calls. None means the grant does not limit tools.
+
+    ``edge`` is the grant's signed payload. It must be the one the lease names: a journal is never replayed
+    as if a grant that was not supplied set no limit.
+    """
+
+    if lease["type"] != LEASE_V3:
+        return None
+    if not isinstance(edge, Mapping) or digest(dict(edge)) != lease["edge_digest"]:
+        raise _insufficient("OFFLINE_JOURNAL_GRANT_REQUIRED",
+                            "a v3 lease's journal is checked against the grant the lease names, which was not supplied")
+    constraints = edge["scope"]["constraints"]
+    if TOOLS_CONSTRAINT not in constraints:
+        return None
+    limits = read_tool_limits(constraints[TOOLS_CONSTRAINT])
+    _check(limits is not None, "OFFLINE_LEASE_GRANT_SCOPE_UNENFORCEABLE", "the grant's tools limit is empty or malformed")
+    return limits
+
+
+def _outside_grant(lease: Mapping[str, Any], request: Mapping[str, Any], tools: ToolLimits | None) -> bool:
+    record = request["record"]
+    return tools is not None and not tool_call_allowed(
+        tools, lease["offline_policy"]["pins"][record]["connector"], record, _arguments(request))
 
 
 # --- offline.journal.v1 -------------------------------------------------------
@@ -695,10 +733,12 @@ class RateHistory:
 
 
 def _replay(lease: Mapping[str, Any], request: Mapping[str, Any], lower: int,
-            allowed_upper: "RateHistory | Iterable[int]"):
+            allowed_upper: "RateHistory | Iterable[int]", tools: ToolLimits | None = None):
     policy = lease["offline_policy"]
     if not _arguments_valid(policy, request):
         return "deny", None, "invalid_tool_arguments"
+    if _outside_grant(lease, request, tools):
+        return "deny", None, "outside_grant"
     history = allowed_upper if isinstance(allowed_upper, RateHistory) else RateHistory(allowed_upper)
     decision, rule = outcome(policy, request, _arguments(request),
                              lambda window: history.count(lower, window), profile=PRODUCT)
@@ -764,13 +804,16 @@ def _lease_decisions(lease: Mapping[str, Any], reports: list[Mapping[str, Any]])
 
 
 def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mapping[str, Any]],
-                  revocations: list[Any], issuer_keys: Iterable[Mapping[str, Any]] = ()) -> dict[str, Any]:
+                  revocations: list[Any], issuer_keys: Iterable[Mapping[str, Any]] = (),
+                  edge: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Walk one lease's journal. Raises ``Finding`` for a verdict other than supported.
 
-    ``issuer_keys`` are Keel's pinned Permit keys, for revocations signed after a key rotation.
+    ``issuer_keys`` are Keel's pinned Permit keys, for revocations signed after a key rotation. ``edge`` is
+    the signed payload of the grant the lease names. A v3 lease needs it.
     """
 
     issuer_keys = list(issuer_keys)
+    tools = _grant_tools(lease, edge)
 
     chain = _lease_decisions(lease, reports)
     issued = []
@@ -835,7 +878,7 @@ def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mappi
             _check(lower is not None and upper is not None and lease["not_before"] <= lower
                    and upper < lease["expires"], "OFFLINE_JOURNAL_TIME_OUTSIDE_LEASE",
                    f"entry {sequence} allows a call outside the lease's time")
-            expected, rule, _reason = _replay(lease, request, lower, allowed_upper)
+            expected, rule, _reason = _replay(lease, request, lower, allowed_upper, tools)
             _check(expected == "allow" and rule is not None and rule["index"] == decision.get("rule_index"),
                    "OFFLINE_JOURNAL_DECISION_NOT_GIVEN",
                    f"entry {sequence} allows a call the lease's policy does not allow")
@@ -868,7 +911,7 @@ def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mappi
             elif reason in POLICY_REASONS:
                 _check(proof is not None and lower is not None, "OFFLINE_JOURNAL_DECISION_NOT_GIVEN",
                        f"entry {sequence} refuses on policy without a checkable request")
-                expected, rule, expected_reason = _replay(lease, request, lower, allowed_upper)
+                expected, rule, expected_reason = _replay(lease, request, lower, allowed_upper, tools)
                 _check(expected == kind and expected_reason == reason
                        and (rule is None or rule["index"] == decision.get("rule_index")),
                        "OFFLINE_JOURNAL_DECISION_NOT_GIVEN",
@@ -1396,7 +1439,8 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
         try:
             if not isinstance(revocations, list):
                 raise _disproved("OFFLINE_JOURNAL_REVOCATION_INVALID", "revocations must be a list")
-            walk = check_journal(lease, result["issuer_key"], own, revocations, keys)
+            walk = check_journal(lease, result["issuer_key"], own, revocations, keys,
+                                 bundle["edge"]["payload"])
         except Finding as finding:
             disputed.extend(own)
             journal_subjects.append(_subject(lease_id, finding.verdict, finding.code, finding.message,

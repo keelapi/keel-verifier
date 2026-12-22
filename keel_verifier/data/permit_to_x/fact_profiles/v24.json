@@ -80184,7 +80184,7 @@
       ],
       "authorized_action": "agent.delegate",
       "facts_schema": "schemas/delegate-exact-facts-v2.schema.json",
-      "facts_schema_digest": "sha256:e71f4238defdfc402344b87ec63cca1d3ae39a043a102ac635363d6e34ad0f89",
+      "facts_schema_digest": "sha256:46d0cbd3164f917749a35269ee2c67623ac4416209189a60aec2ceaab622d761",
       "target_fact_paths": [
         "/parent_principal_id",
         "/intended_child_reference_commitment"
@@ -80277,6 +80277,44 @@
           "low_entropy_possible": false,
           "disclosure": {
             "verifier_safe": "omit",
+            "authorized": "cleartext",
+            "private": "cleartext"
+          },
+          "retention": {
+            "class": "permit_evidence",
+            "max_days": null,
+            "erasable": false,
+            "erasure_action": "retain_signed_value"
+          },
+          "commitment_method": "signed_cleartext"
+        },
+        {
+          "path": "/has_tool_limits",
+          "value_type": "boolean",
+          "required_for_authorization": true,
+          "classification": "operational",
+          "low_entropy_possible": true,
+          "disclosure": {
+            "verifier_safe": "cleartext",
+            "authorized": "cleartext",
+            "private": "cleartext"
+          },
+          "retention": {
+            "class": "permit_evidence",
+            "max_days": null,
+            "erasable": false,
+            "erasure_action": "retain_signed_value"
+          },
+          "commitment_method": "signed_cleartext"
+        },
+        {
+          "path": "/delegated_tools",
+          "value_type": "array",
+          "required_for_authorization": false,
+          "classification": "operational",
+          "low_entropy_possible": true,
+          "disclosure": {
+            "verifier_safe": "cleartext",
             "authorized": "cleartext",
             "private": "cleartext"
           },

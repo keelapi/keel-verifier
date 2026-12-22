@@ -105,6 +105,7 @@ from keel_verifier.verdicts import (
     verdict_value,
     verifier_version,
 )
+from keel_verifier.grant_tools import read_tool_limits, tool_limits_subset
 from keel_verifier.semantics import (
     CLAIM_SEMANTICS,
     CLOSURE_FORMAT_V2_ID,
@@ -858,6 +859,7 @@ AUTHORITY_CHAIN_CONSTRAINT_KEYS = frozenset(
         "deny_external_domains",
         "allowed_hours",
         "purpose",
+        "tools",
     }
 )
 AUTHORITY_CHAIN_DIRECT_SUBJECT_TYPES = frozenset({"user", "service_principal", "system"})
@@ -5014,6 +5016,9 @@ def _authority_constraints_subset(child: Any, parent: Any) -> bool:
             return False
     if parent.get("purpose") is not None and child.get("purpose") != parent.get("purpose"):
         return False
+    # Presence is what counts: a tools limit that is empty or malformed permits nothing, so nothing is narrower.
+    if "tools" in parent and not tool_limits_subset(child.get("tools"), parent["tools"]):
+        return False
     return True
 
 
@@ -5203,12 +5208,12 @@ def _adjudicate_permit_authority_chain_v1(
         constraints = payload.get("scope", {}).get("constraints")
         if not isinstance(constraints, dict) or any(
             key not in AUTHORITY_CHAIN_CONSTRAINT_KEYS for key in constraints
-        ):
+        ) or ("tools" in constraints and read_tool_limits(constraints["tools"]) is None):
             return _authority_chain_claim(
                 input_doc=input_doc,
                 verdict=_authority_code_verdict("authority_chain.unknown_constraint_key"),
                 reason_code="authority_chain.unknown_constraint_key",
-                message="edge scope contains a constraint key outside the v1 vocabulary",
+                message="edge scope contains a constraint outside the v1 vocabulary",
                 evidence=["authority_edges.payload.scope.constraints"],
             )
 

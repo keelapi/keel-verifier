@@ -1,0 +1,134 @@
+"""Builds ``tests/vectors/grant_tools/vectors.json``, shared with keel-api and keel-sidecar.
+
+Run ``python tests/grant_tools_vectors.py`` after a change to the rule, then copy the file to both.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+VECTORS = Path(__file__).parent / "vectors" / "grant_tools" / "vectors.json"
+
+
+def entry(tool: str = "sim.inspect", connector: str = "bayline", **arguments) -> dict:
+    limits = [limit(name, values) for name, values in arguments.items()]
+    return {"connector": connector, "tool": tool, **({"limits": limits} if limits else {})}
+
+
+def limit(argument, values) -> dict:
+    return {"argument": argument, "values": values}
+
+
+def build() -> dict:
+    east = [entry(panel=["east"])]
+    both = [entry(panel=["east", "west"])]
+    typed = [entry(level=[1, 2], dry_run=[True])]
+    call = {"connector": "bayline", "tool": "sim.inspect"}
+    limits = [
+        ("one_tool", [entry()], True),
+        ("one_tool_with_values", east, True),
+        ("two_tools", [entry(), entry("sim.request_inspection")], True),
+        ("same_tool_on_two_connectors", [entry(), entry(connector="other")], True),
+        ("integers_and_booleans", typed, True),
+        ("one_and_true_are_different_values", [entry(level=[1, True])], True),
+        ("largest_and_smallest_integers", [entry(level=[2**53 - 1, -(2**53) + 1])], True),
+        ("text_of_256_characters", [entry(panel=["é" * 256])], True),
+        ("64_tools", [entry(f"t{i}") for i in range(64)], True),
+        ("null", None, False),
+        ("empty", [], False),
+        ("an_object", {"sim.inspect": {}}, False),
+        ("text", "sim.inspect", False),
+        ("entry_is_text", ["sim.inspect"], False),
+        ("entry_is_null", [None], False),
+        ("connector_missing", [{"tool": "sim.inspect"}], False),
+        ("tool_missing", [{"connector": "bayline"}], False),
+        ("tool_empty", [entry("")], False),
+        ("tool_null", [entry(None)], False),
+        ("connector_empty", [entry(connector="")], False),
+        ("unknown_field", [{**entry(), "max_calls": 2}], False),
+        ("listed_twice", [entry(), entry(panel=["east"])], False),
+        ("limits_null", [{**entry(), "limits": None}], False),
+        ("limits_empty", [{**entry(), "limits": []}], False),
+        ("limits_object", [{**entry(), "limits": {"panel": ["east"]}}], False),
+        ("limit_is_text", [{**entry(), "limits": ["panel"]}], False),
+        ("limit_without_values", [{**entry(), "limits": [{"argument": "panel"}]}], False),
+        ("limit_without_argument", [{**entry(), "limits": [{"values": ["east"]}]}], False),
+        ("limit_with_unknown_field", [{**entry(), "limits": [{**limit("panel", ["east"]), "max": 1}]}], False),
+        ("argument_limited_twice", [{**entry(), "limits": [limit("panel", ["east"]), limit("panel", ["west"])]}], False),
+        ("argument_name_empty", [{**entry(), "limits": [limit("", ["east"])]}], False),
+        ("argument_name_null", [{**entry(), "limits": [limit(None, ["east"])]}], False),
+        ("values_empty", [entry(panel=[])], False),
+        ("values_null", [entry(panel=None)], False),
+        ("values_text", [entry(panel="east")], False),
+        ("value_null", [entry(panel=[None])], False),
+        ("value_empty_text", [entry(panel=[""])], False),
+        ("value_fraction", [entry(level=[1.5])], False),
+        ("value_object", [entry(panel=[{}])], False),
+        ("value_list", [entry(panel=[["east"]])], False),
+        ("value_repeated", [entry(panel=["east", "east"])], False),
+        ("integer_too_large", [entry(level=[2**53])], False),
+        ("text_of_257_characters", [entry(panel=["é" * 257])], False),
+        ("65_tools", [entry(f"t{i}") for i in range(65)], False),
+        ("16_arguments", [{**entry(), "limits": [limit(f"a{i}", [1]) for i in range(16)]}], True),
+        ("17_arguments", [{**entry(), "limits": [limit(f"a{i}", [1]) for i in range(17)]}], False),
+        ("65_values", [entry(level=list(range(65)))], False),
+    ]
+    calls = [
+        ("listed_tool_any_arguments", [entry()], {**call, "arguments": {"panel": "west"}}, True),
+        ("listed_tool_no_arguments", [entry()], {**call, "arguments": {}}, True),
+        ("allowed_value", east, {**call, "arguments": {"panel": "east"}}, True),
+        ("allowed_value_beside_an_unlimited_argument", east, {**call, "arguments": {"panel": "east", "x": 1}}, True),
+        ("second_allowed_value", both, {**call, "arguments": {"panel": "west"}}, True),
+        ("allowed_integer_and_boolean", typed, {**call, "arguments": {"level": 2, "dry_run": True}}, True),
+        ("another_tool", [entry()], {**call, "tool": "sim.move", "arguments": {}}, False),
+        ("another_connector", [entry()], {**call, "connector": "other", "arguments": {}}, False),
+        ("tool_in_another_case", [entry()], {**call, "tool": "SIM.inspect", "arguments": {}}, False),
+        ("tool_with_a_space", [entry()], {**call, "tool": "sim.inspect ", "arguments": {}}, False),
+        ("connector_null", [entry()], {**call, "connector": None, "arguments": {}}, False),
+        ("value_not_allowed", east, {**call, "arguments": {"panel": "west"}}, False),
+        ("value_in_another_case", east, {**call, "arguments": {"panel": "East"}}, False),
+        ("value_in_a_list", east, {**call, "arguments": {"panel": ["east"]}}, False),
+        ("limited_argument_missing", east, {**call, "arguments": {}}, False),
+        ("limited_argument_null", east, {**call, "arguments": {"panel": None}}, False),
+        ("limited_argument_under_another_name", east, {**call, "arguments": {"Panel": "east"}}, False),
+        ("limited_argument_nested", east, {**call, "arguments": {"target": {"panel": "east"}}}, False),
+        ("arguments_null", east, {**call, "arguments": None}, False),
+        ("arguments_list", east, {**call, "arguments": ["east"]}, False),
+        ("true_is_not_one", typed, {**call, "arguments": {"level": True, "dry_run": True}}, False),
+        ("one_is_not_true", typed, {**call, "arguments": {"level": 1, "dry_run": 1}}, False),
+        ("text_is_not_a_number", typed, {**call, "arguments": {"level": "1", "dry_run": True}}, False),
+        ("one_limited_argument_of_two", typed, {**call, "arguments": {"level": 1}}, False),
+    ]
+    subsets = [
+        ("same", east, east, True),
+        ("fewer_tools", [entry()], [entry(), entry("sim.move")], True),
+        ("fewer_values", east, both, True),
+        ("same_values_in_another_order", [entry(panel=["west", "east"])], both, True),
+        ("child_adds_an_argument_limit", east, [entry()], True),
+        ("child_adds_a_second_argument_limit", [entry(panel=["east"], level=[1])], east, True),
+        ("another_tool", [entry(), entry("sim.move")], [entry()], False),
+        ("another_connector", [entry(connector="other")], [entry()], False),
+        ("another_value", both, east, False),
+        ("another_type_of_value", [entry(level=[True])], [entry(level=[1])], False),
+        ("child_drops_the_argument_limit", [entry()], east, False),
+        ("child_limits_another_argument", [entry(level=[1])], east, False),
+        ("child_malformed", [], [entry()], False),
+        ("parent_malformed", [entry()], [], False),
+        ("child_null", None, [entry()], False),
+    ]
+    return {
+        "description": "The tools limit in scope.constraints: which values are well formed, which calls a limit "
+                       "allows, and when a child limit is no wider than its parent's.",
+        "limits": [{"name": n, "tools": t, "valid": v} for n, t, v in limits],
+        "calls": [{"name": n, "tools": t, "call": c, "allowed": a} for n, t, c, a in calls],
+        "subsets": [{"name": n, "child": c, "parent": p, "narrower": s} for n, c, p, s in subsets],
+    }
+
+
+def render() -> str:
+    return json.dumps(build(), indent=1, sort_keys=True) + "\n"
+
+
+if __name__ == "__main__":
+    VECTORS.write_text(render())

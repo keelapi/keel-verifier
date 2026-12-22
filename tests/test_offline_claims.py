@@ -13,6 +13,7 @@ import pytest
 import offline_fixtures as fx
 import offline_vectors
 from keel_verifier import inspection, inspection_offline, offline, verifier
+from keel_verifier.grant_tools import read_tool_limits
 
 T = fx.NOT_BEFORE
 VECTORS = Path(__file__).resolve().parent / "vectors" / "offline"
@@ -140,6 +141,73 @@ def test_v3_lease_carries_its_journal_and_charges_through_the_export(tmp_path):
     assert "scope permits every tool" in claims["offline.lease.v1"]["subjects"][0]["message"]
     assert claims["offline.journal.v1"]["verdict"] == "insufficient_evidence"  # not closed yet
     assert claims["offline.accounting.v1"]["verdict"] == "supported", claims["offline.accounting.v1"]
+
+
+def test_grant_tool_limit_vectors():
+    vectors = LEASES_V3["decisions"]
+    lease = {"offline_policy": vectors["policy"]}
+    tools = read_tool_limits(vectors["tools"])
+    for case in vectors["cases"]:
+        decision, rule, reason = offline._replay(lease, _vector_request(case), case["lower_time"],
+                                                 case["prior_allowed_upper_times"], tools)
+        assert (decision, None if rule is None else rule["index"], reason) == tuple(
+            case["expected"][field] for field in ("decision", "rule_index", "reason")), case["name"]
+
+
+LIMITED = {"constraints": {"tools": offline_vectors.LIMITED_TOOLS}}
+ORDERS = {"table": "orders", "row_limit": 10}
+
+
+def _limited_journal(edit):
+    bundle = fx.lease_v3(fx.scoped_grant(scope=LIMITED))
+    journal = fx.Journal(bundle["lease"]["payload"])
+    edit(journal)
+    return bundle, journal
+
+
+def _walk(bundle, journal, edge="own"):
+    return offline.check_journal(bundle["lease"]["payload"], fx.public("issuer"), journal.entries, [], _keys(),
+                                 bundle["edge"]["payload"] if edge == "own" else edge)
+
+
+def test_journal_under_a_tool_limit_accepts_what_the_grant_allows_and_refuses():
+    def edit(journal):
+        journal.allow("database.rows.read", ORDERS, at=T + 10_000)
+        journal.refuse("deny", "outside_grant", "database.rows.read", {**ORDERS, "row_limit": 11}, at=T + 11_000)
+    walk = _walk(*_limited_journal(edit))
+    assert (walk["contiguous"], walk["highest"]) == (2, 2)
+
+
+@pytest.mark.parametrize("edit", [
+    lambda journal: journal.allow("database.rows.read", {**ORDERS, "row_limit": 11}, at=T + 10_000),
+    lambda journal: journal.refuse("deny", "outside_grant", "database.rows.read", ORDERS, at=T + 10_000),
+    lambda journal: journal.refuse("deny", "policy_denied", "database.rows.read", {**ORDERS, "row_limit": 11},
+                                   at=T + 10_000),
+], ids=["allow_outside_the_grant", "refusal_the_grant_does_not_give", "refusal_for_another_reason"])
+def test_journal_that_misreports_the_tool_limit_is_disproved(edit):
+    with pytest.raises(offline.Finding) as caught:
+        _walk(*_limited_journal(edit))
+    assert (caught.value.verdict, caught.value.code) == ("disproved", "OFFLINE_JOURNAL_DECISION_NOT_GIVEN")
+
+
+@pytest.mark.parametrize("edge", [None, {}, fx.scoped_grant()["payload"]], ids=["missing", "empty", "another_grant"])
+def test_v3_journal_is_not_checked_without_the_lease_s_own_grant(edge):
+    bundle, journal = _limited_journal(lambda j: j.allow("database.rows.read", ORDERS, at=T + 10_000))
+    with pytest.raises(offline.Finding) as caught:
+        _walk(bundle, journal, edge)
+    assert (caught.value.verdict, caught.value.code) == ("insufficient_evidence", "OFFLINE_JOURNAL_GRANT_REQUIRED")
+
+
+def test_export_disproves_a_call_the_grant_does_not_allow(tmp_path):
+    bundle, journal = _limited_journal(
+        lambda j: j.allow("database.rows.read", {**ORDERS, "row_limit": 11}, at=T + 10_000))
+    ledger = fx.Ledger()
+    ledger.hold("reserve", bundle["lease"]["payload"]["id"], 0, 5)
+    ledger.settle(journal.entries[0])
+    claims = _claims(_verify(fx.export([bundle], [journal], ledger), tmp_path))
+    assert claims["offline.lease.v1"]["verdict"] == "supported"
+    assert (claims["offline.journal.v1"]["verdict"], claims["offline.journal.v1"]["reason_code"]) == (
+        "disproved", "OFFLINE_JOURNAL_DECISION_NOT_GIVEN")
 
 
 def test_unknown_lease_version_is_unsupported_in_an_export(tmp_path):

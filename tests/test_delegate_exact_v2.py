@@ -32,16 +32,16 @@ ARTIFACTS = {
         "9f0c19b489ba51daa9d2a906bba17c622c7b5da3ed2edbfd37a4defee9439ef6"
     ),
     "fact_profiles/v24.json": (
-        "6677a6f8204b081c985dfb1a02c2eac28cb86df20c160e54264930aa934fc8f6"
+        "05a2e7fcad71d19ca1d8c59ba0f6b404e12a448ea1bd65763814e81c8cb3bbe5"
     ),
     "fact_profiles/v24.schema.json": (
         "67569e56420fcd37aca48897043ff23d8979691808a914e08d65914b9394386e"
     ),
     "schemas/delegate-exact-facts-v2.schema.json": (
-        "e71f4238defdfc402344b87ec63cca1d3ae39a043a102ac635363d6e34ad0f89"
+        "46d0cbd3164f917749a35269ee2c67623ac4416209189a60aec2ceaab622d761"
     ),
     "test_vectors/fact_profiles/delegate-v2.json": (
-        "ac1b5d393714faf6b80514dbc9ace2cd8c08e0be528cc52cbcb4c1649afa4a50"
+        "f4b93967c68858fe4a28543975bc953a0de0efa95cfb2a72d8bd943a5c93be73"
     ),
 }
 
@@ -113,7 +113,9 @@ def test_valid_v2_facts_are_supported_and_say_their_limits(name: str) -> None:
     for claim in ("permit.type.v1", "permit.exact_target.v1", "permit.material_request.v1"):
         assert claims[claim].verdict == "supported", claims[claim]
     shown = result.verifier_safe_facts
-    for field in ("has_budget_partition", "allocated_usd_micros", "allocated_calls"):
+    for field in (
+        "has_budget_partition", "allocated_usd_micros", "allocated_calls", "has_tool_limits", "delegated_tools",
+    ):
         assert (field in shown) == (field in facts)
         if field in facts:
             assert shown[field] == facts[field]

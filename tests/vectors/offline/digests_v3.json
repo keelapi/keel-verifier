@@ -1,6 +1,6 @@
 {
   "description": "Shared lease v3 vectors. Pin this file's digest; it pins the others.",
   "files": {
-    "leases_v3.json": "2c1542f6b70619522565cef5f82e9db8481d07eeb6c838ae865f03ed4bdeea33"
+    "leases_v3.json": "8be6e044d5f0d3fcc81c1385d724019c4dcf631dceb2ebd1b16fcc095eec6472"
   }
 }

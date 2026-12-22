@@ -987,6 +987,7 @@ def test_authority_resource_subset_requires_every_parent_key(
         ("allow_domains", ["example.com"]),
         ("deny_external_domains", ["blocked.example"]),
         ("allowed_hours", {"tz": "UTC", "start": "09:00", "end": "17:00"}),
+        ("tools", [{"connector": "bayline", "tool": "sim.inspect"}]),
     ],
 )
 def test_authority_chain_child_omitting_parent_constraint_is_disproved(
@@ -1402,3 +1403,35 @@ def test_claim_registry_includes_edge_revocation_after_root_status() -> None:
         "unverifiable_scope",
     ]
     assert "key_scope=authority_edge" in row["assertion"]
+
+
+EAST = {"connector": "bayline", "tool": "sim.inspect", "limits": [{"argument": "panel", "values": ["east"]}]}
+BOTH = {**EAST, "limits": [{"argument": "panel", "values": ["east", "west"]}]}
+
+
+@pytest.mark.parametrize(
+    ("parent", "child", "verdict", "reason_code"),
+    [
+        ([BOTH], [EAST], "supported", "AUTHORITY_CHAIN_SUPPORTED"),
+        (None, [EAST], "supported", "AUTHORITY_CHAIN_SUPPORTED"),
+        ([EAST], [BOTH], "disproved", "authority_chain.constraint_not_stricter"),
+        ([EAST], [EAST, {**EAST, "tool": "sim.move"}], "disproved", "authority_chain.constraint_not_stricter"),
+        (None, [], "disproved", "authority_chain.unknown_constraint_key"),
+        ([], [EAST], "disproved", "authority_chain.unknown_constraint_key"),
+    ],
+    ids=["narrower", "added_by_child", "wider_value", "another_tool", "child_empty", "parent_empty"],
+)
+def test_authority_chain_tools_limit(parent, child, verdict, reason_code) -> None:
+    export_document, trust_root = _two_edge_authority_export(
+        parent_resources={},
+        child_resources={},
+        parent_constraints={} if parent is None else {"tools": parent},
+        child_constraints={"tools": child},
+    )
+
+    claim = _adjudicate_permit_authority_chain_v1(
+        export_document=export_document,
+        trust_root=trust_root,
+    )
+
+    assert (claim.aggregate_verdict, claim.reason_code) == (verdict, reason_code)

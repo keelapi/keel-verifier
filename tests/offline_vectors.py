@@ -261,6 +261,34 @@ def leases() -> dict:
     }
 
 
+TOOLS = [{"connector": fx.CONNECTORS[name], "tool": name} for name in ("database.rows.read", "ticket.create")]
+LIMITED_TOOLS = [{**TOOLS[0], "limits": [{"argument": "table", "values": ["orders"]},
+                                         {"argument": "row_limit", "values": [10, 80]}]}, TOOLS[1]]
+
+
+def grant_decisions() -> dict:
+    """Calls under a v3 lease whose grant carries LIMITED_TOOLS. The grant is read after the tool's schema
+    and before the policy, so a call outside it never reaches a rule and never counts toward a rate."""
+
+    read, ticket, outside = "database.rows.read", "ticket.create", "outside_grant"
+
+    def orders(**changed) -> dict:
+        return {"table": "orders", "row_limit": 10, **changed}
+
+    return {"policy": fx.offline_policy(), "tools": LIMITED_TOOLS, "cases": [
+        _case("allowed_values", read, orders(), "allow", 0, None, _facts(read, **orders())),
+        _case("another_table_never_reaches_the_review_rule", read, orders(table="payroll"), "deny", None, outside, None),
+        _case("another_row_limit", read, orders(row_limit=11), "deny", None, outside, None),
+        _case("policy_still_denies", read, orders(row_limit=80), "deny", 1, "policy_denied",
+              _facts(read, **orders(row_limit=80))),
+        _case("schema_is_checked_first", read, {"table": "customers"}, "deny", None, "invalid_tool_arguments", None),
+        _case("tool_without_argument_limits", ticket, {"title": "restock"}, "allow", 0, None,
+              _facts(ticket, table=None)),
+        _case("tool_without_argument_limits_throttled", ticket, {"title": "restock"}, "throttle", 2, "rate_exceeded",
+              _facts(ticket, table=None), prior=(T + 9_000, T + 9_500)),
+    ]}
+
+
 def leases_v3() -> dict:
     """Lease v3: the grant's signed scope must permit every tool, and money may be an explicit 0.
 
@@ -325,6 +353,21 @@ def leases_v3() -> dict:
         ("purpose_and_a_limit", {"constraints": {"purpose": "p", "max_recipients": 1}}, unenforceable),
         ("purpose_null", {"constraints": {"purpose": None}}, unenforceable),
         ("purpose_not_text", {"constraints": {"purpose": {"sha256": "ab"}}}, unenforceable),
+        # A tools limit is applied to every call at the site. It must list every tool the lease names.
+        *((name, {"constraints": {"tools": tools}}, verdict) for name, tools, verdict in (
+            ("tools_list_every_tool", TOOLS, signed),
+            ("tools_with_argument_values", LIMITED_TOOLS, signed),
+            ("tools_list_more_than_the_lease", [*TOOLS, {"connector": "mcp:other", "tool": "other.read"}], signed),
+            ("tools_leave_one_out", TOOLS[:1], exceeded),
+            ("tools_on_another_connector", [TOOLS[0], {**TOOLS[1], "connector": "mcp:other"}], exceeded),
+            ("tools_in_another_case", [TOOLS[0], {**TOOLS[1], "tool": "Ticket.create"}], exceeded),
+            ("tools_empty", [], unenforceable),
+            ("tools_null", None, unenforceable),
+            ("tools_as_names", ["database.rows.read", "ticket.create"], unenforceable),
+            ("tools_with_an_unknown_field", [TOOLS[0], {**TOOLS[1], "max_calls": 1}], unenforceable),
+            ("tools_with_no_allowed_value", [TOOLS[0], {**TOOLS[1], "limits": [{"argument": "title", "values": []}]}], unenforceable))),
+        ("tools_and_purpose", {"constraints": {"purpose": "p", "tools": TOOLS}}, signed),
+        ("tools_and_a_limit", {"constraints": {"max_recipients": 1, "tools": TOOLS}}, unenforceable),
     ]
     partitions = [
         ("money_zero", {"allocated_usd_micros": 0}, {"cap_money": 0}, signed),
@@ -364,6 +407,8 @@ def leases_v3() -> dict:
          ("disproved", "OFFLINE_LEASE_FIELDS"), profile),
         ("tools_not_pinned", fx.lease_v3(pinned=False),
          ("insufficient_evidence", "OFFLINE_LEASE_TOOLS_NOT_PINNED"), profile),
+        ("tools_limited_and_not_pinned", fx.lease_v3(fx.scoped_grant(scope={"constraints": {"tools": TOOLS}}),
+                                                     pinned=False), unenforceable, profile),
         ("signed_v3_relabelled_v2", relabelled, ("disproved", "OFFLINE_LEASE_SIGNATURE_INVALID"),
          ("disproved", "OFFLINE_LEASE_SIGNATURE_INVALID")),
         # Versions. v2 keeps its verdicts: it never compared scope, and keeps its minimum of 1 micro-dollar.
@@ -384,7 +429,9 @@ def leases_v3() -> dict:
 
     return {"issuer_keys": fx.manifest()["keys"],
             "scope_rule": {"tool_verb": "mcp.tool.call", "tool_class": "tool_call", "resources": ["project_id"],
-                           "data_classes": "must be empty", "descriptive_constraints": ["purpose"]},
+                           "data_classes": "must be empty", "descriptive_constraints": ["purpose"],
+                           "tools_constraint": "lists each tool as its pinned connector and name"},
+            "decisions": grant_decisions(),
             "cases": [{"name": name, "bundle": bundle, "expected": answer(expected), "expected_v2_reader": answer(old)}
                       for name, bundle, expected, old in cases]}
 
