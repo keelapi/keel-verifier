@@ -819,6 +819,12 @@ Some things stay outside this check, and the result says which:
 - A slice used only online is checked when the export or the decision records carry its chain
   of grants. Without it the result is `insufficient_evidence`.
 - Calls by the root agent itself are `unverifiable_scope`.
+- A helper that was given no budget of its own leaves no row in the ledger. The result's
+  `helper_count` is `not_recorded` unless Keel signed that the ledger shows every helper, and
+  then only the number of helpers each grant allows is confirmed, never how many tasks they had.
+
+Copies of a grant that contradict each other are `disproved`, even when an intact copy is there
+too. A copy left out changes nothing as long as another one is supplied.
 
 ### Offline observations
 

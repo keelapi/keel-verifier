@@ -1,6 +1,14 @@
 # Changelog
 
-## 3.51.0 (unreleased candidate)
+## 3.51.1 (unreleased candidate)
+
+This replaces the 3.51.0 candidate, which was never published. The first four entries are what changed since then. They
+change only `authority.conservation.v1`, a claim no published version has.
+
+- Copies of one grant that say different things are now `disproved` (`CONSERVATION_GRANT_CONTRADICTED`): a copy whose contents do not have the digest it is supplied as, two contents under one grant id, or a copy with a signature that does not verify beside another. This holds for every list the export carries, the leases and the decision records, in any order, and whether or not an intact copy is there too. Until now the intact copy was used and the other was ignored. Equal copies, and spare copies left out, still change nothing.
+- A ledger slice whose grant is not in the evidence is now `insufficient_evidence` (`CONSERVATION_SLICE_GRANT_MISSING`). It was `unverifiable_scope`, which stays the verdict for rows of another root.
+- Times are compared to the microsecond. They were rounded down to a millisecond, so a helper's grant could outlast its parent, or differ from what was reviewed, by up to 999 microseconds unnoticed. Different spellings of one instant are still equal. A time with more than six decimals is `unverifiable_scope` (`CONSERVATION_TIME_FORMAT`). Lease times, which Keel states in milliseconds, are unchanged.
+- The result now says what it does not establish about helpers. `helper_count` is `not_recorded` unless Keel signed that the ledger shows every helper; `helpers` lists the slices opened below each grant and the number it allows; more than that is `disproved` (`CONSERVATION_HELPERS_EXCEED_GRANT`). `distinct_tasks` is `not_checked`. Each slice under `unused` says how it was joined to its grant.
 
 - `offline.lease.v1` reads `inspection.lease.v3`. A v3 lease has exactly the fields of a v2 lease; only `type` differs. Its grant's signed `scope` must permit every tool the lease names, each one an MCP tool call: `action_verbs` must contain `mcp.tool.call`, `action_classes` must contain `tool_call`, and a `project_id` resource must cover the lease's project. A missing or malformed scope, or one that does not permit the tools, is disproved (`OFFLINE_LEASE_GRANT_SCOPE_EXCEEDED`). A restriction an offline site cannot apply is disproved, never ignored (`OFFLINE_LEASE_GRANT_SCOPE_UNENFORCEABLE`): any other scope field or resource, any data class, and any constraint except `purpose`, which is accepted as a description and is not compared with each call, and `tools`.
 - Read the `tools` constraint of a signed grant: the tools it allows, each as `connector` and `tool`, with optional `limits` on the values an argument may take. It must list every tool a v3 lease names. Each call in a v3 journal is checked against it, and a call it does not allow is replayed as denied with the new reason `outside_grant`; so is a call that has an argument whose name differs from a limited one only by case. `check_journal` takes the grant as `edge`; for a v3 lease without it the result is `insufficient_evidence` (`OFFLINE_JOURNAL_GRANT_REQUIRED`).
