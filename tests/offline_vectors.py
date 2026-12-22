@@ -271,6 +271,7 @@ def grant_decisions() -> dict:
     and before the policy, so a call outside it never reaches a rule and never counts toward a rate."""
 
     read, ticket, outside = "database.rows.read", "ticket.create", "outside_grant"
+    repeated, invalid = "repeated_argument", "invalid_tool_arguments"
 
     def orders(**changed) -> dict:
         return {"table": "orders", "row_limit": 10, **changed}
@@ -284,12 +285,17 @@ def grant_decisions() -> dict:
         _case("another_row_limit", read, orders(row_limit=11), "deny", None, outside, None),
         _case("policy_still_denies", read, orders(row_limit=80), "deny", 1, "policy_denied",
               _facts(read, **orders(row_limit=80))),
-        _case("limited_argument_twice", read, None, "deny", None, outside, None,
+        _case("limited_argument_twice", read, None, "deny", None, repeated, None,
               content=raw('{"table":"payroll","table":"orders","row_limit":10}')),
-        _case("limited_argument_twice_with_an_escape", read, None, "deny", None, outside, None,
+        _case("limited_argument_twice_with_an_escape", read, None, "deny", None, repeated, None,
               content=raw('{"table":"payroll","t\\u0061ble":"orders","row_limit":10}')),
-        _case("unlimited_argument_twice", ticket, None, "deny", None, outside, None,
+        _case("unlimited_argument_twice", ticket, None, "deny", None, repeated, None,
               content=raw('{"title":"a","title":"b"}')),
+        _case("not_utf8", ticket, None, "deny", None, invalid, None,
+              content=base64.b64encode(b'{"title":"a\xff"}').decode()),
+        _case("byte_order_mark", ticket, None, "deny", None, invalid, None, content=raw('\ufeff{"title":"a"}')),
+        _case("utf16", ticket, None, "deny", None, invalid, None,
+              content=base64.b64encode('{"title":"a"}'.encode("utf-16")).decode()),
         _case("arguments_with_spaces", read, None, "allow", 0, None, _facts(read, **orders()),
               content=raw(' { "table" : "orders" , "row_limit" : 10 } ')),
         _case("schema_is_checked_first", read, {"table": "customers"}, "deny", None, "invalid_tool_arguments", None),

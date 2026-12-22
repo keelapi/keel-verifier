@@ -21475,7 +21475,7 @@
         "expected": {
           "decision": "deny",
           "facts": null,
-          "reason": "outside_grant",
+          "reason": "repeated_argument",
           "rule_index": null
         },
         "lower_time": 1797400010000,
@@ -21489,7 +21489,7 @@
         "expected": {
           "decision": "deny",
           "facts": null,
-          "reason": "outside_grant",
+          "reason": "repeated_argument",
           "rule_index": null
         },
         "lower_time": 1797400010000,
@@ -21503,11 +21503,53 @@
         "expected": {
           "decision": "deny",
           "facts": null,
-          "reason": "outside_grant",
+          "reason": "repeated_argument",
           "rule_index": null
         },
         "lower_time": 1797400010000,
         "name": "unlimited_argument_twice",
+        "policy": "standard",
+        "prior_allowed_upper_times": [],
+        "record": "ticket.create"
+      },
+      {
+        "content_b64": "eyJ0aXRsZSI6ImH/In0=",
+        "expected": {
+          "decision": "deny",
+          "facts": null,
+          "reason": "invalid_tool_arguments",
+          "rule_index": null
+        },
+        "lower_time": 1797400010000,
+        "name": "not_utf8",
+        "policy": "standard",
+        "prior_allowed_upper_times": [],
+        "record": "ticket.create"
+      },
+      {
+        "content_b64": "77u/eyJ0aXRsZSI6ImEifQ==",
+        "expected": {
+          "decision": "deny",
+          "facts": null,
+          "reason": "invalid_tool_arguments",
+          "rule_index": null
+        },
+        "lower_time": 1797400010000,
+        "name": "byte_order_mark",
+        "policy": "standard",
+        "prior_allowed_upper_times": [],
+        "record": "ticket.create"
+      },
+      {
+        "content_b64": "//57ACIAdABpAHQAbABlACIAOgAiAGEAIgB9AA==",
+        "expected": {
+          "decision": "deny",
+          "facts": null,
+          "reason": "invalid_tool_arguments",
+          "rule_index": null
+        },
+        "lower_time": 1797400010000,
+        "name": "utf16",
         "policy": "standard",
         "prior_allowed_upper_times": [],
         "record": "ticket.create"

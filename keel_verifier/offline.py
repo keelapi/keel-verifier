@@ -86,6 +86,7 @@ DECISIONS = ("allow", "deny", "review", "throttle", "status", "policy")
 POLICY_REASONS = {
     "policy_denied": "deny",
     "invalid_tool_arguments": "deny",
+    "repeated_argument": "deny",  # the call's arguments repeat a name
     "outside_grant": "deny",  # the call is not one the grant's ``tools`` limit allows
     "rate_exceeded": "throttle",
     "pending": "review",
@@ -662,19 +663,23 @@ def _outside_grant(lease: Mapping[str, Any], request: Mapping[str, Any], tools: 
     if tools is None:
         return False
     record = request["record"]
-    # The tool receives the signed bytes, and tools differ on which of two equal keys they read.
-    return _repeats_a_key(decode(request["content"])) or not tool_call_allowed(
+    return not tool_call_allowed(
         tools, lease["offline_policy"]["pins"][record]["connector"], record, _arguments(request))
 
 
-def _repeats_a_key(raw: bytes) -> bool:
+def repeats_an_argument(request: Mapping[str, Any]) -> bool:
+    """Do the call's readable arguments repeat a name, at any depth?
+
+    The rules read one of the two values and the tool receives the signed bytes, so it may act on the other.
+    """
+
     repeated = False
 
     def fields(pairs: list[tuple[str, Any]]) -> None:
         nonlocal repeated
         repeated = repeated or len({key for key, _ in pairs}) != len(pairs)
 
-    json.loads(raw, object_pairs_hook=fields)
+    json.loads(decode(request["content"]).decode("utf-8"), object_pairs_hook=fields)
     return repeated
 
 
@@ -695,7 +700,8 @@ def _arguments(request: Mapping[str, Any]) -> Any:
     raw = decode(request["content"])
     if len(raw) > MAX_ARGUMENT_BYTES:
         raise ValueError("tool arguments too large")
-    return json.loads(raw)
+    # UTF-8 without a byte-order mark, as the enforcer reads it. Given bytes, json.loads would also guess UTF-16.
+    return json.loads(raw.decode("utf-8"))
 
 
 def _arguments_valid(policy: Mapping[str, Any], request: Mapping[str, Any]) -> bool:
@@ -747,10 +753,19 @@ class RateHistory:
 
 
 def _replay(lease: Mapping[str, Any], request: Mapping[str, Any], lower: int,
-            allowed_upper: "RateHistory | Iterable[int]", tools: ToolLimits | None = None):
+            allowed_upper: "RateHistory | Iterable[int]", tools: ToolLimits | None = None, *,
+            recorded: str | None = None):
+    """The answer the signed rules give. ``recorded`` is the reason the entry gives for a refusal.
+
+    A v2 journal may come from keel-enforcer 0.1.0, which read the last of two equal names and went on. That
+    answer stays valid for a v2 lease unless the entry says it refused the repeat.
+    """
+
     policy = lease["offline_policy"]
     if not _arguments_valid(policy, request):
         return "deny", None, "invalid_tool_arguments"
+    if (lease.get("type") != LEASE_V2 or recorded == "repeated_argument") and repeats_an_argument(request):
+        return "deny", None, "repeated_argument"
     if _outside_grant(lease, request, tools):
         return "deny", None, "outside_grant"
     history = allowed_upper if isinstance(allowed_upper, RateHistory) else RateHistory(allowed_upper)
@@ -845,6 +860,7 @@ def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mappi
     spent = 0
     closed_at = None
     unchecked: list[int] = []
+    repeated: list[int] = []
     timing = dict.fromkeys(REVOCATION_TIMING, 0)
     sequence = 0
     while sequence + 1 in chain:
@@ -914,6 +930,8 @@ def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mappi
             _check(type(request.get("id")) is str and request["id"] not in allowed_requests,
                    "OFFLINE_JOURNAL_REQUEST_REPEATED", f"entry {sequence} admits request {request.get('id')!r} again")
             allowed_requests.add(request["id"])
+            if repeats_an_argument(request):
+                repeated.append(sequence)
             allowed_upper.add(upper)
             if revoked_since is not None:
                 timing[_revocation_timing(lower, upper, revoked_since)] += 1
@@ -925,7 +943,8 @@ def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mappi
             elif reason in POLICY_REASONS:
                 _check(proof is not None and lower is not None, "OFFLINE_JOURNAL_DECISION_NOT_GIVEN",
                        f"entry {sequence} refuses on policy without a checkable request")
-                expected, rule, expected_reason = _replay(lease, request, lower, allowed_upper, tools)
+                expected, rule, expected_reason = _replay(lease, request, lower, allowed_upper, tools,
+                                                          recorded=reason)
                 _check(expected == kind and expected_reason == reason
                        and (rule is None or rule["index"] == decision.get("rule_index")),
                        "OFFLINE_JOURNAL_DECISION_NOT_GIVEN",
@@ -966,6 +985,8 @@ def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mappi
         "missing": _ranges(missing),
         "closed_at": closed_at,
         "unchecked": unchecked,
+        # Calls a v2 site allowed although their arguments repeat a name.
+        "repeated_arguments": repeated,
         "allows": sum(row["payload"]["decision"] == "allow" for row in chain.values()),
         "revocation_issued": revoked_since,
         "revocation_timing": timing,
@@ -1477,7 +1498,11 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
             timing_totals[name] += count
         timing_leases.append({"lease_id": lease_id, "revocation_issued": walk["revocation_issued"],
                               "allows": walk["allows"], **walk["revocation_timing"]})
-        journal_subjects.append(_subject(lease_id, *journal_verdict(walk), journal_evidence))
+        verdict, code, message = journal_verdict(walk)
+        if walk["repeated_arguments"]:
+            message += (f"; entries {walk['repeated_arguments']} allow calls whose arguments repeat a name: the rules "
+                        "read the last value, and the tool may have read another")
+        journal_subjects.append(_subject(lease_id, verdict, code, message, journal_evidence))
         leases.append((lease, lease_id, walk))
 
     if by_lease:

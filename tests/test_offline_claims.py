@@ -12,7 +12,7 @@ import pytest
 
 import offline_fixtures as fx
 import offline_vectors
-from keel_verifier import inspection, inspection_offline, offline, verifier
+from keel_verifier import inspection, inspection_offline, offline_observation, offline, verifier
 from keel_verifier.grant_tools import read_tool_limits
 
 T = fx.NOT_BEFORE
@@ -188,6 +188,74 @@ def test_journal_that_misreports_the_tool_limit_is_disproved(edit):
     with pytest.raises(offline.Finding) as caught:
         _walk(*_limited_journal(edit))
     assert (caught.value.verdict, caught.value.code) == ("disproved", "OFFLINE_JOURNAL_DECISION_NOT_GIVEN")
+
+
+def _b64(raw: bytes) -> str:
+    return base64.b64encode(raw).decode()
+
+
+REPEATED = _b64(b'{"title":"a","title":"b"}')
+BUNDLES = {"v2": fx.lease_bundle, "v3": fx.lease_v3}
+
+
+def _ticket_journal(version, write, *args, **kwargs):
+    bundle = BUNDLES[version]()
+    journal = fx.Journal(bundle["lease"]["payload"])
+    getattr(journal, write)(*args, "ticket.create", None, at=T + 10_000, **kwargs)
+    return bundle, journal
+
+
+@pytest.mark.parametrize("version", BUNDLES)
+@pytest.mark.parametrize("reason,content", [
+    ("repeated_argument", REPEATED),
+    ("invalid_tool_arguments", _b64(b'{"title":"a\xff"}')),
+    ("invalid_tool_arguments", _b64(b'\xef\xbb\xbf{"title":"a"}')),
+    ("invalid_tool_arguments", _b64('{"title":"a"}'.encode("utf-16"))),
+], ids=["repeated", "not_utf8", "byte_order_mark", "utf16"])
+def test_a_refusal_of_bytes_two_readers_read_differently_is_accepted(version, reason, content):
+    assert _walk(*_ticket_journal(version, "refuse", "deny", reason, content=content))["highest"] == 1
+
+
+@pytest.mark.parametrize("version", BUNDLES)
+def test_a_refusal_for_a_repeat_the_call_does_not_have_is_disproved(version):
+    with pytest.raises(offline.Finding) as caught:
+        _walk(*_ticket_journal(version, "refuse", "deny", "repeated_argument", content=_b64(b'{"title":"a"}')))
+    assert (caught.value.verdict, caught.value.code) == ("disproved", "OFFLINE_JOURNAL_DECISION_NOT_GIVEN")
+
+
+def test_a_v3_site_may_not_allow_a_repeated_argument():
+    with pytest.raises(offline.Finding) as caught:
+        _walk(*_ticket_journal("v3", "allow", content=REPEATED))
+    assert (caught.value.verdict, caught.value.code) == ("disproved", "OFFLINE_JOURNAL_DECISION_NOT_GIVEN")
+
+
+def test_a_released_v2_journal_with_a_repeated_argument_keeps_its_verdict_and_says_so(tmp_path):
+    bundle, journal = _ticket_journal("v2", "allow", content=REPEATED)
+    journal.install_revocation(at=T + 40_000)
+    ledger = fx.Ledger()
+    ledger.hold("reserve", bundle["lease"]["payload"]["id"], 0, 5)
+    ledger.settle(journal.entries[0])
+    ledger.hold("release", bundle["lease"]["payload"]["id"], 0, 4)
+    claim = _claims(_verify(fx.export([bundle], [journal], ledger), tmp_path))["offline.journal.v1"]
+    assert claim["verdict"] == "supported", claim
+    assert "entries [1] allow calls whose arguments repeat a name" in claim["subjects"][0]["message"]
+
+
+@pytest.mark.parametrize("version", BUNDLES)
+def test_one_record_with_a_repeated_argument(version):
+    def check(bundle, journal):
+        return offline_observation._check_rules(
+            {"site_time": {"lower": T + 10_000, "upper": T + 10_500}}, bundle["lease"]["payload"],
+            bundle["edge"]["payload"], journal.entries[0]["payload"])
+    assert "give this refusal" in check(*_ticket_journal(version, "refuse", "deny", "repeated_argument",
+                                                         content=REPEATED))
+    allowed = _ticket_journal(version, "allow", content=REPEATED)
+    if version == "v2":
+        assert "arguments repeat a name" in check(*allowed)
+    else:
+        with pytest.raises(offline_observation.ObservationFinding) as caught:
+            check(*allowed)
+        assert caught.value.code == "OFFLINE_OBSERVATION_DECISION_NOT_GIVEN"
 
 
 @pytest.mark.parametrize("edge", [None, {}, fx.scoped_grant()["payload"]], ids=["missing", "empty", "another_grant"])

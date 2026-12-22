@@ -291,10 +291,12 @@ class Journal:
         return {"request": body, "request_digest": inspection.request_digest(body), "proof_valid": True}
 
     def allow(self, record: str, arguments: Any, *, at: int, rule_index: int = 0, cost: int | None = None,
-              request_id: str | None = None, pin: dict[str, Any] | None = None) -> dict[str, Any]:
+              request_id: str | None = None, pin: dict[str, Any] | None = None,
+              content: str | None = None) -> dict[str, Any]:
         """An allow entry. ``pin`` replaces the pin fields written (a None value leaves that field out)."""
 
-        fields = self._request_fields(record, arguments, request_id or f"call-{len(self.entries) + 1}")
+        fields = self._request_fields(record, arguments, request_id or f"call-{len(self.entries) + 1}",
+                                      content=content)
         written = dict(pin) if pin is not None else None
         pin = self.lease["offline_policy"].get("pins", {}).get(record)
         if pin is not None:  # D18: the enforcer writes the pin it forwarded under
@@ -309,8 +311,9 @@ class Journal:
 
     def refuse(self, kind: str, reason: str, record: str, arguments: Any, *, at: int,
                rule_index: int | None = None, request_id: str | None = None,
-               proof_valid: bool = True) -> dict[str, Any]:
-        fields = self._request_fields(record, arguments, request_id or f"call-{len(self.entries) + 1}")
+               proof_valid: bool = True, content: str | None = None) -> dict[str, Any]:
+        fields = self._request_fields(record, arguments, request_id or f"call-{len(self.entries) + 1}",
+                                      content=content)
         fields["proof_valid"] = proof_valid
         if rule_index is not None:
             fields["rule_index"] = rule_index
