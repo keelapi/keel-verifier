@@ -4936,6 +4936,31 @@ def _authority_edge_payload_bytes(edge: dict[str, Any]) -> bytes:
     return _authority_rfc8785_bytes(edge["payload"])
 
 
+def _authority_instant(value: Any) -> datetime | None:
+    """The instant a signed time states, or None when this verifier cannot read it exactly."""
+
+    if not isinstance(value, str) or not re.fullmatch(
+        r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?(Z|[+-]\d\d:\d\d)", value
+    ):
+        return None
+    return _parse_iso_or_none(value)
+
+
+def _authority_same_time(left: Any, right: Any) -> bool:
+    """The same instant, however each side spells it. A time that cannot be read exactly must match as text."""
+
+    instant = _authority_instant(left)
+    return left == right or (instant is not None and instant == _authority_instant(right))
+
+
+def _authority_time_bound(pick: Any, values: list[Any]) -> Any:
+    """The latest or earliest of some signed times, as its signer wrote it."""
+
+    if any(_authority_instant(value) is None for value in values):
+        return pick(values)
+    return pick(values, key=_authority_instant)
+
+
 def _authority_chain_payload_for_edges(edges: list[dict[str, Any]]) -> dict[str, Any]:
     payloads = [edge["payload"] for edge in edges]
     return {
@@ -4944,8 +4969,12 @@ def _authority_chain_payload_for_edges(edges: list[dict[str, Any]]) -> dict[str,
         "project_id": payloads[0]["project_id"],
         "edge_digests": [edge["edge_digest"] for edge in edges],
         "leaf_principal_id": payloads[-1]["delegate"]["principal_id"],
-        "effective_not_before": max(payload["validity"]["not_before"] for payload in payloads),
-        "effective_not_after": min(payload["validity"]["not_after"] for payload in payloads),
+        "effective_not_before": _authority_time_bound(
+            max, [payload["validity"]["not_before"] for payload in payloads]
+        ),
+        "effective_not_after": _authority_time_bound(
+            min, [payload["validity"]["not_after"] for payload in payloads]
+        ),
         "policy_version": payloads[-1]["policy_version"],
     }
 
@@ -5276,6 +5305,11 @@ def _adjudicate_permit_authority_chain_v1(
     chain_policy_version = chain_payload.get("policy_version")
     expected_chain_payload = _authority_chain_payload_for_edges(edges)
     expected_chain_payload["policy_version"] = chain_policy_version
+    # A customer may sign a time in another spelling than Keel's, for example without fractional seconds.
+    # The digest above already fixes the chain payload's bytes; here only the instants must agree.
+    for bound in ("effective_not_before", "effective_not_after"):
+        if _authority_same_time(chain_payload.get(bound), expected_chain_payload[bound]):
+            expected_chain_payload[bound] = chain_payload.get(bound)
     if (
         (chain_policy_version is not None and not isinstance(chain_policy_version, str))
         or (

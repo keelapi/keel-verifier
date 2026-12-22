@@ -343,6 +343,8 @@ def _two_edge_authority_export(
     parent_constraints: dict[str, Any] | None = None,
     child_constraints: dict[str, Any] | None = None,
     parent_remaining_depth: int = 1,
+    not_before: tuple[str, str] = ("2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"),
+    chain_changes: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Build a signed user -> agent -> agent chain that differs only in the
     two edges' scope.resources and scope.constraints."""
@@ -382,7 +384,7 @@ def _two_edge_authority_export(
             "scope": _scope(parent_resources, parent_constraints),
             "budget_partition": None,
             "creation_policy": {"remaining_depth": parent_remaining_depth, "max_children": 1},
-            "validity": dict(validity),
+            "validity": {**validity, "not_before": not_before[0]},
             "policy_version": "policy_ci_v1",
             "signed_at": "2026-06-01T00:00:00Z",
         },
@@ -400,13 +402,13 @@ def _two_edge_authority_export(
             "scope": _scope(child_resources, child_constraints),
             "budget_partition": None,
             "creation_policy": {"remaining_depth": 0, "max_children": 0},
-            "validity": dict(validity),
+            "validity": {**validity, "not_before": not_before[1]},
             "policy_version": "policy_ci_v1",
             "signed_at": "2026-06-02T00:00:00Z",
         },
     )
     edges = [root_edge, leaf_edge]
-    chain_payload = _authority_chain_payload_for_edges(edges)
+    chain_payload = {**_authority_chain_payload_for_edges(edges), **(chain_changes or {})}
     export_document = {
         "permit": {
             "permit_id": "permit_ci_two_edge_authority",
@@ -447,6 +449,26 @@ def _two_edge_authority_export(
         ],
     }
     return export_document, trust_root
+
+
+@pytest.mark.parametrize("root, leaf, bound, verdict", [
+    # Keel writes six decimals. A customer may sign whole seconds or another offset.
+    ("2026-01-01T00:00:00Z", "2026-01-01T00:00:00.000000Z", "2026-01-01T00:00:00.000000Z", "supported"),
+    ("2026-01-01T02:00:00+02:00", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00.000000Z", "supported"),
+    # As text the first of these is the later one. As time the second is.
+    ("2026-01-01T00:00:00Z", "2026-01-01T00:00:00.500000Z", "2026-01-01T00:00:00.500000Z", "supported"),
+    ("2026-01-01T00:00:00Z", "2026-01-01T00:00:00.500000Z", "2026-01-01T00:00:00Z", "disproved"),
+    ("2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00.000001Z", "disproved"),
+    # Times this verifier cannot read exactly only match as text.
+    ("2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00.0000001Z", "disproved"),
+    ("2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00", "disproved"),
+    ("2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", None, "disproved"),
+])
+def test_chain_times_are_compared_as_times(root: str, leaf: str, bound: str | None, verdict: str) -> None:
+    export_document, trust_root = _two_edge_authority_export(
+        parent_resources={}, child_resources={}, not_before=(root, leaf), chain_changes={"effective_not_before": bound})
+    claim = _adjudicate_permit_authority_chain_v1(export_document=export_document, trust_root=trust_root)
+    assert claim.aggregate_verdict == verdict, claim.to_dict()
 
 
 def _key_manifest_for_authority_export(

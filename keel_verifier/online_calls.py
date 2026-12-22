@@ -12,17 +12,19 @@ the calls charged, the Permits the ledger names and the calls allowed under the 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Iterator, Mapping
 
 from .grant_budget import (
     PARTITION_EVENT,
     _climb,
     _descend_check,
     _entries,
+    _principal,
     _same_id,
     _Supply,
     authority_records,
     check_attenuation,
+    grant_budget,
 )
 from .grant_tools import read_tool_limits
 from .inspection import digest, timestamp
@@ -235,10 +237,16 @@ def chain_of_slice(name: str, online: OnlineSlice, decisions: Mapping[str, Mappi
     if permit is None or not _named_chain(decisions[permit]):
         raise _insufficient("CONSERVATION_CALL_NOT_LINKED",
                             f"not checked: no decision record links slice {name} to a grant")
+    return _line(name, _named_chain(decisions[permit])[-1], "online", body, supply, project, issuer_keys, authority_keys)
+
+
+def _line(name: str, grant: str, used: str, body: Mapping[str, Any], supply: _Supply, project: str, issuer_keys: list,
+          authority_keys: Mapping[str, Any] | None) -> list[dict[str, Any]]:
+    """Walk ``grant`` and slice ``name`` up to the root together, with every signature and budget checked."""
+
     entries, detail = _entries(body["budget_allocation_events"]), {"links": []}
     try:
-        leaf = supply.take(_named_chain(decisions[permit])[-1])
-        grants, gap = _climb(leaf, project, supply, issuer_keys, authority_records(authority_keys), detail)
+        grants, gap = _climb(supply.take(grant), project, supply, issuer_keys, authority_records(authority_keys), detail)
         for below, above in zip(grants, grants[1:]):
             check_attenuation(above, below)
         _descend_check({"allocation": {"allocation_id": name, "parent_allocation_id":
@@ -247,8 +255,48 @@ def chain_of_slice(name: str, online: OnlineSlice, decisions: Mapping[str, Mappi
             raise gap
     except Finding as finding:
         raise Finding(finding.verdict, "CONSERVATION_GRANTS_NOT_LINKED",
-                      f"the grant of online slice {name}: {finding.code}: {finding.message}") from None
+                      f"the grant of {used} slice {name}: {finding.code}: {finding.message}") from None
     return detail["links"]
+
+
+def unused_slices(body: Mapping[str, Any], supply: _Supply, slices: Mapping[str, str], project: str, root: str,
+                  issuer_keys: list, authority_keys: Mapping[str, Any] | None
+                  ) -> Iterator[tuple[str, list[dict[str, Any]]]]:
+    """Each slice that was opened and never charged, joined to its grant. The caller adds each to ``slices``.
+
+    No signed document names both. The ledger signs the slice's agent, envelope, parent slice and budget, and the
+    grant signs its own. A slice is joined only when exactly one supplied grant that opened no other slice agrees
+    with all four. With none or several it is left out, and its rows stay unexplained. A slice that was charged is
+    left out too: a lease or a decision must name its grant.
+    """
+
+    events = body["budget_allocation_events"]
+    charged = {row["allocation_id"] for row in events if isinstance(row.get("conservation"), Mapping)
+               and row["conservation"]["movement"]["kind"] == "spend"}
+    for name, (row, part) in _entries(events).items():  # a parent slice opens before the ones carved from it
+        parent = part.get("parent_allocation_id")
+        if name in slices or name in charged or (parent is not None and parent not in slices):
+            continue
+        taken = set(slices.values())
+        found = [grant for grant, edge in supply.by_digest.items() if grant not in taken
+                 and (grant == root if parent is None else edge["payload"].get("parent_edge_digest") == slices[parent])
+                 and _opens(edge["payload"], row, part)]
+        if len(found) == 1:
+            yield name, _line(name, found[0], "unused", body, supply, project, issuer_keys, authority_keys)
+
+
+def _opens(grant: Mapping[str, Any], row: Mapping[str, Any], part: Mapping[str, Any]) -> bool:
+    """The grant gives this entry's agent this entry's budget. The root's own budget may be smaller than its grant."""
+
+    try:
+        budget, holder = grant_budget(grant), _principal(grant, "delegate")["principal_id"]
+    except Finding:  # not a grant that can be read, so not this slice's. Its signature is not checked yet.
+        return False
+    move = part["movement"]
+    if budget is None or not (_same_id(holder, part.get("child_agent_id"))
+                              and _same_id(budget["envelope"], row.get("envelope_id"))):
+        return False
+    return move["kind"] == "root" or (budget["usd_micros"], budget["calls"]) == (move["usd_micros"], move["calls"])
 
 
 def check_online(online: Mapping[str, OnlineSlice], pack: Decisions, slices: Mapping[str, str], root: str,

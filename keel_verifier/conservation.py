@@ -1,4 +1,4 @@
-"""``authority.conservation.v1``: one offline work tree, from the root approval to the settled ledger.
+"""``authority.conservation.v1``: one work tree, from the root approval to the settled ledger.
 
 Asked for by name; no released claim changes. It joins evidence that other claims check one part at a time:
 
@@ -8,15 +8,17 @@ Asked for by name; no released claim changes. It joins evidence that other claim
 * no grant widens the scope, tools, time, calls or money of the grant above it;
 * every lease and every call it allowed is within its grant's tool scope, and its journal and charges verify
   (a v3 lease promises this; for a v2 lease it is checked here);
+* a tree can be used through leases, online or both; one that no lease was issued from needs the decision records;
 * with the project's signed decision records, every call charged online is one Keel allowed, under the grant of
   the slice it was charged to, and every call allowed there was charged (see ``online_calls``);
+* a slice nobody used is joined to the one reviewed grant with its agent, envelope, parent and budget;
 * every row of the signed ledger belongs to one of those grants, leases or calls, nothing is still held, and calls
   and money add up: what the root was given is what was charged plus what is left;
 * the ledger's signed head answers the challenge the person verifying chose.
 
 Missing evidence is ``insufficient_evidence``, a contradiction is ``disproved``, and work this claim has no
-rules for (other lease formats, other roots, a slice that neither a lease nor an online call links to a grant, and
-online calls when no decision records are supplied) is ``unverifiable_scope``. None is ``supported``.
+rules for (other lease formats, other roots, a slice that no exported grant accounts for, and online calls when no
+decision records are supplied) is ``unverifiable_scope``. None is ``supported``.
 """
 
 from __future__ import annotations
@@ -43,7 +45,6 @@ from .offline import (
     UNREPORTED_SUFFIX,
     Finding,
     _MALFORMED,
-    _body,
     _check_grant_scope,
     _disproved,
     _insufficient,
@@ -52,7 +53,15 @@ from .offline import (
     repeats_an_argument,
     verify_offline_export,
 )
-from .online_calls import Decisions, OnlineSlice, chain_of_slice, check_online, online_rows, read_decisions
+from .online_calls import (
+    Decisions,
+    OnlineSlice,
+    chain_of_slice,
+    check_online,
+    online_rows,
+    read_decisions,
+    unused_slices,
+)
 
 CLAIM = "authority.conservation.v1"
 FACTS_V2 = "keel.delegate_exact_facts.v2"
@@ -63,7 +72,9 @@ ENVELOPE_CLAIM = "evidence_bundle.self_attesting.v1"
 REVIEW_CLAIMS = (ENVELOPE_CLAIM, "permit.decision.v1", "permit.review_transition.v1", "permit.type.v1",
                  "permit.exact_target.v1", "permit.material_request.v1")
 OFFLINE_CLAIMS = ("offline.lease.v1", "offline.journal.v1", "offline.accounting.v1")
-EVIDENCE = ["body.offline_leases", "body.offline_decisions", f"body.{PARENT_GRANTS}", "body.budget_allocation_events",
+# keel-api's signed grant for each slice of the ledger, and every grant above it. Older exports do not have it.
+SHARE_GRANTS = "budget_share_grants"
+EVIDENCE = ["body.offline_leases", "body.offline_decisions", f"body.{PARENT_GRANTS}", f"body.{SHARE_GRANTS}", "body.budget_allocation_events",
             "body.budget_partition_ledger_head", "review_packs", "decision_records", "expected_root", "expected_project",
             "expected_challenge", "trust_root", "authority_keys"]
 # Said on every result, whatever the verdict.
@@ -76,9 +87,20 @@ LIMITS = {
     # The signed decision states the tool, its schema and a digest of the arguments. Keel judged the rest.
     "online_call_arguments_and_destination": "judged_by_keel_and_not_shown",
     "online_call_cost": "as_recorded_by_keel",
+    # The ledger does not name a grant. A lease or a call does; for a slice nobody used these signed terms do.
+    "unused_slice_grant": "joined_by_agent_envelope_parent_and_budget",
     "physical_effect": "not_checked",
     "site_journal": "the_site_key_holders_own_record",
 }
+
+
+def _body(document: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The part of the export with the ledger. A tree used only online has no offline sections to find it by."""
+
+    body = document.get("body")
+    if isinstance(body, Mapping) and ("offline_leases" in body or "budget_allocation_events" in body):
+        return body
+    return document
 
 
 class Review(NamedTuple):
@@ -178,30 +200,33 @@ def _conserved(body: Mapping[str, Any], reviews: list[Review], root: str, projec
         raise _disproved("CONSERVATION_PROJECT_MISMATCH", "the signed ledger is for another project than expected")
     detail["head"] = {name: head[name] for name in ("last_seq", "head_hash", "signed_at")}
 
-    for entry in body.get("offline_leases") or []:
-        if (kind := entry["bundle"]["lease"]["payload"]["type"]) not in LEASE_VERSIONS:
-            raise _unsupported("CONSERVATION_LEASE_FORMAT", f"this claim has no rules for lease format {kind!r}")
-    offline = verify_offline_export(body, issuer_keys=keys, key_manifest_source=source)
-    claims = {claim["name"]: claim for claim in offline["claims"]}
-    for name in OFFLINE_CLAIMS:
-        _require(claims, name, "CONSERVATION_OFFLINE_NOT_SUPPORTED")
-    for entry in body["offline_leases"]:
-        if entry["bundle"]["lease"]["payload"]["type"] == LEASE_V2:
-            _v2_within_grant(entry["bundle"], body["offline_decisions"])
-    link = verify_grant_ledger_link(body, issuer_keys=keys, key_manifest_source=source, authority_keys=authority_keys)
-    _require({claim["name"]: claim for claim in link["claims"]}, LINK_CLAIM, "CONSERVATION_GRANTS_NOT_LINKED")
+    # Only an absent or empty list says there was no lease. Anything else is held to the offline claims.
+    if any(body.get(name, []) != [] for name in ("offline_leases", "offline_decisions")):
+        totals, chains = _leased(body, keys, source, authority_keys)
+    elif decisions is None:
+        raise _insufficient("CONSERVATION_DECISIONS_MISSING",
+                            "not checked: the export has no lease, so the tree needs its signed decision records")
+    else:
+        totals = {name: {"calls": 0, "usd_micros": 0} for name in ("settled", "outstanding", "charged_without_journal")}
+        chains = []
 
     signed = Decisions() if decisions is None else read_decisions(
         decisions, issuer_keys=keys, authority_keys=authority_keys, project=project)
     online, online_seqs = ({}, set()) if decisions is None else online_rows(body["budget_allocation_events"])
-    supply = _Supply([*signed.grants, *(body.get(PARENT_GRANTS) or []),
-                      *(entry["bundle"]["edge"] for entry in body["offline_leases"])])
+    supply = _Supply([*signed.grants, *(body.get(PARENT_GRANTS) or []), *(body.get(SHARE_GRANTS) or []),
+                      *(entry["bundle"]["edge"] for entry in body.get("offline_leases") or [])])
     slices: dict[str, str] = {}  # allocation -> the grant that opened it
-    for chain in link["chains"]:
+    for chain in chains:
         _join(chain["links"], root, supply, slices)
     for name, used in online.items():
         if name not in slices:
-            _join(chain_of_slice(name, used, signed.by_permit, body, supply, project, keys, authority_keys), root, supply, slices)
+            _join(chain_of_slice(name, used, signed.by_permit, body, supply, project, keys, authority_keys),
+                  root, supply, slices)
+    detail["unused"] = []
+    for name, links in unused_slices(body, supply, slices, project, root, keys, authority_keys):
+        _join(links, root, supply, slices)
+        if slices[name] != root:
+            detail["unused"].append({"allocation_id": name, "edge_digest": slices[name]})
     if len(set(slices.values())) != len(slices):
         raise _disproved("CONSERVATION_GRANT_CARVED_TWICE", "one grant opened more than one ledger slice")
 
@@ -219,10 +244,29 @@ def _conserved(body: Mapping[str, Any], reviews: list[Review], root: str, projec
             field: event.get(field) for field in ("actor_kind", "actor_id")}, "decided_at": event.get("decision_at")})
     if issued:
         raise _insufficient("CONSERVATION_REVIEW_UNUSED",
-                            f"a review pack issued grant {next(iter(issued))}, which no exported lease or online call leads to")
+                            f"a review pack issued grant {next(iter(issued))}, which is not joined to any slice of the ledger")
     detail["online"] = [] if decisions is None else check_online(
         online, signed, slices, root, supply, keys, timestamp(body["budget_partition_ledger_head"]["signed_at"]))
-    _settled(body, offline, slices, online, online_seqs, detail)
+    _settled(body, totals, slices, online, online_seqs, detail)
+
+
+def _leased(body: Mapping[str, Any], keys: list, source: str | None, authority_keys: Mapping[str, Any] | None
+            ) -> tuple[Mapping[str, Any], list[Mapping[str, Any]]]:
+    """The totals of the exported leases, and each one's line of grants and slices, once their claims hold."""
+
+    for entry in body.get("offline_leases") or []:
+        if (kind := entry["bundle"]["lease"]["payload"]["type"]) not in LEASE_VERSIONS:
+            raise _unsupported("CONSERVATION_LEASE_FORMAT", f"this claim has no rules for lease format {kind!r}")
+    offline = verify_offline_export(body, issuer_keys=keys, key_manifest_source=source)
+    claims = {claim["name"]: claim for claim in offline["claims"]}
+    for name in OFFLINE_CLAIMS:
+        _require(claims, name, "CONSERVATION_OFFLINE_NOT_SUPPORTED")
+    for entry in body["offline_leases"]:
+        if entry["bundle"]["lease"]["payload"]["type"] == LEASE_V2:
+            _v2_within_grant(entry["bundle"], body["offline_decisions"])
+    link = verify_grant_ledger_link(body, issuer_keys=keys, key_manifest_source=source, authority_keys=authority_keys)
+    _require({claim["name"]: claim for claim in link["claims"]}, LINK_CLAIM, "CONSERVATION_GRANTS_NOT_LINKED")
+    return offline["totals"], link["chains"]
 
 
 def _join(links: list[Mapping[str, Any]], root: str, supply: _Supply, slices: dict[str, str]) -> None:
@@ -372,19 +416,19 @@ def _within(below: Mapping[str, Any], above: Mapping[str, Any]) -> None:
 # --- Ledger -------------------------------------------------------------------
 
 
-def _settled(body: Mapping[str, Any], offline: Mapping[str, Any], slices: Mapping[str, str],
+def _settled(body: Mapping[str, Any], totals: Mapping[str, Any], slices: Mapping[str, str],
              online: Mapping[str, OnlineSlice], online_seqs: set[int], detail: dict[str, Any]) -> None:
     """Every row belongs to the grants, leases and online calls above, nothing is held, and the sums close."""
 
     events = body["budget_allocation_events"]
-    leases = {entry["bundle"]["lease"]["payload"]["id"] for entry in body["offline_leases"]}
+    leases = {entry["bundle"]["lease"]["payload"]["id"] for entry in body.get("offline_leases") or []}
     given = None
     for row in events:
         part, key = row.get("conservation"), str(row.get("idempotency_key"))
         kind, seq = row.get("transition"), row.get("seq")
         if row.get("allocation_id") not in slices:
             raise _unsupported("CONSERVATION_LEDGER_ROW_UNEXPLAINED",
-                               f"ledger row {seq} is for a slice that no exported lease's grants lead to")
+                               f"ledger row {seq} is for a slice that no exported grant accounts for")
         if seq in online_seqs:
             continue
         if isinstance(part, Mapping) and part.get("version") == PARTITION_EVENT:
@@ -392,7 +436,7 @@ def _settled(body: Mapping[str, Any], offline: Mapping[str, Any], slices: Mappin
             if move["kind"] == "root":
                 given = {"usd_micros": move["usd_micros"], "calls": move["calls"]}
             explained = move["kind"] in ("root", "allocate", "release") or (
-                move["kind"] == "spend" and key.startswith((SPEND_PREFIX, RESERVATION_PREFIX)))
+                move["kind"] == "spend" and leases and key.startswith((SPEND_PREFIX, RESERVATION_PREFIX)))
         elif kind in ("reserve", "release"):
             held_by = str(row.get("reservation_id")).removeprefix(RESERVATION_PREFIX).removesuffix(UNREPORTED_SUFFIX)
             explained = held_by in leases
@@ -401,7 +445,6 @@ def _settled(body: Mapping[str, Any], offline: Mapping[str, Any], slices: Mappin
         if not explained:
             raise _unsupported("CONSERVATION_LEDGER_ROW_UNEXPLAINED",
                                f"ledger row {seq} ({kind}) is a movement this claim has no rule for")
-    totals = offline["totals"]
     if any(totals["outstanding"].values()):
         raise _insufficient("CONSERVATION_NOT_SETTLED",
                             f"{totals['outstanding']['calls']} calls and {totals['outstanding']['usd_micros']} "

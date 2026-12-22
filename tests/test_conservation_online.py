@@ -33,12 +33,13 @@ def _permit(number: int) -> str:
 
 
 def _decide(number: int, chain: list[dict], *, action: dict | None = None, attributes: dict | None = None,
-            authority: dict | None = None, signer: str = "issuer", **changes) -> dict:
+            authority: dict | None = None, signer: str = "issuer", bounds: dict | None = None, **changes) -> dict:
     """Keel's signed decision on one online call under the last grant of ``chain``."""
 
     leaf, tool = chain[-1]["payload"], "database.rows.read"
     names = [edge["edge_digest"] for edge in chain]
-    named = {**_authority_chain_payload_for_edges(chain), "policy_version": V9["canonical_payload"]["policy_version"]}
+    named = {**_authority_chain_payload_for_edges(chain), "policy_version": V9["canonical_payload"]["policy_version"],
+             **(bounds or {})}
     signed = {"decision_authority_v1": {"chain": named, "grant_digest": names[-1], "leaf_scope": leaf["scope"],
                                         "revocation_state_at_evaluation": "live", **(authority or {})},
               "asset_summary": {"mcp": {"connector_identity": fx.CONNECTORS[tool], "tool_name": tool}},
@@ -170,6 +171,37 @@ def _separate(money=MONEY[1], *, online: dict | None = None, unused: bool = Fals
     return tree
 
 
+def _online_only(money=MONEY[1], *, calls: int = 2, shares: int = 0, top: dict | None = None,
+                 grants=None, body: bool = False) -> SimpleNamespace:
+    """A tree no lease was issued from: a slice of 10 calls used online, and ``shares`` slices nobody used.
+
+    As keel-api exports it: no offline sections, and every slice's grant in ``budget_share_grants``.
+    """
+
+    root_money, slice_money, cost = money
+    root = gb.root_grant(gb.budget(root_money, 100), **{"scope": tc.SCOPE, "creation_policy": {
+        "may_delegate": True, "max_children": None, "remaining_depth": 1}, **(top or {})})
+    leaf = gb.leaf_grant(root, gb.budget(slice_money, 10), scope=tc.SCOPE)
+    ledger = fx.Ledger(root=(root_money, 100), slice_=(slice_money, 10))
+    others = []
+    for name, agent in ((UNUSED_SLICE, fx.HELPER_AGENT), (ONLINE_SLICE, OTHER))[:shares]:
+        left = ledger.parent_left = (ledger.parent_left[0] - slice_money, ledger.parent_left[1] - 4)
+        ledger._partition("allocate", name, fx.ROOT_ALLOCATION, agent, (slice_money, 4), left, (slice_money, 4),
+                          key=f"open:{name}")
+        others.append(gb.edge((fx.ROOT_AGENT, "agent"), agent, gb.budget(slice_money, 4), root, scope=tc.SCOPE,
+                              creation_policy={"may_delegate": False, "max_children": 0, "remaining_depth": 0}))
+    slice_ = {"name": fx.SLICE, "agent": fx.HOLDER, "left": list(ledger.slice_left)}
+    for number in range(1, calls + 1):
+        _charge(ledger, number, cost, slice_)
+    document = fx.export([], [], ledger)
+    del document["offline_leases"], document["offline_decisions"]
+    document["budget_share_grants"] = (grants or (lambda *all_: list(all_)))(root, leaf, *others)
+    document = tc._answer(document, tc.CHALLENGE)
+    return SimpleNamespace(document={"body": document} if body else document, root=root, leaf=leaf, others=others,
+                           reviews=[tc._review(edge) for edge in (leaf, *others)],
+                           decisions=[_decide(number, [root, leaf]) for number in range(1, calls + 1)])
+
+
 def _authority_keys() -> dict:
     """GET /v1/authority/verifier-keys: the customer's key, and Keel's under the id it has for each giver."""
 
@@ -196,6 +228,44 @@ def test_online_calls_with_their_signed_decisions_are_supported(build, money, tm
     assert detail["charged"] == {"calls": 4, "usd_micros": 2 * money[2]}
     assert detail["left"] == {"calls": 96, "usd_micros": money[0] - 2 * money[2]}
     assert [row["permits"] for row in detail["online"]] == [[_permit(1), _permit(2)]]
+
+
+@pytest.mark.parametrize("money", MONEY, ids=["money", "calls only"])
+@pytest.mark.parametrize("options", [{}, {"shares": 2}, {"calls": 0}, {"calls": 0, "shares": 1}, {"body": True}],
+                         ids=["used", "with unused shares", "never used", "two never used", "inside a body"])
+def test_a_tree_without_any_lease_is_supported(options, money, tmp_path, capsys):
+    tree = _online_only(money, **options)
+    exit_code, verdict, code, message, detail = _run(tree, tmp_path, capsys)
+    assert (exit_code, verdict, code) == (0, "supported", "AUTHORITY_CONSERVED"), message
+    calls = options.get("calls", 2)
+    assert detail["charged"] == detail["charged_online"] == {"calls": calls, "usd_micros": calls * money[2]}
+    assert detail["left"] == {"calls": 100 - calls, "usd_micros": money[0] - calls * money[2]}
+    assert len(detail["reviews"]) == 1 + options.get("shares", 0)
+    unused = [edge["edge_digest"] for edge in ([] if calls else [tree.leaf]) + tree.others]
+    assert [row["edge_digest"] for row in detail["unused"]] == unused
+
+
+def test_an_unused_share_beside_a_lease_is_supported_when_its_grant_is_exported(tmp_path, capsys):
+    tree = _separate(unused=True)
+    grant = gb.edge((fx.ROOT_AGENT, "agent"), fx.HELPER_AGENT, gb.budget(0, 4), tree.root, scope=tc.SCOPE,
+                    creation_policy={"may_delegate": False, "max_children": 0, "remaining_depth": 0}, edge_id="second")
+    tree.document["budget_share_grants"] = [tree.root, tree.leaf, tree.online, grant]
+    tree.reviews.append(tc._review(grant))
+    exit_code, _, code, message, detail = _run(tree, tmp_path, capsys)
+    assert (exit_code, code) == (0, "AUTHORITY_CONSERVED"), message
+    assert detail["unused"] == [{"allocation_id": UNUSED_SLICE, "edge_digest": grant["edge_digest"]}]
+    assert detail["left"]["calls"] == 96
+
+
+@pytest.mark.parametrize("spelling", ["2026-12-16T04:46:40Z", "2026-12-16T06:46:40+02:00", "2026-12-16T04:46:40.000Z"])
+def test_a_root_grant_whose_times_are_spelled_another_way_is_supported(spelling, tmp_path, capsys):
+    """The customer signs the root in its own spelling, and Keel's proof of the chain states the time in Keel's."""
+    tree = _online_only(top={"validity": {"not_before": spelling, "not_after": "2026-12-17T13:46:40Z"}})
+    keels = {"effective_not_before": "2026-12-16T04:46:40.000000Z", "effective_not_after": "2026-12-17T13:46:40.000000Z"}
+    tree.decisions = [_decide(number, [tree.root, tree.leaf], bounds=keels) for number in (1, 2)]
+    tree.proof = [tree.root, tree.leaf]
+    exit_code, _, code, message, _ = _run(tree, tmp_path, capsys)
+    assert (exit_code, code) == (0, "AUTHORITY_CONSERVED"), message
 
 
 def test_a_call_allowed_after_the_ledger_was_signed_is_left_out(tmp_path, capsys):
@@ -309,6 +379,45 @@ def _cases():
     def wrong_proof(tree):
         tree.proof = [tree.root, {**tree.online, "signature": tree.leaf["signature"]}]
 
+    def alone(change=None, options=None, **build):
+        def make():
+            tree = _online_only(**build)
+            if change:
+                change(tree)
+            return tree, options(tree) if options else {}
+        return make
+
+    def lease_taken_out(*names):
+        """A leased tree whose export no longer shows the lease."""
+        def change(tree):
+            for name in names:
+                del tree.document[name]
+            tree.document["budget_share_grants"] = [tree.root, tree.leaf]
+        return change
+
+    def section(name, value):
+        return lambda tree: tree.document.__setitem__(name, value)
+
+    def twin(root, leaf, unused):
+        """Two grants say the same of one agent, so neither is known to be the slice's."""
+        return [root, leaf, unused, gb.edge((fx.ROOT_AGENT, "agent"), fx.HELPER_AGENT, gb.budget(0, 4), root,
+                                            scope=tc.SCOPE, edge_id="twin")]
+
+    def replaced(**changes):
+        def grants(root, leaf, unused):
+            return [root, leaf, gb.edge((fx.ROOT_AGENT, "agent"), fx.HELPER_AGENT, **{
+                "partition": gb.budget(0, 4), "parent": root, "scope": tc.SCOPE, "creation_policy": {
+                    "may_delegate": False, "max_children": 0, "remaining_depth": 0}, **changes})]
+        return grants
+
+    def forged(root, leaf, unused):
+        return [root, leaf, {**unused, "signature": leaf["signature"]}]
+
+    def no_review(tree):
+        tree.reviews.pop()
+
+    unjoined = "CONSERVATION_REVIEW_UNUSED"
+    unexplained, both = "CONSERVATION_LEDGER_ROW_UNEXPLAINED", ("offline_leases", "offline_decisions")
     outside, linked = "CONSERVATION_CALL_OUTSIDE_GRANT", "CONSERVATION_CALL_NOT_LINKED"
     chain = "CONSERVATION_CALL_ON_ANOTHER_GRANT"
     money = {"money": MONEY[0]}
@@ -376,6 +485,32 @@ def _cases():
         "online slice larger than its grant": (separate(online={"budget_partition": gb.budget(0, 3)}), no,
                                                "CONSERVATION_GRANTS_NOT_LINKED"),
         "a slice nobody used": (separate(unused=True), scope, "CONSERVATION_LEDGER_ROW_UNEXPLAINED"),
+        "no lease and no decision records": (alone(options=lambda tree: {"pack": None}), gap,
+                                             "CONSERVATION_DECISIONS_MISSING"),
+        "no lease, a call without its decision": (alone(drop), gap, "CONSERVATION_CALL_MISSING"),
+        "no lease, a slice without a review": (alone(no_review), gap, "CONSERVATION_REVIEW_MISSING"),
+        "no lease, records of another project": (alone(options=lambda tree: {"pack": _pack([], project=OTHER)}), no,
+                                                 "CONSERVATION_PROJECT_MISMATCH"),
+        "the lease and its journal taken out": (shared(lease_taken_out(*both)), scope, unexplained),
+        "the lease taken out, its journal left": (shared(lease_taken_out("offline_leases")), gap,
+                                                  "CONSERVATION_OFFLINE_NOT_SUPPORTED"),
+        "a lease list that is null": (alone(section("offline_leases", None)), gap,
+                                      "CONSERVATION_OFFLINE_NOT_SUPPORTED"),
+        "a lease list that is not a list": (alone(section("offline_leases", {})), gap,
+                                            "CONSERVATION_OFFLINE_NOT_SUPPORTED"),
+        "unused share without a review": (alone(no_review, shares=1), gap, "CONSERVATION_REVIEW_MISSING"),
+        "unused share, grant not exported": (alone(shares=1, grants=lambda root, leaf, _: [root, leaf]), gap, unjoined),
+        "unused share, two grants fit": (alone(shares=1, grants=twin), gap, unjoined),
+        "unused share, grant for more calls": (alone(shares=1, grants=replaced(partition=gb.budget(0, 5))), gap, unjoined),
+        "unused share, grant for another agent": (alone(shares=1, grants=replaced(delegate={
+            "principal_id": OTHER, "principal_type": "agent"})), gap, unjoined),
+        "unused share, grant under another grant": (alone(shares=1, grants=replaced(parent_edge_digest="6" * 64)),
+                                                    gap, unjoined),
+        "unused share, unreadable budget": (alone(shares=1, grants=replaced(partition={"allocated_calls": 4})), gap, unjoined),
+        "unused share, neither grant nor review": (alone(no_review, shares=1, grants=lambda root, leaf, _: [root, leaf]),
+                                                   scope, unexplained),
+        "unused share, another signature": (alone(shares=1, grants=forged), no, "CONSERVATION_GRANTS_NOT_LINKED"),
+        "a share used online, shown as unused": (separate(without_decisions, unused=True), gap, linked),
     }
 
 

@@ -789,11 +789,14 @@ its released verdicts.
 `keel-verify conservation export.json --review delegation-1.json --expected-root
 <digest> --expected-project <id> --expected-challenge <text> --key-manifest keys.json
 --authority-keys authority-keys.json` checks `authority.conservation.v1` for one settled
-offline tree. Give one `--review` for each grant below the root: the signed Permit evidence
+tree. Give one `--review` for each grant below the root: the signed Permit evidence
 bundle of the delegation someone approved. The three expected values are yours: the digest
 of the root grant you approved, your project, and the challenge you sent when you asked for
 the export. It exits 0 only when every grant was reviewed as issued, every ledger row is
 accounted for and the sums close.
+
+The tree can have been used through offline leases, online, or both. When the export has no
+lease, the decision records described below are required.
 
 A v2 lease does not say that its tools were within its grant, so this command compares the
 lease, and the arguments of every call it allowed, with the signed grant.
@@ -809,9 +812,11 @@ Some things stay outside this check, and the result says which:
 
 - Keel signs only a digest of an online call's arguments. Whether they were within the grant
   is Keel's own decision and is not checked again.
-- A slice that no lease and no online call used has no signed document that links it to a
-  grant. A ledger with such a slice is `unverifiable_scope`.
-- A slice used only online is checked when the decision records carry the proof of its chain
+- No signed document names both a slice nobody used and its grant. The export's
+  `budget_share_grants` list has the signed grant of every slice, and such a slice is joined
+  when exactly one of those grants has its agent, envelope, parent and budget. Without one, or
+  with several, the ledger is not accounted for and the result is never `supported`.
+- A slice used only online is checked when the export or the decision records carry its chain
   of grants. Without it the result is `insufficient_evidence`.
 - Calls by the root agent itself are `unverifiable_scope`.
 
