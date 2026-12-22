@@ -23,7 +23,7 @@ def test_limit_shape(case):
 def test_call(case):
     call = case["call"]
     limits = read_tool_limits(case["tools"])
-    assert tool_call_allowed(limits, call["connector"], call["tool"], call["arguments"]) is case["allowed"]
+    assert tool_call_allowed(limits, call["connector"], call["tool"], call["arguments"], call.get("contract")) is case["allowed"]
 
 
 @pytest.mark.parametrize("case", CASES["subsets"], ids=lambda case: case["name"])

@@ -32,16 +32,16 @@ ARTIFACTS = {
         "9f0c19b489ba51daa9d2a906bba17c622c7b5da3ed2edbfd37a4defee9439ef6"
     ),
     "fact_profiles/v24.json": (
-        "335024d8436e54d39f80ef69910808702cee3ce0c4f608af7e959c3df7528438"
+        "8af2e271fae34eb96c9c853568a8be338a01fe710582681ef2fefc81771817f9"
     ),
     "fact_profiles/v24.schema.json": (
         "67569e56420fcd37aca48897043ff23d8979691808a914e08d65914b9394386e"
     ),
     "schemas/delegate-exact-facts-v2.schema.json": (
-        "b13229192159d5cdabae8885156f79d328389d4db0a0b4e30215f53984325ca1"
+        "f286fc16688bc9caf05f03f500ee1de05e95fd4a0c47097930f3e8c67bcf42b3"
     ),
     "test_vectors/fact_profiles/delegate-v2.json": (
-        "69d961840a7c0385ac61d40ca93ff312d76edd256429d899bd7a314e332eb110"
+        "56598b4b78563533a8c9ff1206a032d04e71a2adf09081d27636d214383cd7af"
     ),
 }
 

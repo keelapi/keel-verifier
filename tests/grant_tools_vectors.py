@@ -20,7 +20,19 @@ def limit(argument, values) -> dict:
     return {"argument": argument, "values": values}
 
 
+def ranged(argument, minimum, maximum) -> dict:
+    return {"argument": argument, "minimum": minimum, "maximum": maximum}
+
+
+def contract(**changes) -> dict:
+    return {"destination_sha256": "a" * 64, "schema_sha256": "b" * 64, "financial": "none", **changes}
+
+
 def build() -> dict:
+    sample = [{**entry(), "limits": [ranged("sample", 1, 100)]}]
+    pinned = [{**entry(), "contract": contract()}]
+    exact = [{**entry(robot=["A"], panel=["west"]), "contract": contract()}]
+    exact[0]["limits"].append(ranged("sample", 1, 100))
     east = [entry(panel=["east"])]
     both = [entry(panel=["east", "west"])]
     typed = [entry(level=[1, 2], dry_run=[True])]
@@ -80,6 +92,34 @@ def build() -> dict:
         ("16_arguments", [{**entry(), "limits": [limit(f"a{i}", [1]) for i in range(16)]}], True),
         ("17_arguments", [{**entry(), "limits": [limit(f"a{i}", [1]) for i in range(17)]}], False),
         ("65_values", [entry(level=list(range(65)))], False),
+        ("range", sample, True),
+        ("range_of_one", [{**entry(), "limits": [ranged("sample", 1, 1)]}], True),
+        ("widest_range", [{**entry(), "limits": [ranged("sample", -(2**53) + 1, 2**53 - 1)]}], True),
+        ("range_backwards", [{**entry(), "limits": [ranged("sample", 2, 1)]}], False),
+        ("range_without_maximum", [{**entry(), "limits": [{"argument": "sample", "minimum": 1}]}], False),
+        ("range_without_minimum", [{**entry(), "limits": [{"argument": "sample", "maximum": 1}]}], False),
+        ("range_and_values", [{**entry(), "limits": [{**ranged("sample", 1, 2), "values": [1]}]}], False),
+        ("range_with_a_boolean", [{**entry(), "limits": [ranged("sample", False, 1)]}], False),
+        ("range_with_text", [{**entry(), "limits": [ranged("sample", "1", "2")]}], False),
+        ("range_with_a_fraction", [{**entry(), "limits": [ranged("sample", 1.5, 2)]}], False),
+        ("range_with_null", [{**entry(), "limits": [ranged("sample", None, 2)]}], False),
+        ("range_too_large", [{**entry(), "limits": [ranged("sample", 1, 2**53)]}], False),
+        ("range_and_values_for_one_argument",
+         [{**entry(), "limits": [ranged("sample", 1, 2), limit("sample", [1])]}], False),
+        ("contract", pinned, True),
+        ("contract_and_limits", exact, True),
+        ("contract_null", [{**entry(), "contract": None}], False),
+        ("contract_empty", [{**entry(), "contract": {}}], False),
+        ("contract_text", [{**entry(), "contract": "a" * 64}], False),
+        ("contract_without_schema",
+         [{**entry(), "contract": {"destination_sha256": "a" * 64, "financial": "none"}}], False),
+        ("contract_with_unknown_field", [{**entry(), "contract": contract(server="x")}], False),
+        ("contract_in_capitals", [{**entry(), "contract": contract(schema_sha256="B" * 64)}], False),
+        ("contract_digest_too_short", [{**entry(), "contract": contract(destination_sha256="a" * 63)}], False),
+        ("contract_digest_with_a_line_break",
+         [{**entry(), "contract": contract(destination_sha256="a" * 64 + "\n")}], False),
+        ("contract_that_spends", [{**entry(), "contract": contract(financial="spend")}], False),
+        ("contract_that_does_not_say", [{**entry(), "contract": contract(financial=None)}], False),
     ]
     calls = [
         ("listed_tool_any_arguments", [entry()], {**call, "arguments": {"panel": "west"}}, True),
@@ -115,6 +155,27 @@ def build() -> dict:
         ("one_is_not_true", typed, {**call, "arguments": {"level": 1, "dry_run": 1}}, False),
         ("text_is_not_a_number", typed, {**call, "arguments": {"level": "1", "dry_run": True}}, False),
         ("one_limited_argument_of_two", typed, {**call, "arguments": {"level": 1}}, False),
+        ("start_of_range", sample, {**call, "arguments": {"sample": 1}}, True),
+        ("end_of_range", sample, {**call, "arguments": {"sample": 100}}, True),
+        ("below_range", sample, {**call, "arguments": {"sample": 0}}, False),
+        ("above_range", sample, {**call, "arguments": {"sample": 101}}, False),
+        ("boolean_in_range", sample, {**call, "arguments": {"sample": True}}, False),
+        ("text_in_range", sample, {**call, "arguments": {"sample": "1"}}, False),
+        ("fraction_in_range", sample, {**call, "arguments": {"sample": 1.0}}, False),
+        ("list_in_range", sample, {**call, "arguments": {"sample": [1, 2]}}, False),
+        ("ranged_argument_missing", sample, {**call, "arguments": {}}, False),
+        ("ranged_argument_twice_by_case", sample, {**call, "arguments": {"sample": 1, "Sample": 101}}, False),
+        ("contract_met", pinned, {**call, "arguments": {}, "contract": contract()}, True),
+        ("contract_and_limits_met", exact,
+         {**call, "arguments": {"robot": "A", "panel": "west", "sample": 1}, "contract": contract()}, True),
+        ("wrong_robot", exact,
+         {**call, "arguments": {"robot": "B", "panel": "west", "sample": 1}, "contract": contract()}, False),
+        ("wrong_panel", exact,
+         {**call, "arguments": {"robot": "A", "panel": "east", "sample": 1}, "contract": contract()}, False),
+        ("contract_not_established", pinned, {**call, "arguments": {}}, False),
+        ("another_server", pinned, {**call, "arguments": {}, "contract": contract(destination_sha256="c" * 64)}, False),
+        ("another_schema", pinned, {**call, "arguments": {}, "contract": contract(schema_sha256="c" * 64)}, False),
+        ("no_contract_named", [entry()], {**call, "arguments": {}, "contract": contract()}, True),
     ]
     subsets = [
         ("same", east, east, True),
@@ -132,6 +193,23 @@ def build() -> dict:
         ("child_malformed", [], [entry()], False),
         ("parent_malformed", [entry()], [], False),
         ("child_null", None, [entry()], False),
+        ("same_range", sample, sample, True),
+        ("narrower_range", [{**entry(), "limits": [ranged("sample", 2, 99)]}], sample, True),
+        ("range_starts_lower", [{**entry(), "limits": [ranged("sample", 0, 100)]}], sample, False),
+        ("range_ends_higher", [{**entry(), "limits": [ranged("sample", 1, 101)]}], sample, False),
+        ("values_inside_the_range", [entry(sample=[1, 100])], sample, True),
+        ("a_value_outside_the_range", [entry(sample=[1, 101])], sample, False),
+        ("a_boolean_against_the_range", [entry(sample=[True])], sample, False),
+        ("range_covered_by_values", [{**entry(), "limits": [ranged("sample", 1, 2)]}], [entry(sample=[1, 2, 3])], True),
+        ("range_not_covered_by_values", [{**entry(), "limits": [ranged("sample", 1, 3)]}], [entry(sample=[1, 3])], False),
+        ("widest_range_against_values",
+         [{**entry(), "limits": [ranged("sample", -(2**53) + 1, 2**53 - 1)]}], [entry(sample=[1])], False),
+        ("child_drops_the_range", [entry()], sample, False),
+        ("same_contract", pinned, pinned, True),
+        ("child_adds_a_contract", pinned, [entry()], True),
+        ("child_drops_the_contract", [entry()], pinned, False),
+        ("child_names_another_server", [{**entry(), "contract": contract(destination_sha256="c" * 64)}], pinned, False),
+        ("child_names_another_schema", [{**entry(), "contract": contract(schema_sha256="c" * 64)}], pinned, False),
     ]
     return {
         "description": "The tools limit in scope.constraints: which values are well formed, which calls a limit "

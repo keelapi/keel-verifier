@@ -143,9 +143,10 @@ def test_v3_lease_carries_its_journal_and_charges_through_the_export(tmp_path):
     assert claims["offline.accounting.v1"]["verdict"] == "supported", claims["offline.accounting.v1"]
 
 
-def test_grant_tool_limit_vectors():
-    vectors = LEASES_V3["decisions"]
-    lease = {"offline_policy": vectors["policy"]}
+@pytest.mark.parametrize("group", ["decisions", "ranged_decisions"])
+def test_grant_tool_limit_vectors(group):
+    vectors = LEASES_V3[group]
+    lease = {"offline_policy": vectors["policy"], "prices_usd_micros": fx.PRICES}
     tools = read_tool_limits(vectors["tools"])
     for case in vectors["cases"]:
         decision, rule, reason = offline._replay(lease, _vector_request(case), case["lower_time"],

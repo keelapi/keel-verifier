@@ -23,6 +23,7 @@ if str(ROOT / "tests") not in sys.path:
 
 import offline_fixtures as fx  # noqa: E402
 from keel_verifier import inspection  # noqa: E402
+from keel_verifier.grant_tools import tool_contract  # noqa: E402
 
 VECTOR_DIR = ROOT / "tests" / "vectors" / "offline"
 T = fx.NOT_BEFORE
@@ -262,8 +263,29 @@ def leases() -> dict:
 
 
 TOOLS = [{"connector": fx.CONNECTORS[name], "tool": name} for name in ("database.rows.read", "ticket.create")]
+PINNED = [{**tool, "contract": tool_contract(destination=fx.DESTINATIONS[tool["tool"]],
+                                              schema_sha256=fx.pins()[tool["tool"]]["schema_digest"])} for tool in TOOLS]
+ELSEWHERE = {**PINNED[0], "contract": {**PINNED[0]["contract"], "destination_sha256": "0" * 64}}
+RANGED_TOOLS = [{**PINNED[0], "limits": [{"argument": "row_limit", "minimum": 1, "maximum": 80}]}, PINNED[1]]
 LIMITED_TOOLS = [{**TOOLS[0], "limits": [{"argument": "table", "values": ["orders"]},
                                          {"argument": "row_limit", "values": [10, 80]}]}, TOOLS[1]]
+
+
+def ranged_decisions() -> dict:
+    """Calls under a v3 lease whose grant carries RANGED_TOOLS: each tool's contract, and a range of rows."""
+
+    read = "database.rows.read"
+
+    def orders(rows) -> dict:
+        return {"table": "orders", "row_limit": rows}
+
+    return {"policy": fx.offline_policy(), "tools": RANGED_TOOLS, "cases": [
+        _case("start_of_the_range", read, orders(1), "allow", 0, None, _facts(read, **orders(1))),
+        _case("above_the_range", read, orders(81), "deny", None, "outside_grant", None),
+        _case("limited_argument_left_out", read, {"table": "orders"}, "deny", None, "invalid_tool_arguments", None),
+        _case("tool_with_only_a_contract", "ticket.create", {"title": "restock"}, "allow", 0, None,
+              _facts("ticket.create", table=None)),
+    ]}
 
 
 def grant_decisions() -> dict:
@@ -304,6 +326,16 @@ def grant_decisions() -> dict:
         _case("tool_without_argument_limits_throttled", ticket, {"title": "restock"}, "throttle", 2, "rate_exceeded",
               _facts(ticket, table=None), prior=(T + 9_000, T + 9_500)),
     ]}
+
+
+def priced(tools: list) -> dict:
+    """A signed v3 lease that gives a tool a price, under a grant that limits tools."""
+
+    edge = fx.scoped_grant(scope={"constraints": {"tools": tools}})
+    payload = {**fx.lease_payload(edge=edge), "type": fx.LEASE_V3}
+    payload["prices_usd_micros"] = {**payload["prices_usd_micros"], TOOLS[0]["tool"]: 5}
+    payload["hold"] = {**payload["hold"], "usd_micros": 5 * payload["uses"]}
+    return fx.lease_bundle(payload, edge=edge)
 
 
 def leases_v3() -> dict:
@@ -375,6 +407,14 @@ def leases_v3() -> dict:
             ("tools_list_every_tool", TOOLS, signed),
             ("tools_with_argument_values", LIMITED_TOOLS, signed),
             ("tools_list_more_than_the_lease", [*TOOLS, {"connector": "mcp:other", "tool": "other.read"}], signed),
+            ("tools_pinned_to_their_servers", PINNED, signed),
+            ("tools_with_a_range", RANGED_TOOLS, signed),
+            ("tools_on_another_server", [ELSEWHERE, PINNED[1]], exceeded),
+            ("tools_with_another_schema",
+             [{**PINNED[0], "contract": {**PINNED[0]["contract"], "schema_sha256": "0" * 64}}, PINNED[1]], exceeded),
+            ("tools_with_a_malformed_contract", [{**PINNED[0], "contract": {}}, PINNED[1]], unenforceable),
+            ("tools_with_an_unknown_cost",
+             [{**PINNED[0], "contract": {**PINNED[0]["contract"], "financial": "unknown"}}, PINNED[1]], unenforceable),
             ("tools_leave_one_out", TOOLS[:1], exceeded),
             ("tools_on_another_connector", [TOOLS[0], {**TOOLS[1], "connector": "mcp:other"}], exceeded),
             ("tools_in_another_case", [TOOLS[0], {**TOOLS[1], "tool": "Ticket.create"}], exceeded),
@@ -422,6 +462,9 @@ def leases_v3() -> dict:
         ("lease_holds_no_calls", fx.lease_bundle(no_calls, edge=fx.scoped_grant()), invalid, profile),
         ("lease_has_a_field_v3_does_not", fx.lease_bundle(extra, edge=fx.scoped_grant()),
          ("disproved", "OFFLINE_LEASE_FIELDS"), profile),
+        ("tool_with_a_contract_has_a_price", priced(PINNED), exceeded, profile),
+        ("tool_without_a_contract_has_a_price", priced(TOOLS),
+         ("insufficient_evidence", "OFFLINE_LEASE_PRICED_MODE_UNSUPPORTED"), profile),
         ("tools_not_pinned", fx.lease_v3(pinned=False),
          ("insufficient_evidence", "OFFLINE_LEASE_TOOLS_NOT_PINNED"), profile),
         ("tools_limited_and_not_pinned", fx.lease_v3(fx.scoped_grant(scope={"constraints": {"tools": TOOLS}}),
@@ -449,6 +492,7 @@ def leases_v3() -> dict:
                            "data_classes": "must be empty", "descriptive_constraints": ["purpose"],
                            "tools_constraint": "lists each tool as its pinned connector and name"},
             "decisions": grant_decisions(),
+            "ranged_decisions": ranged_decisions(),
             "cases": [{"name": name, "bundle": bundle, "expected": answer(expected), "expected_v2_reader": answer(old)}
                       for name, bundle, expected, old in cases]}
 

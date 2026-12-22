@@ -249,51 +249,116 @@
             "pattern": "[^!-~]"
           }
         },
+        "contract": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "destination_sha256",
+            "schema_sha256",
+            "financial"
+          ],
+          "description": "The one server and input schema the entry means, and that a call moves no money.",
+          "properties": {
+            "destination_sha256": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64,
+              "not": {
+                "pattern": "[^0-9a-f]"
+              }
+            },
+            "schema_sha256": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64,
+              "not": {
+                "pattern": "[^0-9a-f]"
+              }
+            },
+            "financial": {
+              "const": "none"
+            }
+          }
+        },
         "limits": {
           "type": "array",
           "minItems": 1,
           "maxItems": 16,
-          "description": "The values an argument may take. Each argument is listed once. An argument not listed is not limited.",
+          "description": "The values an argument may take, as a list or as a closed range of integers. Each argument is listed once. An argument not listed is not limited.",
           "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "argument",
-              "values"
-            ],
-            "properties": {
-              "argument": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 256,
-                "not": {
-                  "pattern": "[^!-~]"
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "argument",
+                  "values"
+                ],
+                "properties": {
+                  "argument": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "not": {
+                      "pattern": "[^!-~]"
+                    }
+                  },
+                  "values": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "uniqueItems": true,
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      ]
+                    }
+                  }
                 }
               },
-              "values": {
-                "type": "array",
-                "minItems": 1,
-                "maxItems": 64,
-                "uniqueItems": true,
-                "items": {
-                  "oneOf": [
-                    {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 256
-                    },
-                    {
-                      "type": "boolean"
-                    },
-                    {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "argument",
+                  "minimum",
+                  "maximum"
+                ],
+                "description": "Integers from minimum to maximum, both included. The minimum is never above the maximum.",
+                "properties": {
+                  "argument": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "not": {
+                      "pattern": "[^!-~]"
                     }
-                  ]
+                  },
+                  "minimum": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "maximum": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
                 }
               }
-            }
+            ]
           }
         }
       }

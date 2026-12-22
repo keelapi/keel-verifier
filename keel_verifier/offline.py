@@ -42,7 +42,13 @@ from .inspection import (
     timestamp,
     verify_holder,
 )
-from .grant_tools import ToolLimits, read_tool_limits, tool_call_allowed
+from .grant_tools import (
+    ToolLimits,
+    read_tool_limits,
+    tool_call_allowed,
+    tool_contract,
+    tool_contract_allowed,
+)
 from .inspection_offline import MAX_ARGUMENT_BYTES, PRODUCT, outcome, valid_schema
 
 LEASE_V2 = "inspection.lease.v2"  # does not establish that its tools were within the grant's scope
@@ -637,6 +643,19 @@ def _check_grant_scope(scope: Any, lease: Mapping[str, Any]) -> None:
                "the grant limits tools and the lease does not say which connector each tool is on")
         _check(all((pins[name]["connector"], name) in limits for name in lease["records"]), exceeded,
                "the lease names a tool the grant does not list")
+        _check(all(tool_contract_allowed(limits[pins[name]["connector"], name], _pinned_contract(lease, name))
+                   for name in lease["records"]), exceeded,
+               "the lease pins a tool to another server or schema than the grant names, or gives it a price")
+
+
+def _pinned_contract(lease: Mapping[str, Any], record: str) -> dict[str, str] | None:
+    """The contract the lease pins a tool to. None when the lease gives the tool a price."""
+
+    price = lease["prices_usd_micros"].get(record)
+    if type(price) is not int or price != 0:
+        return None
+    pin = lease["offline_policy"]["pins"][record]
+    return tool_contract(destination=pin["destination"], schema_sha256=pin["schema_digest"])
 
 
 def _grant_tools(lease: Mapping[str, Any], edge: Any) -> ToolLimits | None:
@@ -664,7 +683,8 @@ def _outside_grant(lease: Mapping[str, Any], request: Mapping[str, Any], tools: 
         return False
     record = request["record"]
     return not tool_call_allowed(
-        tools, lease["offline_policy"]["pins"][record]["connector"], record, _arguments(request))
+        tools, lease["offline_policy"]["pins"][record]["connector"], record, _arguments(request),
+        _pinned_contract(lease, record))
 
 
 def repeats_an_argument(request: Mapping[str, Any]) -> bool:

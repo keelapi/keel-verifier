@@ -85,6 +85,49 @@
       }
     },
     {
+      "name": "tools_with_a_contract_and_a_range",
+      "facts": {
+        "version": "keel.delegate_exact_facts.v2",
+        "fact_profile_id": "keel.facts.delegate_exact.v2",
+        "action": "agent.delegate",
+        "parent_principal_id": "10000000-0000-4000-8000-000000000001",
+        "intended_child_reference_commitment": {
+          "method": "keel.salted_sha256_jcs.v1",
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "delegated_actions": [
+          "mcp.tool.call"
+        ],
+        "delegated_resources": [],
+        "delegated_endpoints": [],
+        "has_tool_limits": true,
+        "has_budget_partition": true,
+        "maximum_depth": 0,
+        "expires_at": "2027-01-01T00:00:00+00:00",
+        "request_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "allocated_usd_micros": 1000,
+        "budget_currency": "USD",
+        "delegated_tools": [
+          {
+            "connector": "bayline",
+            "tool": "sim.inspect",
+            "contract": {
+              "destination_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "schema_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "financial": "none"
+            },
+            "limits": [
+              {
+                "argument": "sample",
+                "minimum": 1,
+                "maximum": 100
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "name": "money_and_calls",
       "facts": {
         "version": "keel.delegate_exact_facts.v2",
@@ -484,6 +527,156 @@
                 ]
               }
             ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "tool_range_without_maximum",
+      "facts": {
+        "version": "keel.delegate_exact_facts.v2",
+        "fact_profile_id": "keel.facts.delegate_exact.v2",
+        "action": "agent.delegate",
+        "parent_principal_id": "10000000-0000-4000-8000-000000000001",
+        "intended_child_reference_commitment": {
+          "method": "keel.salted_sha256_jcs.v1",
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "delegated_actions": [
+          "mcp.tool.call"
+        ],
+        "delegated_resources": [],
+        "delegated_endpoints": [],
+        "has_tool_limits": true,
+        "has_budget_partition": true,
+        "maximum_depth": 0,
+        "expires_at": "2027-01-01T00:00:00+00:00",
+        "request_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "allocated_usd_micros": 1000,
+        "budget_currency": "USD",
+        "delegated_tools": [
+          {
+            "connector": "bayline",
+            "tool": "sim.inspect",
+            "limits": [
+              {
+                "argument": "sample",
+                "minimum": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "tool_range_and_values",
+      "facts": {
+        "version": "keel.delegate_exact_facts.v2",
+        "fact_profile_id": "keel.facts.delegate_exact.v2",
+        "action": "agent.delegate",
+        "parent_principal_id": "10000000-0000-4000-8000-000000000001",
+        "intended_child_reference_commitment": {
+          "method": "keel.salted_sha256_jcs.v1",
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "delegated_actions": [
+          "mcp.tool.call"
+        ],
+        "delegated_resources": [],
+        "delegated_endpoints": [],
+        "has_tool_limits": true,
+        "has_budget_partition": true,
+        "maximum_depth": 0,
+        "expires_at": "2027-01-01T00:00:00+00:00",
+        "request_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "allocated_usd_micros": 1000,
+        "budget_currency": "USD",
+        "delegated_tools": [
+          {
+            "connector": "bayline",
+            "tool": "sim.inspect",
+            "limits": [
+              {
+                "argument": "sample",
+                "minimum": 1,
+                "maximum": 100,
+                "values": [
+                  1
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "tool_contract_with_an_address",
+      "facts": {
+        "version": "keel.delegate_exact_facts.v2",
+        "fact_profile_id": "keel.facts.delegate_exact.v2",
+        "action": "agent.delegate",
+        "parent_principal_id": "10000000-0000-4000-8000-000000000001",
+        "intended_child_reference_commitment": {
+          "method": "keel.salted_sha256_jcs.v1",
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "delegated_actions": [
+          "mcp.tool.call"
+        ],
+        "delegated_resources": [],
+        "delegated_endpoints": [],
+        "has_tool_limits": true,
+        "has_budget_partition": true,
+        "maximum_depth": 0,
+        "expires_at": "2027-01-01T00:00:00+00:00",
+        "request_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "allocated_usd_micros": 1000,
+        "budget_currency": "USD",
+        "delegated_tools": [
+          {
+            "connector": "bayline",
+            "tool": "sim.inspect",
+            "contract": {
+              "destination_sha256": "https://a.test",
+              "schema_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "financial": "none"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "tool_contract_with_unknown_cost",
+      "facts": {
+        "version": "keel.delegate_exact_facts.v2",
+        "fact_profile_id": "keel.facts.delegate_exact.v2",
+        "action": "agent.delegate",
+        "parent_principal_id": "10000000-0000-4000-8000-000000000001",
+        "intended_child_reference_commitment": {
+          "method": "keel.salted_sha256_jcs.v1",
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "delegated_actions": [
+          "mcp.tool.call"
+        ],
+        "delegated_resources": [],
+        "delegated_endpoints": [],
+        "has_tool_limits": true,
+        "has_budget_partition": true,
+        "maximum_depth": 0,
+        "expires_at": "2027-01-01T00:00:00+00:00",
+        "request_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "allocated_usd_micros": 1000,
+        "budget_currency": "USD",
+        "delegated_tools": [
+          {
+            "connector": "bayline",
+            "tool": "sim.inspect",
+            "contract": {
+              "destination_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "schema_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "financial": "unknown"
+            }
           }
         ]
       }
