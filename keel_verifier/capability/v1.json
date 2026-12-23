@@ -2,7 +2,7 @@
   "capability_schema_version": "1.0",
   "verifier": {
     "name": "keel-verifier",
-    "version": "3.50.0",
+    "version": "3.51.1",
     "pypi": "https://pypi.org/project/keel-verifier/",
     "source": "https://github.com/keelapi/keel-verifier",
     "license": "MIT"
@@ -103,7 +103,7 @@
     {
       "name": "offline.lease.v1",
       "status": "implemented",
-      "description": "Verifies each inspection.lease.v2 offline lease against Keel's public keys: signed by a Keel key valid at issued_at, bound to the holder's grant by digest, carrying the policy its digest names, and holding no more than the signed budget slice it names.",
+      "description": "Verifies each inspection.lease.v2 or inspection.lease.v3 offline lease against Keel's public keys: signed by a Keel key valid at issued_at, bound to the holder's grant by digest, carrying the policy its digest names, and holding no more than the signed budget slice it names. For inspection.lease.v3 it also checks that the grant's signed scope permits every tool in the lease; a v2 lease does not establish that.",
       "depends_on_semantics": [],
       "semantics_resolution": "verifier implementation; a permit specification is not yet released",
       "verdicts": [
@@ -143,6 +143,45 @@
       "name": "offline.observation.v1",
       "status": "implemented",
       "description": "Checks one keel.offline_observation.v1 record: Keel's signature by the key it names, and with the lease bundle and journal entry, the lease, the enforcer's signature, the entry digest, the holder proof, tool pins and a replay of the lease's rules that needs no history. Continuity, rate history and accounting require the journal export.",
+      "depends_on_semantics": [],
+      "semantics_resolution": "verifier implementation; a permit specification is not yet released",
+      "verdicts": [
+        "supported",
+        "disproved",
+        "insufficient_evidence",
+        "unverifiable_scope"
+      ]
+    },
+    {
+      "name": "authority.budget_attenuation.v1",
+      "status": "implemented",
+      "description": "Compares the call and money budgets along one chain of signed grants, from a root grant to a leaf: each grant is signed by the key it names and gives no more than the grant above it. permit.authority_chain.v1 compares money only and keeps its verdicts.",
+      "depends_on_semantics": [],
+      "semantics_resolution": "verifier implementation; a permit specification is not yet released",
+      "verdicts": [
+        "supported",
+        "disproved",
+        "insufficient_evidence",
+        "unverifiable_scope"
+      ]
+    },
+    {
+      "name": "authority.conservation.v1",
+      "status": "implemented",
+      "description": "For one expected root grant, joins the reviewed terms and issuance of every grant below it, scope, time, call and money limits down the chain, lease v3 bundles, journals, holds and every signed ledger row, up to a head that answers the verifier's own challenge. Online spending needs signed decision records. A v2 lease is also held to its grant's scope and calls; other lease formats are not supported.",
+      "depends_on_semantics": [],
+      "semantics_resolution": "verifier implementation; a permit specification is not yet released",
+      "verdicts": [
+        "supported",
+        "disproved",
+        "insufficient_evidence",
+        "unverifiable_scope"
+      ]
+    },
+    {
+      "name": "budget.grant_ledger_link.v1",
+      "status": "implemented",
+      "description": "For each offline lease, walks its grant up to the signed root grant and its ledger slice up to the signed ledger root, matching project, envelope, agent and amounts at each step. A v2 ledger entry names no grant, so above the lease the link rests on signed ids, not a digest; missing parent grants are reported as not checked.",
       "depends_on_semantics": [],
       "semantics_resolution": "verifier implementation; a permit specification is not yet released",
       "verdicts": [
@@ -1757,5 +1796,5 @@
       "status": "allowlisted"
     }
   ],
-  "version": "3.50.0"
+  "version": "3.51.1"
 }

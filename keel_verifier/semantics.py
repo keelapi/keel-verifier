@@ -285,6 +285,9 @@ BUILTIN_CLAIMS = frozenset({
     "offline.journal.v1",
     "offline.accounting.v1",
     "offline.observation.v1",
+    "authority.budget_attenuation.v1",
+    "authority.conservation.v1",
+    "budget.grant_ledger_link.v1",
 })
 
 # Claims whose semantics are resolved from the exact evidence pack's

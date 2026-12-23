@@ -547,6 +547,8 @@ Trust sources, strongest first:
 
 When no flag is passed, the verifier resolves the trust root in this order: explicit `--key-manifest[-url]` → cached `~/.keel-verifier/trust-root.json` (if present) → wheel-bundled `data/trust_root.json`.
 
+A key the manifest marks `revoked` or `compromised` is refused for every artifact type. A Permit signing key still verifies what it signed inside its validity window before that time. An export, checkpoint or scope-state key is refused once it is marked, whatever time the artifact claims. A key given directly with `--public-key` or `--expected-public-key` has no manifest entry, so no status is checked for it.
+
 ### Refreshing trust roots after key rotation
 
 The wheel ships a snapshot of the trust root from build time. After a key rotation, a wheel published before the rotation will not verify post-rotation artifacts out of the box. Three resolutions:
@@ -654,7 +656,7 @@ A slot never returns after revoke or expiry. Stop 2 is local, flagged and test-o
 ### Offline enforcement checks
 
 `keel-verify offline export.json --key-manifest keys.json` checks offline leases
-(`inspection.lease.v2`), the site journals signed under them, and their charges in
+(`inspection.lease.v2` and `inspection.lease.v3`), the site journals signed under them, and their charges in
 the signed budget ledger. `--expected-public-key ed25519:<base64>` trusts one Keel key
 instead. It prints three claims:
 
@@ -691,6 +693,18 @@ instead. It prints three claims:
   A `keel-offline-policy-v1` lease reports `tools_pinned: false` and is
   `insufficient_evidence` (`OFFLINE_LEASE_TOOLS_NOT_PINNED`). Non-financial is
   declared by the policy, not established by the verifier.
+  A v3 lease has the same fields as v2, and its grant's signed `scope` must permit
+  every tool it names: `mcp.tool.call` in `action_verbs`, `tool_call` in
+  `action_classes`, and a `project_id` resource equal to the lease's project or a
+  `prefix*` of it. Text is compared exactly. A scope that is missing, malformed or
+  does not permit the tools is disproved (`OFFLINE_LEASE_GRANT_SCOPE_EXCEEDED`). So is
+  one with a restriction the site cannot apply, such as another resource, a data class
+  or any constraint except `purpose` (`OFFLINE_LEASE_GRANT_SCOPE_UNENFORCEABLE`).
+  `purpose` describes the grant; it is not compared with each call. A v3 lease's grant
+  may hold an explicit 0 of money with at least 1 call; a missing amount is never 0.
+  A v2 lease does not establish that its tools were within the grant's scope: that was
+  not checked. A lease version this verifier does not read is `insufficient_evidence`
+  (`OFFLINE_LEASE_VERSION_UNSUPPORTED`).
 - `offline.journal.v1`: each journal is an unbroken chain signed by the enforcer key
   the lease names, and each policy decision replays from the lease's policy. It is
   supported only when the journal ends with the installed revocation; otherwise it
@@ -731,6 +745,86 @@ instead. It prints three claims:
 A journal shows what the site's enforcer key signed. It does not show that the
 site was honest, or that a call's effect happened. Exit code 0 means every claim is
 supported, 1 that one is disproved, 2 that evidence is insufficient.
+
+### Budgets from the root grant to the ledger
+
+`keel-verify grant-ledger-link export.json --key-manifest keys.json --authority-keys
+authority-keys.json` checks `budget.grant_ledger_link.v1`: that the calls and money an
+offline lease draws on come, step by step, from the signed root grant.
+
+- The lease, signed by Keel, names its grant by digest and its ledger slice by id.
+- Above the lease, each grant names its parent grant by digest and each ledger entry
+  names its parent slice by id. Both lines are walked together. At every step the
+  project, envelope and agent must be the same, and the slice must open with exactly
+  the grant's calls and money.
+- No grant may give more calls or money than the grant above it. A grant that states no
+  call limit under a parent that has one is disproved.
+- The ledger's root budget may not be larger than the root grant.
+
+The parent grants come from the export's `offline_parent_grants` section. Without them
+the claim is `insufficient_evidence` (`GRANT_PARENTS_MISSING`): not checked, never
+supported. `--authority-keys` is the project's response from
+`GET /v1/authority/verifier-keys`; it is needed for grants that Keel did not sign. Get
+it yourself: keys carried by an export are never used. Exit codes are those of
+`keel-verify offline`.
+
+The claim does not show:
+
+- that a ledger entry was opened because of a grant. A v2 ledger entry names no grant,
+  so above the lease the link rests on signed ids. Equal amounts are never used as a link.
+- that a person approved the root grant. The giver may be a service principal, and Keel
+  may have signed for the giver; `root_approver` states both.
+- what a top-level agent spent itself. That is not a signed partition movement in a v2
+  ledger.
+- physical effect, that an enforcer's journal is complete, or that a task was executed
+  only once.
+
+For an authority-chain proof, `keel-verify authority-proof ... --check-budgets` adds
+`authority.budget_attenuation.v1`, which compares calls and money along the chain and
+exits 1 unless it is supported. `permit.authority_chain.v1` compares money only and keeps
+its released verdicts.
+
+### From the approval to the settled ledger
+
+`keel-verify conservation export.json --review delegation-1.json --expected-root
+<digest> --expected-project <id> --expected-challenge <text> --key-manifest keys.json
+--authority-keys authority-keys.json` checks `authority.conservation.v1` for one settled
+tree. Give one `--review` for each grant below the root: the signed Permit evidence
+bundle of the delegation someone approved. The three expected values are yours: the digest
+of the root grant you approved, your project, and the challenge you sent when you asked for
+the export. It exits 0 only when every grant was reviewed as issued, every ledger row is
+accounted for and the sums close.
+
+The tree can have been used through offline leases, online, or both. When the export has no
+lease, the decision records described below are required.
+
+A v2 lease does not say that its tools were within its grant, so this command compares the
+lease, and the arguments of every call it allowed, with the signed grant.
+
+When part of the budget was used online, add `--decisions decisions.json`: the project's
+signed decision records from `GET /v1/permits/decision-records`, for the whole time from the
+first delegation until after the export. Each online charge must then name a Permit that Keel
+allowed, under the grant of the slice it was charged to and within that grant's agent, times
+and tools, and every call allowed there must have been charged. The Permit's id, signed in
+both the ledger and the decision, is the only link; equal counts are never one.
+
+Some things stay outside this check, and the result says which:
+
+- Keel signs only a digest of an online call's arguments. Whether they were within the grant
+  is Keel's own decision and is not checked again.
+- No signed document names both a slice nobody used and its grant. The export's
+  `budget_share_grants` list has the signed grant of every slice, and such a slice is joined
+  when exactly one of those grants has its agent, envelope, parent and budget. Without one, or
+  with several, the ledger is not accounted for and the result is never `supported`.
+- A slice used only online is checked when the export or the decision records carry its chain
+  of grants. Without it the result is `insufficient_evidence`.
+- Calls by the root agent itself are `unverifiable_scope`.
+- A helper that was given no budget of its own leaves no row in the ledger. The result's
+  `helper_count` is `not_recorded` unless Keel signed that the ledger shows every helper, and
+  then only the number of helpers each grant allows is confirmed, never how many tasks they had.
+
+Copies of a grant that contradict each other are `disproved`, even when an intact copy is there
+too. A copy left out changes nothing as long as another one is supplied.
 
 ### Offline observations
 

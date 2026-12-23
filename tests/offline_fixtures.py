@@ -18,7 +18,7 @@ import rfc8785
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from keel_verifier import inspection
-from keel_verifier.offline import LEASE_V2, PINNED_POLICY_VERSION, POLICY_VERSION
+from keel_verifier.offline import LEASE_V2, LEASE_V3, PINNED_POLICY_VERSION, POLICY_VERSION
 
 PROJECT = "7a1d0c2e-0000-4000-8000-000000000001"
 ROOT_ALLOCATION = "7a1d0c2e-0000-4000-8000-0000000000a1"
@@ -173,6 +173,40 @@ def grant(*, signer: str = "issuer", named: str | None = None, custody: str = "k
     return envelope
 
 
+SCOPE = {"action_verbs": ["mcp.tool.call"], "action_classes": ["tool_call"], "resources": {}, "data_classes": [],
+         "constraints": {}}
+
+
+def scoped_grant(*, scope: Any = None, partition: dict | None = None, signer: str = "issuer",
+                 **named: Any) -> dict[str, Any]:
+    """A grant with keel-api's full five-field scope (lease v3). ``scope`` replaces the fields it names, or
+    the whole scope when it is not a dict; a ``KeyError`` value drops the field, there and in ``partition``."""
+
+    payload = deepcopy(grant(signer=signer, **named)["payload"])
+    if scope is None or isinstance(scope, dict):
+        payload["scope"] = {**deepcopy(SCOPE), **(scope or {})}
+    else:
+        payload["scope"] = scope
+    payload["budget_partition"].update(partition or {})
+    for fields in (payload["scope"], payload["budget_partition"]):
+        for field in [name for name in fields if fields[name] is KeyError] if isinstance(fields, dict) else []:
+            del fields[field]
+    envelope = sign(signer, payload)
+    envelope["signature"] = "ed25519:" + envelope["signature"]
+    return envelope
+
+
+def lease_v3(edge: dict | None = None, *, version: str = LEASE_V3, cap_money: int | None = None,
+             **options: Any) -> dict[str, Any]:
+    """A signed v3 bundle. The payload is v2's, field for field, under the v3 type."""
+
+    edge = edge or scoped_grant()
+    payload = {**lease_payload(edge=edge, **options), "type": version}
+    if cap_money is not None:
+        payload["allocation"]["cap_usd_micros"] = cap_money
+    return lease_bundle(payload, edge=edge)
+
+
 def lease_payload(*, uses: int = 5, hold_money: int = 0, anchor: str = "tpm", lease_id: str = LEASE_ID,
                   rules: list | None = None, edge: dict | None = None, cap_calls: int | None = None,
                   pinned: bool = True) -> dict[str, Any]:
@@ -257,10 +291,12 @@ class Journal:
         return {"request": body, "request_digest": inspection.request_digest(body), "proof_valid": True}
 
     def allow(self, record: str, arguments: Any, *, at: int, rule_index: int = 0, cost: int | None = None,
-              request_id: str | None = None, pin: dict[str, Any] | None = None) -> dict[str, Any]:
+              request_id: str | None = None, pin: dict[str, Any] | None = None,
+              content: str | None = None) -> dict[str, Any]:
         """An allow entry. ``pin`` replaces the pin fields written (a None value leaves that field out)."""
 
-        fields = self._request_fields(record, arguments, request_id or f"call-{len(self.entries) + 1}")
+        fields = self._request_fields(record, arguments, request_id or f"call-{len(self.entries) + 1}",
+                                      content=content)
         written = dict(pin) if pin is not None else None
         pin = self.lease["offline_policy"].get("pins", {}).get(record)
         if pin is not None:  # D18: the enforcer writes the pin it forwarded under
@@ -275,8 +311,9 @@ class Journal:
 
     def refuse(self, kind: str, reason: str, record: str, arguments: Any, *, at: int,
                rule_index: int | None = None, request_id: str | None = None,
-               proof_valid: bool = True) -> dict[str, Any]:
-        fields = self._request_fields(record, arguments, request_id or f"call-{len(self.entries) + 1}")
+               proof_valid: bool = True, content: str | None = None) -> dict[str, Any]:
+        fields = self._request_fields(record, arguments, request_id or f"call-{len(self.entries) + 1}",
+                                      content=content)
         fields["proof_valid"] = proof_valid
         if rule_index is not None:
             fields["rule_index"] = rule_index

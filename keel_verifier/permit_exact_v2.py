@@ -1900,6 +1900,7 @@ def _resolve_contracts(
             "semantic_registry/v24.json",
             "semantic_registry/v25.json",
             "semantic_registry/v26.json",
+            "semantic_registry/v27.json",
         ),
         artifact_id="keel.permit.semantic_selector_registry",
         allow_compact=allow_compact,
@@ -1929,6 +1930,7 @@ def _resolve_contracts(
             "fact_profiles/v21.json",
             "fact_profiles/v22.json",
             "fact_profiles/v23.json",
+            "fact_profiles/v24.json",
         ),
         artifact_id="keel.permit.fact_profile_registry",
         allow_compact=allow_compact,
@@ -2027,6 +2029,16 @@ def _resolve_contracts(
             "disproved",
             "PERMIT_TYPE_FACT_PROFILE_MISMATCH",
             "fact profile is not admitted for the signed semantic",
+        )
+    # Selector v27 is the first to exist beside a second profile for one semantic. Earlier verdicts do not change.
+    if (
+        binding.get("selector_registry_version") == "keel.semantic_selector_registry.v27"
+        and matched_entries[0].get("fact_profile_id") not in (None, fact_profile_id)
+    ):
+        raise _AdjudicationError(
+            "disproved",
+            "PERMIT_TYPE_FACT_PROFILE_MISMATCH",
+            "the signed fact profile is not the one its selector names",
         )
     if (
         facts.get("fact_profile_id") != fact_profile_id

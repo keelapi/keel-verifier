@@ -45,9 +45,11 @@ from .offline import (
     _holder_proof,
     _int,
     _issuer_key,
+    _grant_tools,
     _replay,
     _text,
-    verify_lease_v2,
+    repeats_an_argument,
+    verify_lease,
 )
 
 OBSERVATION_TYPE = "keel.offline_observation.v1"
@@ -213,7 +215,7 @@ def _check_context(payload: Mapping[str, Any]) -> None:
 
 
 def _check_lease(observation: Mapping[str, Any], bundle: Any, keys: list) -> dict[str, Any]:
-    result = verify_lease_v2(bundle, keys)
+    result = verify_lease(bundle, keys)
     lease = result.get("lease")
     if lease is None or result["verdict"] == "disproved":
         raise ObservationFinding(result["verdict"], result["reason_code"], result["message"])
@@ -261,7 +263,7 @@ def _check_entry(observation: Mapping[str, Any], lease: Mapping[str, Any], envel
     return entry
 
 
-def _throttle_possible(lease: Mapping[str, Any], request: Mapping[str, Any], index: Any) -> bool:
+def _throttle_possible(lease: Mapping[str, Any], request: Mapping[str, Any], index: Any, tools: Any) -> bool:
     """Could rule ``index`` throttle this request under some rate history?
 
     Replays the signed policy, windows unchanged, under the least history that trips that rule: its
@@ -272,11 +274,13 @@ def _throttle_possible(lease: Mapping[str, Any], request: Mapping[str, Any], ind
     """
 
     from .inspection_offline import PRODUCT, outcome
-    from .offline import _arguments, _arguments_valid
+    from .offline import LEASE_V2, _arguments, _arguments_valid, _outside_grant
 
     policy = lease["offline_policy"]
     named = [rule for rule in policy["rules"] if rule.get("index") == index and rule.get("action") == "throttle"]
-    if len(named) != 1 or not _arguments_valid(policy, request):
+    if len(named) != 1 or not _arguments_valid(policy, request) or _outside_grant(lease, request, tools):
+        return False
+    if lease.get("type") != LEASE_V2 and repeats_an_argument(request):
         return False
     limit, window = named[0].get("limit", 0), named[0].get("window_ms", 0)
     unconditional = limit <= 0 or window <= 0
@@ -285,11 +289,12 @@ def _throttle_possible(lease: Mapping[str, Any], request: Mapping[str, Any], ind
     return decision == "throttle" and rule is not None and rule.get("index") == index
 
 
-def _check_rules(observation: Mapping[str, Any], lease: Mapping[str, Any], entry: Mapping[str, Any]) -> str:
+def _check_rules(observation: Mapping[str, Any], lease: Mapping[str, Any], edge: Any, entry: Mapping[str, Any]) -> str:
     """Replay what needs no history. Returns the message for a supported result."""
 
     kind = entry["decision"]
     request = entry.get("request")
+    tools = _grant_tools(lease, edge)
     proof = None
     if request is not None:
         try:
@@ -307,7 +312,7 @@ def _check_rules(observation: Mapping[str, Any], lease: Mapping[str, Any], entry
         _require(lower is not None and upper is not None and lease["not_before"] <= lower
                  and upper < lease["expires"], "OFFLINE_OBSERVATION_TIME_OUTSIDE_LEASE",
                  "entry allows a call outside the lease's time")
-        expected, rule, _ = _replay(lease, request, lower, [])
+        expected, rule, _ = _replay(lease, request, lower, [], tools)
         _require(expected == "allow" and rule is not None and rule["index"] == entry.get("rule_index"),
                  "OFFLINE_OBSERVATION_DECISION_NOT_GIVEN", "entry allows a call the lease's policy does not allow")
         pins = lease["offline_policy"].get("pins")
@@ -319,8 +324,12 @@ def _check_rules(observation: Mapping[str, Any], lease: Mapping[str, Any], entry
         cost = entry.get("cost_usd_micros")
         _require(_int(cost) and cost == lease["prices_usd_micros"][request["record"]],
                  "OFFLINE_OBSERVATION_COST_INVALID", "entry charges a cost other than the lease's price")
-        return ("holder proof, lease time, tool pins and the lease's rules agree with the allow; "
-                "the rate limit needs the journal's history")
+        message = ("holder proof, lease time, tool pins and the lease's rules agree with the allow; "
+                   "the rate limit needs the journal's history")
+        if repeats_an_argument(request):
+            message += ("; the call's arguments repeat a name: the rules read the last value, and the tool may "
+                        "have read another")
+        return message
     if reason not in POLICY_REASONS:
         if kind == "deny":
             return f"refusal for {reason!r} grants nothing; it is not a policy decision and is not replayed"
@@ -329,10 +338,10 @@ def _check_rules(observation: Mapping[str, Any], lease: Mapping[str, Any], entry
     _require(proof is not None and lower is not None, "OFFLINE_OBSERVATION_DECISION_NOT_GIVEN",
              "entry refuses on policy without a checkable request")
     if kind == "throttle":
-        _require(reason == "rate_exceeded" and _throttle_possible(lease, request, entry.get("rule_index")),
+        _require(reason == "rate_exceeded" and _throttle_possible(lease, request, entry.get("rule_index"), tools),
                  "OFFLINE_OBSERVATION_DECISION_NOT_GIVEN", "no rate rule of the lease's policy can give this throttle")
         return "a rate rule of the lease's policy can give this throttle; whether it did needs the journal's history"
-    expected, rule, expected_reason = _replay(lease, request, lower, [])
+    expected, rule, expected_reason = _replay(lease, request, lower, [], tools, recorded=reason)
     _require(expected == kind and expected_reason == reason
              and (rule is None or rule["index"] == entry.get("rule_index")),
              "OFFLINE_OBSERVATION_DECISION_NOT_GIVEN", "entry records a refusal the lease's policy does not give")
@@ -397,7 +406,8 @@ def verify_offline_observation(document: Any, *, issuer_keys: Iterable[Mapping[s
                 subjects.append(_subject("entry", "supported", "OFFLINE_OBSERVATION_ENTRY_MATCHED",
                                          "the site enforcer signed the entry the observation names"))
         if entry is not None:
-            message = _step(subjects, "rules", _check_rules, observation, lease, entry)
+            message = _step(subjects, "rules", _check_rules, observation, lease,
+                            bundle["edge"]["payload"], entry)
             if message is not None:
                 subjects.append(_subject("rules", "supported", "OFFLINE_OBSERVATION_RULES_REPLAYED", message))
         else:

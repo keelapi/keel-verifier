@@ -106,6 +106,26 @@ def _allow_pack_claims(
     ]
 
 
+def _budget_claim(
+    pack: dict[str, Any],
+    issuer_keys: list[dict[str, Any]],
+    authority_trust_root: dict[str, Any] | None,
+) -> dict[str, Any]:
+    from keel_verifier.grant_budget import adjudicate_budget_attenuation
+
+    chain_claim = _pack_claim(pack, "permit.authority_chain.v1") or {}
+    payload = (chain_claim.get("authority_chain") or {}).get("payload") or {}
+    return _claim_dict(
+        adjudicate_budget_attenuation(
+            chain_claim.get("authority_edges"),
+            payload.get("edge_digests"),
+            authority_keys=authority_trust_root,
+            issuer_keys=issuer_keys,
+            subject_id=pack.get("permit_id"),
+        )
+    )
+
+
 def _edge_failure(
     edges: list[dict[str, Any]], records: dict[str, dict[str, Any]]
 ) -> str | None:
@@ -271,8 +291,14 @@ def adjudicate_authority_chain_proof_document(
     action_class_map: dict[str, Any] | None = None,
     authority_trust_root: dict[str, Any] | None = None,
     permit_id: str | None = None,
+    check_budgets: bool = False,
 ) -> dict[str, Any]:
     """Adjudicate every pack (or one, by ``permit_id``).
+
+    ``check_budgets`` adds ``authority.budget_attenuation.v1`` (calls and money)
+    for each pack that used a chain. It is asked for, never added by default, so
+    a pack that verified before reads the same. A refusal used no chain and gets
+    no such claim.
 
     ``key_manifest_source`` is the instance key manifest (permit-binding and
     key.status signers). ``authority_trust_root`` holds the delegator-bound
@@ -287,6 +313,11 @@ def adjudicate_authority_chain_proof_document(
         for pack in document.get("authority_chain_proofs") or []
         if isinstance(pack, dict) and (permit_id is None or pack.get("permit_id") == permit_id)
     ]
+    issuer_keys: list[dict[str, Any]] = []
+    if check_budgets and key_manifest_source is not None:
+        from keel_verifier.offline import issuer_keys_from_manifest
+
+        issuer_keys = issuer_keys_from_manifest(key_manifest_source)
     results = []
     for pack in packs:
         status = pack.get("chain_proof_status")
@@ -305,6 +336,8 @@ def adjudicate_authority_chain_proof_document(
             )
         else:
             claims = []
+        if check_budgets and status != "assembled_denial":
+            claims.append(_budget_claim(pack, issuer_keys, authority_trust_root))
         results.append(
             {
                 "permit_id": pack.get("permit_id"),

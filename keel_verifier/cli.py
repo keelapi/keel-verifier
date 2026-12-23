@@ -8,6 +8,7 @@ import sys
 import tempfile
 import zipfile
 from pathlib import Path
+from typing import Callable
 
 from keel_verifier import __version__
 from keel_verifier.doctor import run_doctor
@@ -60,6 +61,8 @@ LEGACY_COMMANDS = {
     "inspection",
     "offline",
     "offline-observation",
+    "grant-ledger-link",
+    "conservation",
 }
 
 
@@ -214,7 +217,9 @@ def _cmd_authority_proof(parser: argparse.ArgumentParser, args: argparse.Namespa
     """Integrity first, then per-pack authority claims.
 
     Exit 0 only when the export verifies and no adjudicated claim is
-    disproved; a disproved claim or an integrity failure exits 1.
+    disproved; a disproved claim or an integrity failure exits 1. With
+    --check-budgets, authority.budget_attenuation.v1 must also be supported
+    for every pack that used a chain.
     """
 
     from keel_verifier.authority_proof import adjudicate_authority_chain_proof_document
@@ -264,6 +269,7 @@ def _cmd_authority_proof(parser: argparse.ArgumentParser, args: argparse.Namespa
                     else None
                 ),
                 permit_id=args.permit_id,
+                check_budgets=args.check_budgets,
             )
     result["integrity"] = {
         key: integrity.get(key) for key in ("ok", "exit_code", "status", "errors") if key in integrity
@@ -283,6 +289,14 @@ def _cmd_authority_proof(parser: argparse.ArgumentParser, args: argparse.Namespa
                 print(f"  {claim['claim']}: {claim['verdict']}")
     if not report.ok or disproved:
         return 1
+    if args.check_budgets:
+        # A requested claim is part of the verdict: it must be supported, not merely absent.
+        from keel_verifier.grant_budget import ATTENUATION_CLAIM
+
+        asked = [claim["verdict"] for pack in result["authority_proof"]["packs"]
+                 for claim in pack["claims"] if claim["claim"] == ATTENUATION_CLAIM]
+        if set(asked) != {"supported"}:
+            return 1
     return 0
 
 
@@ -790,10 +804,61 @@ def _offline_observation_command(args: argparse.Namespace) -> int:
 
 
 def _offline_command(args: argparse.Namespace) -> int:
+    from keel_verifier.offline import verify_offline_export
+
+    return _offline_export_command(args, verify_offline_export)
+
+
+def _grant_ledger_link_command(args: argparse.Namespace) -> int:
+    from keel_verifier.grant_budget import verify_grant_ledger_link
+
+    def verify(document: dict, **keys: object) -> dict:
+        return verify_grant_ledger_link(document, authority_keys=_authority_keys(args), **keys)
+
+    return _offline_export_command(args, verify)
+
+
+def _authority_keys(args: argparse.Namespace) -> dict | None:
+    if not args.authority_keys:
+        return None
+    authority_keys = json.loads(Path(args.authority_keys).read_bytes())
+    if not isinstance(authority_keys, dict) or not isinstance(authority_keys.get("keys"), list):
+        raise ValueError("--authority-keys must be a JSON object with a keys list")
+    return authority_keys
+
+
+def _conservation_command(args: argparse.Namespace) -> int:
+    from keel_verifier.conservation import read_review, verify_conservation
+
+    def verify(document: dict, *, key_manifest_source: str, **keys: object) -> dict:
+        return verify_conservation(
+            document,
+            reviews=[read_review(path, key_manifest_source) for path in args.review],
+            expected_root=args.expected_root,
+            expected_project=args.expected_project,
+            expected_challenge=args.expected_challenge,
+            authority_keys=_authority_keys(args),
+            decisions=_decision_records(args.decisions),
+            key_manifest_source=key_manifest_source,
+            **keys,
+        )
+
+    return _offline_export_command(args, verify)
+
+
+def _decision_records(path: str | None) -> dict | None:
+    if path is None:
+        return None
+    pack = json.loads(Path(path).read_bytes())
+    if not isinstance(pack, dict) or not isinstance(pack.get("record"), dict):
+        raise ValueError("--decisions must be a signed decision-record pack")
+    return pack
+
+
+def _offline_export_command(args: argparse.Namespace, verify: Callable[..., dict]) -> int:
     from keel_verifier.offline import (
         issuer_keys_from_manifest,
         issuer_keys_from_public_key,
-        verify_offline_export,
     )
 
     try:
@@ -821,7 +886,7 @@ def _offline_command(args: argparse.Namespace) -> int:
                 source = str(Path(scratch) / "key-manifest-snapshot.json")
                 Path(source).write_text(json.dumps({"keys": entries}), encoding="utf-8")
                 keys = issuer_keys_from_manifest(source)
-            result = verify_offline_export(document, issuer_keys=keys, key_manifest_source=source)
+            result = verify(document, issuer_keys=keys, key_manifest_source=source)
     except (OSError, ValueError, argparse.ArgumentTypeError) as exc:
         print(json.dumps({"error": str(exc)}, indent=2, sort_keys=True))
         return 1
@@ -863,6 +928,62 @@ def _build_parser() -> argparse.ArgumentParser:
     p_offline.add_argument("--public-key", help="Alias for --expected-public-key.")
     _add_key_manifest_args(p_offline)
     p_offline.set_defaults(func=_offline_command)
+
+    p_link = sub.add_parser(
+        "grant-ledger-link",
+        help=(
+            "Verify that an offline export's signed ledger budgets are the ones its signed grants "
+            "approve, up to the root grant (budget.grant_ledger_link.v1)."
+        ),
+    )
+    p_link.add_argument("export", help="Export JSON with offline_leases, offline_parent_grants and the signed ledger")
+    p_link.add_argument(
+        "--authority-keys",
+        help=(
+            "Authority-edge signing keys (GET /v1/authority/verifier-keys), needed when a "
+            "customer's own key signed a grant. Keys inside the export are never used."
+        ),
+    )
+    p_link.add_argument(
+        "--expected-public-key", help="Trust exactly this Keel key (ed25519:<base64>) instead of a key manifest.",
+    )
+    p_link.add_argument("--public-key", help="Alias for --expected-public-key.")
+    _add_key_manifest_args(p_link)
+    p_link.set_defaults(func=_grant_ledger_link_command)
+
+    p_conservation = sub.add_parser(
+        "conservation",
+        help=(
+            "Verify one offline work tree from the root approval, through each review, grant and lease, "
+            "to the settled ledger (authority.conservation.v1)."
+        ),
+    )
+    p_conservation.add_argument("export", help="Export JSON with the offline sections and the signed ledger")
+    p_conservation.add_argument(
+        "--review", action="append", default=[], metavar="PACK",
+        help="Signed Permit evidence bundle of one approved delegation. Repeat it for each grant below the root.",
+    )
+    p_conservation.add_argument(
+        "--decisions", metavar="PACK",
+        help=(
+            "Signed decision records of the project (GET /v1/permits/decision-records) for the whole time the "
+            "budget was in use. Needed when part of it was used online."
+        ),
+    )
+    p_conservation.add_argument("--expected-root", required=True, help="Digest of the root grant you approved.")
+    p_conservation.add_argument("--expected-project", required=True, help="Project id you expect.")
+    p_conservation.add_argument(
+        "--expected-challenge", required=True, help="The ledger freshness challenge you sent with the export request.",
+    )
+    p_conservation.add_argument(
+        "--authority-keys", help="Authority-edge signing keys (GET /v1/authority/verifier-keys).",
+    )
+    p_conservation.add_argument(
+        "--expected-public-key", help="Trust exactly this Keel key (ed25519:<base64>) instead of a key manifest.",
+    )
+    p_conservation.add_argument("--public-key", help="Alias for --expected-public-key.")
+    _add_key_manifest_args(p_conservation)
+    p_conservation.set_defaults(func=_conservation_command)
 
     p_observation = sub.add_parser(
         "offline-observation",
@@ -1062,6 +1183,14 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "Authority-edge signing keys (GET /v1/authority/verifier-keys). "
             "Edge signatures are checked against these delegator-bound keys."
+        ),
+    )
+    p_authority.add_argument(
+        "--check-budgets",
+        action="store_true",
+        help=(
+            "Also require authority.budget_attenuation.v1: no grant gives more calls or "
+            "money than the grant above it. permit.authority_chain.v1 compares money only."
         ),
     )
     p_authority.add_argument("--json", action="store_true", dest="as_json")

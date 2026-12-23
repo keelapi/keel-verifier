@@ -105,6 +105,8 @@ from keel_verifier.verdicts import (
     verdict_value,
     verifier_version,
 )
+from keel_verifier.grant_tools import read_tool_limits, tool_limits_subset
+from keel_verifier.inspection import six_digit_fraction
 from keel_verifier.semantics import (
     CLAIM_SEMANTICS,
     CLOSURE_FORMAT_V2_ID,
@@ -858,6 +860,7 @@ AUTHORITY_CHAIN_CONSTRAINT_KEYS = frozenset(
         "deny_external_domains",
         "allowed_hours",
         "purpose",
+        "tools",
     }
 )
 AUTHORITY_CHAIN_DIRECT_SUBJECT_TYPES = frozenset({"user", "service_principal", "system"})
@@ -1589,7 +1592,6 @@ def _verify_self_attesting_bundle_payload(
         public_key_url=signer_trust.public_key_url,
         key_manifest_source=signer_trust.key_manifest_source,
         signing_time=_parse_iso_or_none(body.get("generated_at")),
-        reject_terminal_keys=True,
     )
     if trust_error is not None or trusted_pub is None:
         message = (
@@ -3363,6 +3365,29 @@ def _entry_not_terminal_at(entry: Mapping[str, Any], signing_time: datetime | No
     return entry.get("status") not in {"revoked", "compromised"}
 
 
+def _terminal_status_at(entry: Mapping[str, Any], signing_time: datetime | None) -> str | None:
+    """Name the terminal status that bars a time-judged key, or None.
+
+    For keys that keep verifying what they signed before they were revoked
+    or compromised. Returns ``"revoked"`` or ``"compromised"`` when that
+    event is at or before ``signing_time``, and also when the entry gives no
+    usable date for it: a status of revoked or compromised with no date, or
+    a date that does not parse, leaves nothing to compare with, so the key
+    is refused. ``_permit_historical_key_eligible`` applies the same rule to
+    the Permit signing key.
+    """
+    for status, field in (("revoked", "revoked_at"), ("compromised", "compromised_at")):
+        raw = entry.get(field)
+        effective = _parse_iso_or_none(raw)
+        if effective is None:
+            if raw is not None or entry.get("status") == status:
+                return status
+            continue
+        if signing_time is not None and signing_time >= effective:
+            return status
+    return None
+
+
 def _select_pinned_trust_key(
     entries: list[dict[str, Any]],
     *,
@@ -3596,6 +3621,23 @@ def _resolve_from_manifest(
     )
 
 
+def _key_entry_trusted_at(
+    entry: Mapping[str, Any],
+    purpose: str,
+    signing_time: datetime | None,
+) -> bool:
+    """Whether a manifest entry may verify an artifact signed at ``signing_time``.
+
+    One rule for every place that picks a key from a manifest. A Permit
+    signing key keeps verifying what it signed inside its validity window
+    before it was revoked or compromised. Any other key is refused once the
+    manifest marks it revoked or compromised.
+    """
+    if purpose == PERMIT_BINDING_SIGNING_PURPOSE:
+        return _permit_historical_key_eligible(entry, signing_time)
+    return _entry_not_terminal_at(entry, signing_time)
+
+
 def _resolve_trust_key(
     *,
     artifact_pub: str | None,
@@ -3605,7 +3647,6 @@ def _resolve_trust_key(
     public_key_url: str | None,
     key_manifest_source: str | None,
     signing_time: datetime | None = None,
-    reject_terminal_keys: bool = False,
 ) -> tuple[str | None, str, str | None]:
     """Resolve which public key to trust for verifying an artifact.
 
@@ -3616,8 +3657,12 @@ def _resolve_trust_key(
     filter retired candidates by their active window. None falls back to
     the legacy single-candidate rule.
 
-    ``reject_terminal_keys`` refuses a manifest entry that is revoked or
-    compromised at ``signing_time`` (the rule pinned Permit keys follow).
+    A manifest entry that is revoked or compromised is refused for every
+    caller. A Permit signing key is refused from its revocation or
+    compromise time on and outside its validity window; any other key is
+    refused once the manifest marks it, whatever time the artifact claims.
+    There is no switch to skip this: the check was once opt-in per caller,
+    and most callers never opted in.
     """
     if expected_public_key is not None:
         return expected_public_key, "user-supplied", None
@@ -3647,11 +3692,7 @@ def _resolve_trust_key(
         if err is not None:
             return None, "", err
         assert pub is not None and entry is not None
-        if reject_terminal_keys and not (
-            _permit_historical_key_eligible(entry, signing_time)
-            if purpose == PERMIT_BINDING_SIGNING_PURPOSE
-            else _entry_not_terminal_at(entry, signing_time)
-        ):
+        if not _key_entry_trusted_at(entry, purpose, signing_time):
             return None, "", (
                 f"key_id {entry.get('key_id')!r} is {entry.get('status')} in the key "
                 f"manifest for purpose={purpose!r}"
@@ -4896,6 +4937,31 @@ def _authority_edge_payload_bytes(edge: dict[str, Any]) -> bytes:
     return _authority_rfc8785_bytes(edge["payload"])
 
 
+def _authority_instant(value: Any) -> datetime | None:
+    """The instant a signed time states, or None when this verifier cannot read it exactly."""
+
+    if not isinstance(value, str) or not re.fullmatch(
+        r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?(Z|[+-]\d\d:\d\d)", value
+    ):
+        return None
+    return _parse_iso_or_none(six_digit_fraction(value))
+
+
+def _authority_same_time(left: Any, right: Any) -> bool:
+    """The same instant, however each side spells it. A time that cannot be read exactly must match as text."""
+
+    instant = _authority_instant(left)
+    return left == right or (instant is not None and instant == _authority_instant(right))
+
+
+def _authority_time_bound(pick: Any, values: list[Any]) -> Any:
+    """The latest or earliest of some signed times, as its signer wrote it."""
+
+    if any(_authority_instant(value) is None for value in values):
+        return pick(values)
+    return pick(values, key=_authority_instant)
+
+
 def _authority_chain_payload_for_edges(edges: list[dict[str, Any]]) -> dict[str, Any]:
     payloads = [edge["payload"] for edge in edges]
     return {
@@ -4904,8 +4970,12 @@ def _authority_chain_payload_for_edges(edges: list[dict[str, Any]]) -> dict[str,
         "project_id": payloads[0]["project_id"],
         "edge_digests": [edge["edge_digest"] for edge in edges],
         "leaf_principal_id": payloads[-1]["delegate"]["principal_id"],
-        "effective_not_before": max(payload["validity"]["not_before"] for payload in payloads),
-        "effective_not_after": min(payload["validity"]["not_after"] for payload in payloads),
+        "effective_not_before": _authority_time_bound(
+            max, [payload["validity"]["not_before"] for payload in payloads]
+        ),
+        "effective_not_after": _authority_time_bound(
+            min, [payload["validity"]["not_after"] for payload in payloads]
+        ),
         "policy_version": payloads[-1]["policy_version"],
     }
 
@@ -5014,6 +5084,9 @@ def _authority_constraints_subset(child: Any, parent: Any) -> bool:
             return False
     if parent.get("purpose") is not None and child.get("purpose") != parent.get("purpose"):
         return False
+    # Presence is what counts: a tools limit that is empty or malformed permits nothing, so nothing is narrower.
+    if "tools" in parent and not tool_limits_subset(child.get("tools"), parent["tools"]):
+        return False
     return True
 
 
@@ -5076,14 +5149,12 @@ def _authority_revocation_temporal_code(
     payload: dict[str, Any],
     record: dict[str, Any],
 ) -> str | None:
-    signed_at = _parse_iso_or_none(payload.get("signed_at"))
-    if signed_at is None:
-        return None
-    revoked_at = _parse_iso_or_none(record.get("revoked_at"))
-    if revoked_at is not None and signed_at >= revoked_at:
+    # An undated revoked or compromised key is refused whatever the edge
+    # claims, including an edge with no readable signed_at.
+    terminal = _terminal_status_at(record, _parse_iso_or_none(payload.get("signed_at")))
+    if terminal == "revoked":
         return "authority_revocation.signed_at_at_or_after_revoked_at"
-    compromised_at = _parse_iso_or_none(record.get("compromised_at"))
-    if compromised_at is not None and signed_at >= compromised_at:
+    if terminal == "compromised":
         return "authority_revocation.compromised_key_retroactive_taint"
     return None
 
@@ -5203,12 +5274,12 @@ def _adjudicate_permit_authority_chain_v1(
         constraints = payload.get("scope", {}).get("constraints")
         if not isinstance(constraints, dict) or any(
             key not in AUTHORITY_CHAIN_CONSTRAINT_KEYS for key in constraints
-        ):
+        ) or ("tools" in constraints and read_tool_limits(constraints["tools"]) is None):
             return _authority_chain_claim(
                 input_doc=input_doc,
                 verdict=_authority_code_verdict("authority_chain.unknown_constraint_key"),
                 reason_code="authority_chain.unknown_constraint_key",
-                message="edge scope contains a constraint key outside the v1 vocabulary",
+                message="edge scope contains a constraint outside the v1 vocabulary",
                 evidence=["authority_edges.payload.scope.constraints"],
             )
 
@@ -5235,6 +5306,11 @@ def _adjudicate_permit_authority_chain_v1(
     chain_policy_version = chain_payload.get("policy_version")
     expected_chain_payload = _authority_chain_payload_for_edges(edges)
     expected_chain_payload["policy_version"] = chain_policy_version
+    # A customer may sign a time in another spelling than Keel's, for example without fractional seconds.
+    # The digest above already fixes the chain payload's bytes; here only the instants must agree.
+    for bound in ("effective_not_before", "effective_not_after"):
+        if _authority_same_time(chain_payload.get(bound), expected_chain_payload[bound]):
+            expected_chain_payload[bound] = chain_payload.get(bound)
     if (
         (chain_policy_version is not None and not isinstance(chain_policy_version, str))
         or (
@@ -5388,7 +5464,21 @@ def _adjudicate_permit_authority_chain_v1(
                 evidence=["authority_edges.payload.budget_partition"],
             )
         if isinstance(parent_budget, dict) and isinstance(child_budget, dict):
-            if child_budget.get("allocated_usd_micros") > parent_budget.get("allocated_usd_micros"):
+            # Money only, as released. Calls are compared by authority.budget_attenuation.v1:
+            # adding them here would change the verdict of older, valid exports.
+            try:
+                exceeds = child_budget.get("allocated_usd_micros") > parent_budget.get(
+                    "allocated_usd_micros"
+                )
+            except TypeError:  # a missing or mistyped amount is never read as within the parent
+                return _authority_chain_claim(
+                    input_doc=input_doc,
+                    verdict=_authority_code_verdict("authority_chain.evidence_incomplete"),
+                    reason_code="authority_chain.evidence_incomplete",
+                    message="a budget partition states no comparable allocated_usd_micros",
+                    evidence=["authority_edges.payload.budget_partition.allocated_usd_micros"],
+                )
+            if exceeds:
                 return _authority_chain_claim(
                     input_doc=input_doc,
                     verdict=_authority_code_verdict("authority_chain.budget_exceeds_parent"),
@@ -5532,7 +5622,10 @@ def _adjudicate_authority_revocation_temporal_v1(
                 input_doc=input_doc,
                 verdict=_authority_code_verdict(temporal_code, revocation_temporal=True),
                 reason_code=temporal_code,
-                message="edge signed_at is at or after signing-key revocation or compromise",
+                message=(
+                    "edge signed_at is at or after signing-key revocation or compromise, "
+                    "or the key is revoked or compromised with no usable date"
+                ),
                 evidence=["authority_edges.payload.signed_at", "trust_root.keys"],
             )
 
@@ -7709,11 +7802,7 @@ def _permit_v2_key_entry_active_at(entry: dict[str, Any], signing_time: datetime
     )
     if valid_until is not None and signing_time >= valid_until:
         return False
-    revoked_at = _parse_iso_or_none(entry.get("revoked_at"))
-    if revoked_at is not None and signing_time >= revoked_at:
-        return False
-    compromised_at = _parse_iso_or_none(entry.get("compromised_at"))
-    return not (compromised_at is not None and signing_time >= compromised_at)
+    return _terminal_status_at(entry, signing_time) is None
 
 
 def _permit_v2_key_entry_matches(
@@ -8283,6 +8372,12 @@ def _permit_binding_key_candidates(
     ]
     if signing_time is not None:
         candidates = _filter_by_active_window(candidates, signing_time)
+    # A revoked or compromised key is not a candidate from that time on.
+    candidates = [
+        entry
+        for entry in candidates
+        if _key_entry_trusted_at(entry, PERMIT_BINDING_SIGNING_PURPOSE, signing_time)
+    ]
     if not candidates:
         return [], "no active permit-binding key found in trust root"
     return candidates, None
@@ -8930,7 +9025,6 @@ def _adjudicate_permit_decision_v1(
         public_key_url=None,
         key_manifest_source=key_manifest_source,
         signing_time=signing_time,
-        reject_terminal_keys=True,
     )
     if err is not None or trusted_pub is None:
         reason = (
@@ -9437,7 +9531,6 @@ def _adjudicate_permit_revoked_v1(
             public_key_url=None,
             key_manifest_source=key_manifest_source,
             signing_time=signed_at,
-            reject_terminal_keys=True,
         )
         if key and _binding_key_id_from_public_key(key) != issuer_key_id:
             key_error = "The revocation signing key differs from its pinned issuer key."
@@ -12371,6 +12464,12 @@ def _resolve_scope_trust_key(
         if not active:
             return None, None, "CHECKPOINT_SCOPE_STATE_KEY_NOT_ACTIVE"
         matches = active
+    # A key the manifest marks revoked or compromised is not active.
+    matches = [
+        entry for entry in matches if _key_entry_trusted_at(entry, purpose, signing_time)
+    ]
+    if not matches:
+        return None, None, "CHECKPOINT_SCOPE_STATE_KEY_NOT_ACTIVE"
     if len(matches) != 1:
         return None, None, "CHECKPOINT_SCOPE_STATE_KEY_UNRESOLVED"
     pub = matches[0].get("public_key")
@@ -17139,7 +17238,6 @@ def _apply_approval_evidence(
             public_key_url=None,
             key_manifest_source=key_source,
             signing_time=signed_at,
-            reject_terminal_keys=True,
         )
         require(
             key and _binding_key_id_from_public_key(key) == row.get("issuer_key_id"),

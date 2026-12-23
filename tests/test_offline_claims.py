@@ -12,7 +12,8 @@ import pytest
 
 import offline_fixtures as fx
 import offline_vectors
-from keel_verifier import inspection, inspection_offline, offline, verifier
+from keel_verifier import inspection, inspection_offline, offline_observation, offline, verifier
+from keel_verifier.grant_tools import read_tool_limits
 
 T = fx.NOT_BEFORE
 VECTORS = Path(__file__).resolve().parent / "vectors" / "offline"
@@ -88,6 +89,207 @@ def test_lease_vectors(case):
     keys = json.loads((VECTORS / "leases.json").read_text())["issuer_keys"]
     result = offline.verify_lease_v2(case["bundle"], keys)
     assert {"verdict": result["verdict"], "reason_code": result["reason_code"]} == case["expected"]
+
+
+LEASES_V3 = json.loads((VECTORS / "leases_v3.json").read_text())
+
+
+def _answer(result):
+    return {"verdict": result["verdict"], "reason_code": result["reason_code"]}
+
+
+@pytest.mark.parametrize("case", LEASES_V3["cases"], ids=lambda case: case["name"])
+def test_lease_v3_vectors(case):
+    keys = LEASES_V3["issuer_keys"]
+    assert _answer(offline.verify_lease(case["bundle"], keys)) == case["expected"]
+    # What a component that knows only v2 says about the same bytes.
+    assert _answer(offline.verify_lease_v2(case["bundle"], keys)) == case["expected_v2_reader"]
+
+
+@pytest.mark.parametrize("case", json.loads((VECTORS / "leases.json").read_text())["cases"],
+                         ids=lambda case: case["name"])
+def test_released_v2_leases_answer_the_same_through_verify_lease(case):
+    # The whole answer, message included: v3 changes nothing about a v2 lease.
+    keys = json.loads((VECTORS / "leases.json").read_text())["issuer_keys"]
+    assert offline.verify_lease(case["bundle"], keys) == offline.verify_lease_v2(case["bundle"], keys)
+
+
+def test_verify_lease_v3_reads_only_v3():
+    assert offline.verify_lease_v3(fx.lease_v3(), _keys())["verdict"] == "supported"
+    result = offline.verify_lease_v3(fx.lease_bundle(), _keys())
+    assert (result["verdict"], result["reason_code"]) == ("disproved", "OFFLINE_LEASE_PROFILE")
+
+
+@pytest.mark.parametrize("bundle", [None, [], {}, {"lease": None}, {"lease": {"payload": []}}, {"lease": []}])
+def test_verify_lease_never_raises_on_a_malformed_bundle(bundle):
+    assert offline.verify_lease(bundle, _keys())["verdict"] == "disproved"
+
+
+def _v3_scenario(bundle, *, slice_=(50_000, 5)):
+    lease = bundle["lease"]["payload"]
+    journal, ledger = fx.Journal(lease), fx.Ledger(slice_=slice_)
+    ledger.hold("reserve", lease["id"], 0, 5)
+    ledger.settle(journal.allow("ticket.create", {"title": "restock"}, at=T + 10_000))
+    return journal, ledger
+
+
+def test_v3_lease_carries_its_journal_and_charges_through_the_export(tmp_path):
+    bundle = fx.lease_v3()
+    journal, ledger = _v3_scenario(bundle)
+    claims = _claims(_verify(fx.export([bundle], [journal], ledger), tmp_path))
+    assert claims["offline.lease.v1"]["verdict"] == "supported", claims["offline.lease.v1"]
+    assert "scope permits every tool" in claims["offline.lease.v1"]["subjects"][0]["message"]
+    assert claims["offline.journal.v1"]["verdict"] == "insufficient_evidence"  # not closed yet
+    assert claims["offline.accounting.v1"]["verdict"] == "supported", claims["offline.accounting.v1"]
+
+
+@pytest.mark.parametrize("group", ["decisions", "ranged_decisions"])
+def test_grant_tool_limit_vectors(group):
+    vectors = LEASES_V3[group]
+    lease = {"offline_policy": vectors["policy"], "prices_usd_micros": fx.PRICES}
+    tools = read_tool_limits(vectors["tools"])
+    for case in vectors["cases"]:
+        decision, rule, reason = offline._replay(lease, _vector_request(case), case["lower_time"],
+                                                 case["prior_allowed_upper_times"], tools)
+        assert (decision, None if rule is None else rule["index"], reason) == tuple(
+            case["expected"][field] for field in ("decision", "rule_index", "reason")), case["name"]
+
+
+LIMITED = {"constraints": {"tools": offline_vectors.LIMITED_TOOLS}}
+ORDERS = {"table": "orders", "row_limit": 10}
+
+
+def _limited_journal(edit):
+    bundle = fx.lease_v3(fx.scoped_grant(scope=LIMITED))
+    journal = fx.Journal(bundle["lease"]["payload"])
+    edit(journal)
+    return bundle, journal
+
+
+def _walk(bundle, journal, edge="own"):
+    return offline.check_journal(bundle["lease"]["payload"], fx.public("issuer"), journal.entries, [], _keys(),
+                                 bundle["edge"]["payload"] if edge == "own" else edge)
+
+
+def test_journal_under_a_tool_limit_accepts_what_the_grant_allows_and_refuses():
+    def edit(journal):
+        journal.allow("database.rows.read", ORDERS, at=T + 10_000)
+        journal.refuse("deny", "outside_grant", "database.rows.read", {**ORDERS, "row_limit": 11}, at=T + 11_000)
+    walk = _walk(*_limited_journal(edit))
+    assert (walk["contiguous"], walk["highest"]) == (2, 2)
+
+
+@pytest.mark.parametrize("edit", [
+    lambda journal: journal.allow("database.rows.read", {**ORDERS, "row_limit": 11}, at=T + 10_000),
+    lambda journal: journal.refuse("deny", "outside_grant", "database.rows.read", ORDERS, at=T + 10_000),
+    lambda journal: journal.refuse("deny", "policy_denied", "database.rows.read", {**ORDERS, "row_limit": 11},
+                                   at=T + 10_000),
+], ids=["allow_outside_the_grant", "refusal_the_grant_does_not_give", "refusal_for_another_reason"])
+def test_journal_that_misreports_the_tool_limit_is_disproved(edit):
+    with pytest.raises(offline.Finding) as caught:
+        _walk(*_limited_journal(edit))
+    assert (caught.value.verdict, caught.value.code) == ("disproved", "OFFLINE_JOURNAL_DECISION_NOT_GIVEN")
+
+
+def _b64(raw: bytes) -> str:
+    return base64.b64encode(raw).decode()
+
+
+REPEATED = _b64(b'{"title":"a","title":"b"}')
+BUNDLES = {"v2": fx.lease_bundle, "v3": fx.lease_v3}
+
+
+def _ticket_journal(version, write, *args, **kwargs):
+    bundle = BUNDLES[version]()
+    journal = fx.Journal(bundle["lease"]["payload"])
+    getattr(journal, write)(*args, "ticket.create", None, at=T + 10_000, **kwargs)
+    return bundle, journal
+
+
+@pytest.mark.parametrize("version", BUNDLES)
+@pytest.mark.parametrize("reason,content", [
+    ("repeated_argument", REPEATED),
+    ("invalid_tool_arguments", _b64(b'{"title":"a\xff"}')),
+    ("invalid_tool_arguments", _b64(b'\xef\xbb\xbf{"title":"a"}')),
+    ("invalid_tool_arguments", _b64('{"title":"a"}'.encode("utf-16"))),
+], ids=["repeated", "not_utf8", "byte_order_mark", "utf16"])
+def test_a_refusal_of_bytes_two_readers_read_differently_is_accepted(version, reason, content):
+    assert _walk(*_ticket_journal(version, "refuse", "deny", reason, content=content))["highest"] == 1
+
+
+@pytest.mark.parametrize("version", BUNDLES)
+def test_a_refusal_for_a_repeat_the_call_does_not_have_is_disproved(version):
+    with pytest.raises(offline.Finding) as caught:
+        _walk(*_ticket_journal(version, "refuse", "deny", "repeated_argument", content=_b64(b'{"title":"a"}')))
+    assert (caught.value.verdict, caught.value.code) == ("disproved", "OFFLINE_JOURNAL_DECISION_NOT_GIVEN")
+
+
+def test_a_v3_site_may_not_allow_a_repeated_argument():
+    with pytest.raises(offline.Finding) as caught:
+        _walk(*_ticket_journal("v3", "allow", content=REPEATED))
+    assert (caught.value.verdict, caught.value.code) == ("disproved", "OFFLINE_JOURNAL_DECISION_NOT_GIVEN")
+
+
+def test_a_released_v2_journal_with_a_repeated_argument_keeps_its_verdict_and_says_so(tmp_path):
+    bundle, journal = _ticket_journal("v2", "allow", content=REPEATED)
+    journal.install_revocation(at=T + 40_000)
+    ledger = fx.Ledger()
+    ledger.hold("reserve", bundle["lease"]["payload"]["id"], 0, 5)
+    ledger.settle(journal.entries[0])
+    ledger.hold("release", bundle["lease"]["payload"]["id"], 0, 4)
+    claim = _claims(_verify(fx.export([bundle], [journal], ledger), tmp_path))["offline.journal.v1"]
+    assert claim["verdict"] == "supported", claim
+    assert "entries [1] allow calls whose arguments repeat a name" in claim["subjects"][0]["message"]
+
+
+@pytest.mark.parametrize("version", BUNDLES)
+def test_one_record_with_a_repeated_argument(version):
+    def check(bundle, journal):
+        return offline_observation._check_rules(
+            {"site_time": {"lower": T + 10_000, "upper": T + 10_500}}, bundle["lease"]["payload"],
+            bundle["edge"]["payload"], journal.entries[0]["payload"])
+    assert "give this refusal" in check(*_ticket_journal(version, "refuse", "deny", "repeated_argument",
+                                                         content=REPEATED))
+    allowed = _ticket_journal(version, "allow", content=REPEATED)
+    if version == "v2":
+        assert "arguments repeat a name" in check(*allowed)
+    else:
+        with pytest.raises(offline_observation.ObservationFinding) as caught:
+            check(*allowed)
+        assert caught.value.code == "OFFLINE_OBSERVATION_DECISION_NOT_GIVEN"
+
+
+@pytest.mark.parametrize("edge", [None, {}, fx.scoped_grant()["payload"]], ids=["missing", "empty", "another_grant"])
+def test_v3_journal_is_not_checked_without_the_lease_s_own_grant(edge):
+    bundle, journal = _limited_journal(lambda j: j.allow("database.rows.read", ORDERS, at=T + 10_000))
+    with pytest.raises(offline.Finding) as caught:
+        _walk(bundle, journal, edge)
+    assert (caught.value.verdict, caught.value.code) == ("insufficient_evidence", "OFFLINE_JOURNAL_GRANT_REQUIRED")
+
+
+def test_export_disproves_a_call_the_grant_does_not_allow(tmp_path):
+    bundle, journal = _limited_journal(
+        lambda j: j.allow("database.rows.read", {**ORDERS, "row_limit": 11}, at=T + 10_000))
+    ledger = fx.Ledger()
+    ledger.hold("reserve", bundle["lease"]["payload"]["id"], 0, 5)
+    ledger.settle(journal.entries[0])
+    claims = _claims(_verify(fx.export([bundle], [journal], ledger), tmp_path))
+    assert claims["offline.lease.v1"]["verdict"] == "supported"
+    assert (claims["offline.journal.v1"]["verdict"], claims["offline.journal.v1"]["reason_code"]) == (
+        "disproved", "OFFLINE_JOURNAL_DECISION_NOT_GIVEN")
+
+
+def test_unknown_lease_version_is_unsupported_in_an_export(tmp_path):
+    bundle = fx.lease_v3(version="inspection.lease.v4")
+    journal, ledger = _v3_scenario(bundle)
+    claims = _claims(_verify(fx.export([bundle], [journal], ledger), tmp_path))
+    assert (claims["offline.lease.v1"]["verdict"], claims["offline.lease.v1"]["reason_code"]) == (
+        "insufficient_evidence", "OFFLINE_LEASE_VERSION_UNSUPPORTED")
+    assert "supported" not in {claims[name]["verdict"] for name in ("offline.journal.v1", "offline.accounting.v1")}
+
+
+def test_v2_message_never_claims_the_grant_scope_was_checked():
+    assert "scope" not in offline.verify_lease(fx.lease_bundle(), _keys())["message"]
 
 
 def test_lease_v1_and_v2_do_not_cross():
@@ -480,9 +682,12 @@ def test_offline_vectors_are_reproducible_and_pinned():
     assert sorted(path.name for path in VECTORS.iterdir()) == sorted(built)
     for name, data in built.items():
         assert (VECTORS / name).read_bytes() == data, f"{name} drifted; run python tests/offline_vectors.py"
-    pins = json.loads((VECTORS / "digests.json").read_text())["files"]
-    for name, expected in pins.items():
-        assert hashlib.sha256((VECTORS / name).read_bytes()).hexdigest() == expected
+    for index in ("digests.json", "digests_v3.json"):
+        for name, expected in json.loads((VECTORS / index).read_text())["files"].items():
+            assert hashlib.sha256((VECTORS / name).read_bytes()).hexdigest() == expected
+    # Released with 3.50.0 and copied by keel-sidecar. Lease v3 changes none of it.
+    assert hashlib.sha256((VECTORS / "digests.json").read_bytes()).hexdigest() == (
+        "e03efefeb8023924c641f24b86871389b1c5f3f881ec233c85336ed0203e45df")
 
 
 def test_request_vectors():

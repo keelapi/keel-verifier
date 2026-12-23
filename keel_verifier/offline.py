@@ -1,4 +1,4 @@
-"""Offline enforcement evidence: signed leases (v2), site journals and their charges.
+"""Offline enforcement evidence: signed leases (v2 and v3), site journals and their charges.
 
 An enforcer at a customer site applies an organization's rules for one agent
 while Keel cannot be reached, under a lease Keel signed. Every decision is a
@@ -23,6 +23,7 @@ import binascii
 import hashlib
 import heapq
 import json
+import re
 from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping
 from urllib.parse import urlsplit
@@ -41,9 +42,18 @@ from .inspection import (
     timestamp,
     verify_holder,
 )
+from .grant_tools import (
+    ToolLimits,
+    read_tool_limits,
+    tool_call_allowed,
+    tool_contract,
+    tool_contract_allowed,
+)
 from .inspection_offline import MAX_ARGUMENT_BYTES, PRODUCT, outcome, valid_schema
 
-LEASE_V2 = "inspection.lease.v2"
+LEASE_V2 = "inspection.lease.v2"  # does not establish that its tools were within the grant's scope
+LEASE_V3 = "inspection.lease.v3"  # v2's fields; the grant's signed scope must permit every tool
+LEASE_VERSIONS = (LEASE_V2, LEASE_V3)
 POLICY_VERSION = "keel-offline-policy-v1"  # no tool pins (before D18)
 PINNED_POLICY_VERSION = "keel-offline-policy-v2"  # pins each tool's connector, schema and destination (D18)
 POLICY_VERSIONS = (POLICY_VERSION, PINNED_POLICY_VERSION)
@@ -61,6 +71,17 @@ CONDITION_OPS = ("eq", "in", "gt", "gte", "lte")
 GRANT_PARTITION_FIELDS = frozenset({"budget_envelope_id", "parent_budget_envelope_id", "allocated_usd_micros",
                                     "allocated_calls"})
 MAX_SAFE_INTEGER = 2**53 - 1
+# Lease v3 grant scope. Every tool in a lease is an MCP tool call, so the grant must name this verb and class.
+GRANT_SCOPE_FIELDS = frozenset({"action_verbs", "action_classes", "resources", "data_classes", "constraints"})
+MCP_TOOL_VERB = "mcp.tool.call"
+MCP_TOOL_CLASS = "tool_call"
+# The constraints a v3 lease may stand on. ``purpose`` describes the grant and limits no call. ``tools`` lists
+# the tools and argument values the grant allows, and the site applies it to every call. Any other
+# constraint is a limit nothing at the site applies, so the lease is disproved.
+DESCRIPTIVE_CONSTRAINTS = frozenset({"purpose"})
+TOOLS_CONSTRAINT = "tools"
+_LEASE_FAMILY = re.compile(r"inspection\.lease\.v[1-9][0-9]*")
+_REHEARSAL_LEASE = "inspection.lease.v1"
 RESERVATION_PREFIX = "offline-lease:"
 SPEND_PREFIX = "inspection:"
 UNREPORTED_SUFFIX = ":unreported"
@@ -71,6 +92,8 @@ DECISIONS = ("allow", "deny", "review", "throttle", "status", "policy")
 POLICY_REASONS = {
     "policy_denied": "deny",
     "invalid_tool_arguments": "deny",
+    "repeated_argument": "deny",  # the call's arguments repeat a name
+    "outside_grant": "deny",  # the call is not one the grant's ``tools`` limit allows
     "rate_exceeded": "throttle",
     "pending": "review",
 }
@@ -245,12 +268,53 @@ def verify_lease_v2(bundle: Mapping[str, Any], issuer_keys: Iterable[Mapping[str
     Returns ``verdict`` (``supported``, ``disproved`` or ``insufficient_evidence``),
     ``reason_code``, ``message`` and, once the lease signature has verified,
     ``lease`` (the signed payload) and ``issuer_key`` (base64 public key).
+
+    Only v2 is read here; ``verify_lease`` reads every supported version. A
+    supported v2 lease does not establish that its tools were within the
+    grant's scope: v2 never compared them.
     """
 
+    return _verify_lease_as(LEASE_V2, bundle, issuer_keys)
+
+
+def verify_lease_v3(bundle: Mapping[str, Any], issuer_keys: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    """Check one ``inspection.lease.v3`` bundle. Answers as ``verify_lease_v2`` does.
+
+    v3 has v2's fields and checks, and two differences. The grant's signed
+    scope must permit every tool in the lease, and hold no restriction the
+    site cannot apply (``_check_grant_scope``). The grant's
+    ``allocated_usd_micros`` may be an explicit integer 0 (a calls-only grant).
+    """
+
+    return _verify_lease_as(LEASE_V3, bundle, issuer_keys)
+
+
+def verify_lease(bundle: Mapping[str, Any], issuer_keys: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    """Check one lease bundle under the version its payload names.
+
+    A later ``inspection.lease.vN`` is ``insufficient_evidence``
+    (``OFFLINE_LEASE_VERSION_UNSUPPORTED``): this verifier does not know its
+    rules and never reads it as an earlier version. Any other type, the
+    rehearsal's v1 included, is disproved (``OFFLINE_LEASE_PROFILE``).
+    """
+
+    try:
+        named = bundle["lease"]["payload"].get("type")
+    except _MALFORMED:
+        named = None
+    if type(named) is str and named not in LEASE_VERSIONS and named != _REHEARSAL_LEASE \
+            and _LEASE_FAMILY.fullmatch(named):
+        return {"verdict": "insufficient_evidence", "reason_code": "OFFLINE_LEASE_VERSION_UNSUPPORTED",
+                "message": f"lease version {named} is not supported by this verifier"}
+    return _verify_lease_as(LEASE_V3 if named == LEASE_V3 else LEASE_V2, bundle, issuer_keys)
+
+
+def _verify_lease_as(version: str, bundle: Mapping[str, Any],
+                     issuer_keys: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     keys = list(issuer_keys)
     result: dict[str, Any] = {}
     try:
-        _verify_lease_v2(bundle, keys, result)
+        _verify_lease_bundle(version, bundle, keys, result)
     except Finding as finding:
         result.update(verdict=finding.verdict, reason_code=finding.code, message=finding.message)
         return result
@@ -259,11 +323,14 @@ def verify_lease_v2(bundle: Mapping[str, Any], issuer_keys: Iterable[Mapping[str
                       message=str(exc) or type(exc).__name__)
         return result
     result.update(verdict="supported", reason_code="OFFLINE_LEASE_SIGNED",
-                  message="lease is signed by a pinned Keel key and bound to its grant and policy")
+                  message="lease is signed by a pinned Keel key and bound to its grant and policy"
+                  if version == LEASE_V2 else
+                  "lease is signed by a pinned Keel key and bound to its grant and policy, and the grant's "
+                  "scope permits every tool it names")
     return result
 
 
-def _verify_lease_v2(bundle: Mapping[str, Any], keys: list, result: dict) -> None:
+def _verify_lease_bundle(version: str, bundle: Mapping[str, Any], keys: list, result: dict) -> None:
     _check(isinstance(bundle, Mapping) and set(bundle) == {"lease", "edge", "status"},
            "OFFLINE_LEASE_MALFORMED", "lease bundle must hold exactly lease, edge and status")
     envelope = bundle["lease"]
@@ -271,10 +338,10 @@ def _verify_lease_v2(bundle: Mapping[str, Any], keys: list, result: dict) -> Non
            and isinstance(envelope["payload"], Mapping),
            "OFFLINE_LEASE_MALFORMED", "lease is not a signed envelope")
     payload = envelope["payload"]
-    _check(payload.get("type") == LEASE_V2, "OFFLINE_LEASE_PROFILE", f"lease type is not {LEASE_V2}")
+    _check(payload.get("type") == version, "OFFLINE_LEASE_PROFILE", f"lease type is not {version}")
     fields = set(payload)
     _check(LEASE_FIELDS <= fields <= LEASE_FIELDS | OPTIONAL_LEASE_FIELDS, "OFFLINE_LEASE_FIELDS",
-           "lease fields differ from inspection.lease.v2: "
+           f"lease fields differ from {version}: "
            f"missing {sorted(LEASE_FIELDS - fields)}, unknown {sorted(fields - LEASE_FIELDS - OPTIONAL_LEASE_FIELDS)}")
     _check(_int(payload["issued_at"], minimum=1), "OFFLINE_LEASE_INVALID", "issued_at must be a positive integer")
     key = _issuer_key(keys, payload["issuer_key_id"], payload["issued_at"])
@@ -283,7 +350,7 @@ def _verify_lease_v2(bundle: Mapping[str, Any], keys: list, result: dict) -> Non
                          f"lease names issuer key {payload['issuer_key_id']!r}, which is not a pinned "
                          "Keel key valid at issued_at")
     try:
-        lease = signed_payload(dict(envelope), key, LEASE_V2)
+        lease = signed_payload(dict(envelope), key, version)
     except (InvalidSignature, ValueError, binascii.Error):
         raise _disproved("OFFLINE_LEASE_SIGNATURE_INVALID",
                          "lease signature does not verify against the named Keel key") from None
@@ -487,12 +554,14 @@ def _verify_grant(envelope: Any, lease: Mapping[str, Any], keys: list, lease_key
     _check(isinstance(policy, Mapping) and policy.get("may_delegate") is False, mismatch,
            "the holder's grant must not allow it to create helpers")
     partition = edge.get("budget_partition")
+    # v3 also reads an explicit integer 0 as a calls-only grant. Missing, null and boolean stay refused.
+    least_money = 0 if lease["type"] == LEASE_V3 else 1
     # keel-api's shape. A helper may share its parent's envelope (one allocation per agent per envelope),
     # and nothing here joins envelope ids to the ledger, so they are only checked to be present.
     _check(isinstance(partition, Mapping) and set(partition) == GRANT_PARTITION_FIELDS
            and _text(partition["budget_envelope_id"]) and _text(partition["parent_budget_envelope_id"])
-           and all(_int(partition[name], minimum=1) and partition[name] <= MAX_SAFE_INTEGER
-                   for name in ("allocated_usd_micros", "allocated_calls")), mismatch,
+           and all(_int(partition[name], minimum=minimum) and partition[name] <= MAX_SAFE_INTEGER
+                   for name, minimum in (("allocated_usd_micros", least_money), ("allocated_calls", 1))), mismatch,
            "the holder's grant carries no well-formed budget slice with a call limit")
     _check(lease["allocation"]["cap_usd_micros"] <= partition["allocated_usd_micros"]
            and lease["allocation"]["cap_calls"] <= partition["allocated_calls"], mismatch,
@@ -508,6 +577,9 @@ def _verify_grant(envelope: Any, lease: Mapping[str, Any], keys: list, lease_key
         raise _disproved(mismatch, "grant times are malformed") from None
     _check(earliest <= lease["not_before"] and lease["expires"] <= latest, mismatch,
            "lease outlives the grant it names")
+    if lease["type"] == LEASE_V3:
+        # Before the signer: a scope that does not permit the lease is a defect whoever signed the grant.
+        _check_grant_scope(edge.get("scope"), lease)
     message = canonical(edge)
     # The grant names its signer. Only that key is tried: a named signer that is not a pinned Keel key
     # (an organisation's own key, say) is not checked here and never falls back to Keel's keys. A
@@ -531,6 +603,106 @@ def _verify_grant(envelope: Any, lease: Mapping[str, Any], keys: list, lease_key
            "grant signature does not verify against the key it names")
 
 
+def _check_grant_scope(scope: Any, lease: Mapping[str, Any]) -> None:
+    """Lease v3: the grant's signed scope permits every tool, and holds no limit the site cannot apply.
+
+    keel-api, keel-sidecar and this verifier read the scope the same way. Text is compared exactly:
+    no case folding, trimming or aliases. A restriction nothing at the site applies is refused, never
+    ignored. ``purpose`` is allowed as a description; it is not compared with any call.
+    """
+
+    exceeded, unenforceable = "OFFLINE_LEASE_GRANT_SCOPE_EXCEEDED", "OFFLINE_LEASE_GRANT_SCOPE_UNENFORCEABLE"
+    _check(isinstance(scope, Mapping) and GRANT_SCOPE_FIELDS <= set(scope), exceeded,
+           "the grant's scope is missing or incomplete")
+    _check(set(scope) == GRANT_SCOPE_FIELDS, unenforceable, "the grant's scope has a field this version does not know")
+    verbs, classes, data = scope["action_verbs"], scope["action_classes"], scope["data_classes"]
+    resources, constraints = scope["resources"], scope["constraints"]
+    _check(all(type(names) is list and all(_text(name) for name in names) for names in (verbs, classes, data))
+           and isinstance(resources, Mapping) and isinstance(constraints, Mapping), exceeded,
+           "the grant's scope is malformed")
+    _check(MCP_TOOL_VERB in verbs, exceeded, f"the lease names MCP tools and the grant does not allow {MCP_TOOL_VERB}")
+    _check(MCP_TOOL_CLASS in classes, exceeded,
+           f"the lease names MCP tools and the grant does not allow action class {MCP_TOOL_CLASS}")
+    _check(set(resources) <= {"project_id"}, unenforceable,
+           "the grant restricts a resource the site cannot establish for a call")
+    if "project_id" in resources:
+        pattern = resources["project_id"]
+        _check(_text(pattern) and (lease["project"].startswith(pattern[:-1]) if pattern.endswith("*")
+                                   else pattern == lease["project"]), exceeded,
+               "the grant's project restriction does not cover the lease's project")
+    _check(not data, unenforceable, "the grant restricts data classes, which the site cannot establish for a call")
+    _check(set(constraints) <= DESCRIPTIVE_CONSTRAINTS | {TOOLS_CONSTRAINT}, unenforceable,
+           "the grant carries a constraint the site cannot apply")
+    _check(all(_text(value) for name, value in constraints.items() if name in DESCRIPTIVE_CONSTRAINTS), unenforceable,
+           "the grant carries a constraint that is not readable text")
+    if TOOLS_CONSTRAINT in constraints:
+        limits = read_tool_limits(constraints[TOOLS_CONSTRAINT])
+        _check(limits is not None, unenforceable, "the grant's tools limit is empty or malformed")
+        pins = lease["offline_policy"].get("pins")
+        _check(pins is not None, unenforceable,
+               "the grant limits tools and the lease does not say which connector each tool is on")
+        _check(all((pins[name]["connector"], name) in limits for name in lease["records"]), exceeded,
+               "the lease names a tool the grant does not list")
+        _check(all(tool_contract_allowed(limits[pins[name]["connector"], name], _pinned_contract(lease, name))
+                   for name in lease["records"]), exceeded,
+               "the lease pins a tool to another server or schema than the grant names, or gives it a price")
+
+
+def _pinned_contract(lease: Mapping[str, Any], record: str) -> dict[str, str] | None:
+    """The contract the lease pins a tool to. None when the lease gives the tool a price."""
+
+    price = lease["prices_usd_micros"].get(record)
+    if type(price) is not int or price != 0:
+        return None
+    pin = lease["offline_policy"]["pins"][record]
+    return tool_contract(destination=pin["destination"], schema_sha256=pin["schema_digest"])
+
+
+def _grant_tools(lease: Mapping[str, Any], edge: Any) -> ToolLimits | None:
+    """The grant's ``tools`` limit for replaying a v3 lease's calls. None means the grant does not limit tools.
+
+    ``edge`` is the grant's signed payload. It must be the one the lease names: a journal is never replayed
+    as if a grant that was not supplied set no limit.
+    """
+
+    if lease["type"] != LEASE_V3:
+        return None
+    if not isinstance(edge, Mapping) or digest(dict(edge)) != lease["edge_digest"]:
+        raise _insufficient("OFFLINE_JOURNAL_GRANT_REQUIRED",
+                            "a v3 lease's journal is checked against the grant the lease names, which was not supplied")
+    constraints = edge["scope"]["constraints"]
+    if TOOLS_CONSTRAINT not in constraints:
+        return None
+    limits = read_tool_limits(constraints[TOOLS_CONSTRAINT])
+    _check(limits is not None, "OFFLINE_LEASE_GRANT_SCOPE_UNENFORCEABLE", "the grant's tools limit is empty or malformed")
+    return limits
+
+
+def _outside_grant(lease: Mapping[str, Any], request: Mapping[str, Any], tools: ToolLimits | None) -> bool:
+    if tools is None:
+        return False
+    record = request["record"]
+    return not tool_call_allowed(
+        tools, lease["offline_policy"]["pins"][record]["connector"], record, _arguments(request),
+        _pinned_contract(lease, record))
+
+
+def repeats_an_argument(request: Mapping[str, Any]) -> bool:
+    """Do the call's readable arguments repeat a name, at any depth?
+
+    The rules read one of the two values and the tool receives the signed bytes, so it may act on the other.
+    """
+
+    repeated = False
+
+    def fields(pairs: list[tuple[str, Any]]) -> None:
+        nonlocal repeated
+        repeated = repeated or len({key for key, _ in pairs}) != len(pairs)
+
+    json.loads(decode(request["content"]).decode("utf-8"), object_pairs_hook=fields)
+    return repeated
+
+
 # --- offline.journal.v1 -------------------------------------------------------
 
 
@@ -548,7 +720,8 @@ def _arguments(request: Mapping[str, Any]) -> Any:
     raw = decode(request["content"])
     if len(raw) > MAX_ARGUMENT_BYTES:
         raise ValueError("tool arguments too large")
-    return json.loads(raw)
+    # UTF-8 without a byte-order mark, as the enforcer reads it. Given bytes, json.loads would also guess UTF-16.
+    return json.loads(raw.decode("utf-8"))
 
 
 def _arguments_valid(policy: Mapping[str, Any], request: Mapping[str, Any]) -> bool:
@@ -600,10 +773,21 @@ class RateHistory:
 
 
 def _replay(lease: Mapping[str, Any], request: Mapping[str, Any], lower: int,
-            allowed_upper: "RateHistory | Iterable[int]"):
+            allowed_upper: "RateHistory | Iterable[int]", tools: ToolLimits | None = None, *,
+            recorded: str | None = None):
+    """The answer the signed rules give. ``recorded`` is the reason the entry gives for a refusal.
+
+    A v2 journal may come from keel-enforcer 0.1.0, which read the last of two equal names and went on. That
+    answer stays valid for a v2 lease unless the entry says it refused the repeat.
+    """
+
     policy = lease["offline_policy"]
     if not _arguments_valid(policy, request):
         return "deny", None, "invalid_tool_arguments"
+    if (lease.get("type") != LEASE_V2 or recorded == "repeated_argument") and repeats_an_argument(request):
+        return "deny", None, "repeated_argument"
+    if _outside_grant(lease, request, tools):
+        return "deny", None, "outside_grant"
     history = allowed_upper if isinstance(allowed_upper, RateHistory) else RateHistory(allowed_upper)
     decision, rule = outcome(policy, request, _arguments(request),
                              lambda window: history.count(lower, window), profile=PRODUCT)
@@ -669,13 +853,16 @@ def _lease_decisions(lease: Mapping[str, Any], reports: list[Mapping[str, Any]])
 
 
 def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mapping[str, Any]],
-                  revocations: list[Any], issuer_keys: Iterable[Mapping[str, Any]] = ()) -> dict[str, Any]:
+                  revocations: list[Any], issuer_keys: Iterable[Mapping[str, Any]] = (),
+                  edge: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Walk one lease's journal. Raises ``Finding`` for a verdict other than supported.
 
-    ``issuer_keys`` are Keel's pinned Permit keys, for revocations signed after a key rotation.
+    ``issuer_keys`` are Keel's pinned Permit keys, for revocations signed after a key rotation. ``edge`` is
+    the signed payload of the grant the lease names. A v3 lease needs it.
     """
 
     issuer_keys = list(issuer_keys)
+    tools = _grant_tools(lease, edge)
 
     chain = _lease_decisions(lease, reports)
     issued = []
@@ -693,6 +880,7 @@ def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mappi
     spent = 0
     closed_at = None
     unchecked: list[int] = []
+    repeated: list[int] = []
     timing = dict.fromkeys(REVOCATION_TIMING, 0)
     sequence = 0
     while sequence + 1 in chain:
@@ -740,7 +928,7 @@ def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mappi
             _check(lower is not None and upper is not None and lease["not_before"] <= lower
                    and upper < lease["expires"], "OFFLINE_JOURNAL_TIME_OUTSIDE_LEASE",
                    f"entry {sequence} allows a call outside the lease's time")
-            expected, rule, _reason = _replay(lease, request, lower, allowed_upper)
+            expected, rule, _reason = _replay(lease, request, lower, allowed_upper, tools)
             _check(expected == "allow" and rule is not None and rule["index"] == decision.get("rule_index"),
                    "OFFLINE_JOURNAL_DECISION_NOT_GIVEN",
                    f"entry {sequence} allows a call the lease's policy does not allow")
@@ -762,6 +950,8 @@ def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mappi
             _check(type(request.get("id")) is str and request["id"] not in allowed_requests,
                    "OFFLINE_JOURNAL_REQUEST_REPEATED", f"entry {sequence} admits request {request.get('id')!r} again")
             allowed_requests.add(request["id"])
+            if repeats_an_argument(request):
+                repeated.append(sequence)
             allowed_upper.add(upper)
             if revoked_since is not None:
                 timing[_revocation_timing(lower, upper, revoked_since)] += 1
@@ -773,7 +963,8 @@ def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mappi
             elif reason in POLICY_REASONS:
                 _check(proof is not None and lower is not None, "OFFLINE_JOURNAL_DECISION_NOT_GIVEN",
                        f"entry {sequence} refuses on policy without a checkable request")
-                expected, rule, expected_reason = _replay(lease, request, lower, allowed_upper)
+                expected, rule, expected_reason = _replay(lease, request, lower, allowed_upper, tools,
+                                                          recorded=reason)
                 _check(expected == kind and expected_reason == reason
                        and (rule is None or rule["index"] == decision.get("rule_index")),
                        "OFFLINE_JOURNAL_DECISION_NOT_GIVEN",
@@ -814,6 +1005,8 @@ def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mappi
         "missing": _ranges(missing),
         "closed_at": closed_at,
         "unchecked": unchecked,
+        # Calls a v2 site allowed although their arguments repeat a name.
+        "repeated_arguments": repeated,
         "allows": sum(row["payload"]["decision"] == "allow" for row in chain.values()),
         "revocation_issued": revoked_since,
         "revocation_timing": timing,
@@ -1258,7 +1451,7 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
 
     for entry in entries:
         bundle = entry.get("bundle") if isinstance(entry, Mapping) else None
-        result = verify_lease_v2(bundle, keys) if isinstance(bundle, Mapping) else {
+        result = verify_lease(bundle, keys) if isinstance(bundle, Mapping) else {
             "verdict": "disproved", "reason_code": "OFFLINE_LEASE_MALFORMED", "message": "lease entry has no bundle"}
         lease = result.get("lease")
         lease_id = lease.get("id") if isinstance(lease, Mapping) else None
@@ -1301,7 +1494,8 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
         try:
             if not isinstance(revocations, list):
                 raise _disproved("OFFLINE_JOURNAL_REVOCATION_INVALID", "revocations must be a list")
-            walk = check_journal(lease, result["issuer_key"], own, revocations, keys)
+            walk = check_journal(lease, result["issuer_key"], own, revocations, keys,
+                                 bundle["edge"]["payload"])
         except Finding as finding:
             disputed.extend(own)
             journal_subjects.append(_subject(lease_id, finding.verdict, finding.code, finding.message,
@@ -1324,7 +1518,11 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
             timing_totals[name] += count
         timing_leases.append({"lease_id": lease_id, "revocation_issued": walk["revocation_issued"],
                               "allows": walk["allows"], **walk["revocation_timing"]})
-        journal_subjects.append(_subject(lease_id, *journal_verdict(walk), journal_evidence))
+        verdict, code, message = journal_verdict(walk)
+        if walk["repeated_arguments"]:
+            message += (f"; entries {walk['repeated_arguments']} allow calls whose arguments repeat a name: the rules "
+                        "read the last value, and the tool may have read another")
+        journal_subjects.append(_subject(lease_id, verdict, code, message, journal_evidence))
         leases.append((lease, lease_id, walk))
 
     if by_lease:
