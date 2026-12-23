@@ -265,6 +265,13 @@ def test_a_time_that_cannot_be_read_exactly_is_never_rounded(value, error):
         assert (found.value.verdict, found.value.code) == ("unverifiable_scope", "CONSERVATION_TIME_FORMAT")
 
 
+@pytest.mark.parametrize("text", [
+    f"{T}.5xZ", f"{T}.5.5Z", f"{T}.5x+00:00", "2026-12-22.0Z", "2026-12-22T12:00.5xZ", f"{T}.5"])
+def test_a_malformed_fraction_is_refused(text):
+    with pytest.raises(ValueError):
+        inspection.timestamp(text)
+
+
 def later(text: str, **delta) -> str:
     moment = datetime.fromisoformat(text.replace("Z", "+00:00")) + timedelta(**delta)
     return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")

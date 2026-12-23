@@ -67,7 +67,7 @@ def require(condition: bool, message: str) -> None:
 def six_digit_fraction(value: str) -> str:
     """Python 3.10 reads only three or six decimals. 3.11 reads any number and drops those past six."""
 
-    return re.sub(r"\.([0-9]+)", lambda part: "." + part[1][:6].ljust(6, "0"), value, count=1)
+    return re.sub(r"(?<=:[0-9]{2})\.([0-9]+)(?=[Z+-]|\Z)", lambda part: "." + part[1][:6].ljust(6, "0"), value, count=1)
 
 
 def timestamp(value: str) -> int:
