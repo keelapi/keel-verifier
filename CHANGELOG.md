@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.51.1 (unreleased candidate)
+## 3.51.1
 
 This replaces the 3.51.0 candidate, which was never published. The first four entries are what changed since then. They
 change only `authority.conservation.v1`, a claim no published version has.
