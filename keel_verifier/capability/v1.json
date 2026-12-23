@@ -168,7 +168,7 @@
     {
       "name": "authority.conservation.v1",
       "status": "implemented",
-      "description": "For one expected root grant, joins the reviewed terms and issuance of every grant below it, scope, time, call and money limits down the chain, lease v3 bundles, journals, holds and every signed ledger row, up to a head that answers the verifier's own challenge. Online spending and other lease formats are reported as unsupported.",
+      "description": "For one expected root grant, joins the reviewed terms and issuance of every grant below it, scope, time, call and money limits down the chain, lease v3 bundles, journals, holds and every signed ledger row, up to a head that answers the verifier's own challenge. Online spending needs signed decision records. A v2 lease is also held to its grant's scope and calls; other lease formats are not supported.",
       "depends_on_semantics": [],
       "semantics_resolution": "verifier implementation; a permit specification is not yet released",
       "verdicts": [

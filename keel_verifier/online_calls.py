@@ -288,7 +288,9 @@ def unused_slices(body: Mapping[str, Any], supply: _Supply, slices: Mapping[str,
     was opened: a charge on it is still refused, because no lease and no signed decision accounts for it.
     """
 
-    for name, (row, part) in _entries(body["budget_allocation_events"]).items():  # a parent slice opens before the ones carved from it
+    # A parent slice opens before the ones carved from it. The ledger verifier accepts the rows in any order.
+    openings = sorted(_entries(body["budget_allocation_events"]).items(), key=lambda entry: entry[1][0]["seq"])
+    for name, (row, part) in openings:
         parent = part.get("parent_allocation_id")
         if name in slices or (parent is not None and parent not in slices):
             continue

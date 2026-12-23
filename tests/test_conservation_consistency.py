@@ -190,6 +190,14 @@ def test_a_lease_gap_does_not_hide_a_contradiction_in_the_decision_records(tmp_p
     assert found == BAD, message
 
 
+@pytest.mark.parametrize("shares", [1, 2])
+def test_the_order_of_the_ledger_rows_in_the_export_does_not_matter(shares, tmp_path, capsys):
+    tree = tco._online_only(calls=0, shares=shares)
+    tree.document["budget_allocation_events"].reverse()
+    found, message, _ = answer(tree, tmp_path, capsys)
+    assert found == GOOD, message
+
+
 def test_keys_that_cannot_check_the_grants_are_a_gap(tmp_path, capsys):
     for keys in ({**tco._authority_keys(), "project_id": OTHER}, {**tco._authority_keys(), "keys": []}):
         with pytest.MonkeyPatch.context() as patch:

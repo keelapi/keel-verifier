@@ -143,3 +143,26 @@ def test_both_versions_keep_the_delegate_title(profile, selector, registry) -> N
         "semantic_binding"
     ]
     assert resolve_permit_presentation(binding)["customer_title"] == "AI Permit-to-Delegate"
+
+
+def test_v27_refuses_the_fact_profile_its_selector_does_not_name() -> None:
+    facts = {
+        "version": "keel.delegate_exact_facts.v1",
+        "fact_profile_id": V1_PROFILE,
+        "action": "agent.delegate",
+        "parent_principal_id": "11111111-1111-4111-8111-111111111111",
+        "intended_child_reference_commitment": {"method": "keel.salted_sha256_jcs.v1", "digest": "sha256:" + "a" * 64},
+        "delegated_actions": ["payment.execute"],
+        "delegated_resources": ["account:test"],
+        "delegated_endpoints": ["https://api.example.test"],
+        "maximum_depth": 0,
+        "maximum_uses": 1,
+        "expires_at": "2026-12-23T00:00:00.000000Z",
+        "required_identity_assurance": "A2",
+        "request_digest": "sha256:" + "b" * 64,
+    }
+    jsonschema.Draft202012Validator(_json("schemas/delegate-exact-facts-v1.schema.json")).validate(facts)
+    selected = exact._claim_map(_adjudicate(_body(facts, profile=V1_PROFILE, selector="v26.json", registry="v23.json")))
+    assert selected["permit.type.v1"].verdict == "supported", selected["permit.type.v1"]
+    other = exact._claim_map(_adjudicate(_body(facts, profile=V1_PROFILE)))["permit.type.v1"]
+    assert (other.verdict, other.reason_code) == ("disproved", "PERMIT_TYPE_FACT_PROFILE_MISMATCH")
