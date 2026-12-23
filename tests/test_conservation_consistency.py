@@ -191,7 +191,6 @@ def test_a_lease_gap_does_not_hide_a_contradiction_in_the_decision_records(tmp_p
 
 
 def test_keys_that_cannot_check_the_grants_are_a_gap(tmp_path, capsys):
-    tree = leased()
     for keys in ({**tco._authority_keys(), "project_id": OTHER}, {**tco._authority_keys(), "keys": []}):
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(tco, "_authority_keys", lambda keys=keys: keys)
