@@ -518,7 +518,7 @@
     "keel_verifier/grant_budget.py": "3da559d81cbf21a54f9f3afad69659e7b3e9cdbaec4cd34ba252a13b96190ba4",
     "keel_verifier/grant_tools.py": "025587b2a41e3cee9220765723ad2aaf67de6fd532aab291fdeee33d023732f7",
     "keel_verifier/human_artifact.py": "350da5fac1d355875a7570cdc07d385046653549e6608935b791ba0ff233647c",
-    "keel_verifier/inspection.py": "4f44c493b56eac75dda785c01a55ecd3bf8716aa55560bf9706db35449e4446d",
+    "keel_verifier/inspection.py": "c6fd8355b54b3b941fa3857ba51ef7d78be43affdfb5061059d1f9c3b4cd8777",
     "keel_verifier/inspection_offline.py": "9cc9e443e602215fba21ab718e22dcf178a889218f89499bb59b421cf90b0284",
     "keel_verifier/install_diagnostics.py": "b7559943f7c8d2c184326b8a5399dbf5881bd3c74929567969409a6e7db386ee",
     "keel_verifier/keys/keel_checkpoint.pub.json": "4b22dcfd53e591dba8a6d6546099c50f1019e8f714234316fb8bbeae560bbd8a",
@@ -543,7 +543,7 @@
     "keel_verifier/standing_approval.py": "e59a96f39463e418a75d9ade97077ebb52202ab50e578f99f7dcac50cc8aea69",
     "keel_verifier/step_up.py": "5191a240550500675ec83c26b19415179cd25590f0499157c6b6dcf41d37b626",
     "keel_verifier/verdicts.py": "18f9cf14a8f744cd40e26ea99fab24d08d1699c9880daa4a6d06bd431a66a8e1",
-    "keel_verifier/verifier.py": "85e7c963d429a0dff602efd2ed46a9b8aa7f93cc82345b988f74c437adebe5d0",
+    "keel_verifier/verifier.py": "6afb04f2c660c2fd326823dc0465a2608a570b0ff7ffcdfad3eee19246677a38",
     "keel_verifier/verifier_output_render.py": "af29253b764dce39d8c2a04a25155eca63ad2524437040fdd248d891196424f6",
     "keel_verifier/work_chain.py": "b7880c50f7e306c00d61830e9c93c3b71da3d1c4659e472261077c1cb49b1f64",
     "keel_verifier/work_chain_v2.py": "74f29bf29bcafade9c08879484ddb5fe4edc2a1badf7119d933d096cae05d097"

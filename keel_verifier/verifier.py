@@ -106,6 +106,7 @@ from keel_verifier.verdicts import (
     verifier_version,
 )
 from keel_verifier.grant_tools import read_tool_limits, tool_limits_subset
+from keel_verifier.inspection import six_digit_fraction
 from keel_verifier.semantics import (
     CLAIM_SEMANTICS,
     CLOSURE_FORMAT_V2_ID,
@@ -4943,7 +4944,7 @@ def _authority_instant(value: Any) -> datetime | None:
         r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?(Z|[+-]\d\d:\d\d)", value
     ):
         return None
-    return _parse_iso_or_none(value)
+    return _parse_iso_or_none(six_digit_fraction(value))
 
 
 def _authority_same_time(left: Any, right: Any) -> bool:

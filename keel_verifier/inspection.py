@@ -6,6 +6,7 @@ import base64
 import binascii
 import hashlib
 import json
+import re
 from collections import Counter
 from datetime import datetime
 from typing import Any
@@ -63,8 +64,14 @@ def require(condition: bool, message: str) -> None:
         raise ValueError(message)
 
 
+def six_digit_fraction(value: str) -> str:
+    """Python 3.10 reads only three or six decimals. 3.11 reads any number and drops those past six."""
+
+    return re.sub(r"\.([0-9]+)", lambda part: "." + part[1][:6].ljust(6, "0"), value, count=1)
+
+
 def timestamp(value: str) -> int:
-    date = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    date = datetime.fromisoformat(six_digit_fraction(value.replace("Z", "+00:00")))
     require(date.utcoffset() is not None, "edge timestamp lacks offset")
     return int(date.timestamp() * 1000)
 
