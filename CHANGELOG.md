@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.51.2
+
+- Refresh the bundled certificate revocation lists (CRLs) used to check RFC 3161 timestamps. Two DigiCert snapshots are added: Assured ID Root CA number 871 and Trusted Root G4 number 784. The bundle now covers DigiCert timestamps made before 2027-01-06T16:40:26Z; 3.51.1 covers them up to 2026-12-31T23:47:20Z. A timestamp made after the bundle's coverage is reported as not validated (`not_validated_revocation_snapshot_stale`), never as valid, so install this version to check newer timestamps.
+- Nothing is removed or rewritten: the 70 snapshots and 6 certificates of 3.51.1 are unchanged, and timestamps that verified before still verify. No claim, verdict, reason code or output field changes.
+- The test fixture of live DigiCert and GlobalSign receipts is regenerated.
+
 ## 3.51.1
 
 This replaces the 3.51.0 candidate, which was never published. The first four entries are what changed since then. They

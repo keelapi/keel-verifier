@@ -19981,7 +19981,7 @@ TSA_TRUST_BUNDLE_V1_PATH = (
     / "tsa_trust_bundle_v1.json"
 )
 TSA_TRUST_BUNDLE_V1_HASH = (
-    "sha256:5369875089a65b4f72b54f35f6dee790accbf8ea44631e17848da5b1c7d0fa24"
+    "sha256:aeacb370cb478557cd93c4cc8056e56af7cf6acf4add5b563d16679b173c25d8"
 )
 
 

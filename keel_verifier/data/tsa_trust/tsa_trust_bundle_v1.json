@@ -308,6 +308,18 @@
       "source_url": "http://crl3.digicert.com/DigiCertAssuredIDRootCA.crl"
     },
     {
+      "crl_number": "871",
+      "issuer": "CN=DigiCert Assured ID Root CA,OU=www.digicert.com,O=DigiCert Inc,C=US",
+      "kind": "crl",
+      "last_update": "2026-12-17T23:47:20Z",
+      "next_update": "2027-01-07T23:47:20Z",
+      "path": "digicert/crl_history/assured_id_root_ca/20261217T234720Z.crl.pem",
+      "provider": "digicert",
+      "series": "digicert/assured_id_root_ca",
+      "sha256": "sha256:200b6a16a6b5a00b4f4a534394a409785fd263d22392d47346f7f9e5a2a52853",
+      "source_url": "http://crl3.digicert.com/DigiCertAssuredIDRootCA.crl"
+    },
+    {
       "crl_number": "61",
       "issuer": "CN=DigiCert Trusted G4 TimeStamping RSA4096 SHA256 2025 CA1,O=DigiCert\\, Inc.,C=US",
       "kind": "crl",
@@ -812,6 +824,18 @@
       "source_url": "http://crl3.digicert.com/DigiCertTrustedRootG4.crl"
     },
     {
+      "crl_number": "784",
+      "issuer": "CN=DigiCert Trusted Root G4,OU=www.digicert.com,O=DigiCert Inc,C=US",
+      "kind": "crl",
+      "last_update": "2026-12-18T17:42:35Z",
+      "next_update": "2027-01-08T17:42:35Z",
+      "path": "digicert/crl_history/trusted_root_g4/20261218T174235Z.crl.pem",
+      "provider": "digicert",
+      "series": "digicert/trusted_root_g4",
+      "sha256": "sha256:9ac6373611bb01d7e3c04f576d00c03048bee2ca39fa9129d2b7aefab23761ab",
+      "source_url": "http://crl3.digicert.com/DigiCertTrustedRootG4.crl"
+    },
+    {
       "crl_number": "2",
       "issuer": "CN=GlobalSign Offline R45 Timestamping CA 2025,O=GlobalSign nv-sa,C=BE",
       "kind": "crl",
@@ -908,12 +932,12 @@
       "source_url": "http://crl.globalsign.com/timestamprootr45.crl"
     }
   ],
-  "generated_at": "2026-12-17T17:26:05Z",
+  "generated_at": "2026-12-23T17:26:30Z",
   "id": "keel.tsa_trust_bundle.v1",
   "validation": {
     "crl_history": "Append-only. Each CRL series keeps every snapshot ever shipped under <provider>/crl_history/<series>/<thisUpdate>.crl.pem; a refresh adds snapshots and never removes or rewrites one. Every snapshot is signature-verified against the vendored issuer certificate on admission and again at load.",
     "crl_refresh_guard": "CI must append a fresh snapshot to every CRL series before the earliest newest-snapshot next_update enters the configured guard window.",
-    "crl_refresh_required_before": "2026-12-31T23:47:20Z",
+    "crl_refresh_required_before": "2027-01-06T16:40:26Z",
     "crl_selection_rule": "Snapshots are selected per receipt, not per release: any snapshot of the issuer's series whose thisUpdate..nextUpdate window covers genTime establishes coverage, and all of the series' snapshots are checked for revocation. No covering snapshot fails closed with stale_crl_reason_code.",
     "revocation_rule": "For each non-root certificate in the resolved chain, every bundled CRL snapshot issued by that certificate's issuer is consulted: a revokedCertificates entry with revocationDate or invalidityDate at or before genTime invalidates the TSA chain, and at least one of those snapshots must cover genTime (thisUpdate <= genTime < nextUpdate).",
     "stale_crl_reason_code": "not_validated_revocation_snapshot_stale",
