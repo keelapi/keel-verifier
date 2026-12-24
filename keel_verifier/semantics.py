@@ -284,6 +284,7 @@ BUILTIN_CLAIMS = frozenset({
     "offline.lease.v1",
     "offline.journal.v1",
     "offline.accounting.v1",
+    "offline.execution.v1",
     "offline.observation.v1",
     "authority.budget_attenuation.v1",
     "authority.conservation.v1",

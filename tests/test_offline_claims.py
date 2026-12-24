@@ -24,8 +24,15 @@ def _keys():
 
 
 def _verify(document, tmp_path):
+    """Verify the export with Keel's receipts in it, as keel-api writes one."""
+
     source = fx.write_manifest(tmp_path)
+    document = fx.witnessed(document)
     return offline.verify_offline_export(document, issuer_keys=_keys(), key_manifest_source=str(source))
+
+
+# These journals carry no receiver records, so whether their calls ran is not known.
+JOURNALED = {**dict.fromkeys(offline.CLAIMS, "supported"), "offline.execution.v1": "insufficient_evidence"}
 
 
 def _claims(result):
@@ -445,7 +452,7 @@ def test_file_anchor_skips_counter_and_labels_are_reported(tmp_path):
             ledger.settle(entry)
     ledger.spend(f"offline-lease:{fx.LEASE_ID}:unreported", 0, 3)
     claims = _claims(_verify(fx.export([bundle], [journal], ledger), tmp_path))
-    assert {name: claim["verdict"] for name, claim in claims.items()} == dict.fromkeys(offline.CLAIMS, "supported")
+    assert {name: claim["verdict"] for name, claim in claims.items()} == JOURNALED
     state = claims["offline.journal.v1"]["epistemic_state"]
     assert state["anchor_file"] == "1" and state["anchor_tpm"] == "0"
     assert state["decided_after_revocation"] == "0"
@@ -473,7 +480,7 @@ def test_decision_after_keel_revoked_is_charged_and_counted(tmp_path):
 def test_closed_lease_supports_all_three_claims(tmp_path):
     bundle, journal, ledger = fx.closed_scenario()
     result = _verify(fx.export([bundle], [journal], ledger), tmp_path)
-    assert {claim["name"]: claim["verdict"] for claim in result["claims"]} == dict.fromkeys(offline.CLAIMS, "supported")
+    assert {claim["name"]: claim["verdict"] for claim in result["claims"]} == JOURNALED
     detail, = result["leases"]
     assert detail["state"] == "closed"
     assert detail["settled"] == {"usd_micros": 0, "calls": 2}
@@ -608,7 +615,7 @@ def test_file_mode_close_charges_the_remainder(tmp_path):
     bundle, journal, ledger = fx.closed_scenario(anchor="file")
     assert bundle["lease"]["payload"]["anchor"] == "file"
     result = _verify(fx.export([bundle], [journal], ledger), tmp_path)
-    assert {claim["name"]: claim["verdict"] for claim in result["claims"]} == dict.fromkeys(offline.CLAIMS, "supported")
+    assert {claim["name"]: claim["verdict"] for claim in result["claims"]} == JOURNALED
     detail, = result["leases"]
     assert detail["state"] == "closed_remainder_charged"
     assert detail["settled"] == {"usd_micros": 0, "calls": 2}
@@ -682,7 +689,7 @@ def test_offline_vectors_are_reproducible_and_pinned():
     assert sorted(path.name for path in VECTORS.iterdir()) == sorted(built)
     for name, data in built.items():
         assert (VECTORS / name).read_bytes() == data, f"{name} drifted; run python tests/offline_vectors.py"
-    for index in ("digests.json", "digests_v3.json"):
+    for index in ("digests.json", "digests_v3.json", "digests_witness.json"):
         for name, expected in json.loads((VECTORS / index).read_text())["files"].items():
             assert hashlib.sha256((VECTORS / name).read_bytes()).hexdigest() == expected
     # Released with 3.50.0 and copied by keel-sidecar. Lease v3 changes none of it.
@@ -791,15 +798,118 @@ def test_ledger_claim_unchanged_with_hold_and_release_entries(tmp_path):
     assert first[0].to_dict()["verdict"] == "supported"
 
 
+# --- Keel's receipts and the receiver's records (F-07) ------------------------
+
+
+def _vector_result(case, manifest, tmp_path):
+    source = tmp_path / "keel-keys.json"
+    source.write_text(json.dumps(manifest), encoding="utf-8")
+    return offline.verify_offline_export(case["export"], issuer_keys=manifest["keys"], key_manifest_source=str(source))
+
+
+@pytest.mark.parametrize("name", ["witness", "execution"])
+def test_witness_vectors(name, tmp_path):
+    file = json.loads((VECTORS / f"{name}.json").read_text())
+    for case in file["cases"]:
+        result = _vector_result(case, file["issuer_manifest"], tmp_path)
+        expected = dict(case["expected"])
+        calls = expected.pop("calls", None)
+        [subject] = _claims(result)[file["claim"]]["subjects"]
+        assert {key: subject[key] for key in expected} == expected, (case["name"], subject)
+        if calls is not None:
+            assert result["execution"] == [{"lease_id": fx.LEASE_ID, **calls}], case["name"]
+
+
+@pytest.mark.parametrize("name", ["pins", "rotation", "revocation_timing"])
+def test_vectors_from_before_receipts_are_unwitnessed_as_written(name, tmp_path):
+    file = json.loads((VECTORS / f"{name}.json").read_text())
+    changed = 0
+    for case in file["cases"]:
+        [subject] = _claims(_vector_result(case, file["issuer_manifest"], tmp_path))["offline.journal.v1"]["subjects"]
+        assert subject["verdict"] != "supported"
+        changed += subject["reason_code"] == "OFFLINE_JOURNAL_UNWITNESSED"
+    assert changed
+
+
+def test_unwitnessed_message_names_the_entries(tmp_path):
+    bundle, journal, ledger = fx.closed_scenario()
+    document = fx.export([bundle], [journal], ledger)
+    for receipts, text in (([], "entries 1 to 4;"), ([fx.collection_receipt(journal.entries[2])], "entry 4;")):
+        document["offline_leases"][0]["receipts"] = receipts
+        source = str(fx.write_manifest(tmp_path))
+        result = offline.verify_offline_export(document, issuer_keys=_keys(), key_manifest_source=source)
+        assert text in _claims(result)["offline.journal.v1"]["message"]
+        assert _claims(result)["offline.accounting.v1"]["verdict"] == "supported"  # the charges are still joined
+
+
+def test_journal_without_calls_needs_keels_receipt(tmp_path):
+    # Nothing but the revocation is what a holder of the enforcer key would write to hide every call.
+    bundle = fx.lease_bundle()
+    journal = fx.Journal(bundle["lease"]["payload"])
+    journal.install_revocation(at=T + 40_000)
+    document = fx.export([bundle], [journal], fx.Ledger())
+    source = str(fx.write_manifest(tmp_path))
+    claim = _claims(offline.verify_offline_export(document, issuer_keys=_keys(), key_manifest_source=source))[
+        "offline.execution.v1"]
+    assert (claim["verdict"], claim["reason_code"]) == ("insufficient_evidence", "OFFLINE_EXECUTION_NO_CALLS_SHOWN")
+    assert _claims(_verify(document, tmp_path))["offline.execution.v1"]["verdict"] == "supported"
+
+
+def test_ingest_checks_do_not_ask_for_receipts():
+    # keel-api runs these two on each upload, before it signs a receipt.
+    bundle, journal, _ = fx.closed_scenario()
+    walk = offline.check_journal(bundle["lease"]["payload"], fx.public("issuer"), journal.entries, journal.revocations)
+    assert offline.journal_verdict(walk)[:2] == ("supported", "OFFLINE_JOURNAL_CLOSED")
+
+
+@pytest.mark.parametrize("change", [
+    {"status": "compromised", "compromised_at": fx.iso(T)},
+    {"status": "revoked", "revoked_at": fx.iso(T + 90_000_000)},
+    {"compromised_at": fx.iso(T)},  # still "active"
+    {"revoked_at": fx.iso(T + 90_000_000)},
+])
+def test_receipt_from_a_withdrawn_key_proves_nothing_either_way(change):
+    # The receipt has no time, so nothing says it was signed before the key was withdrawn, or after.
+    bundle, journal, _ = fx.closed_scenario()
+    lease = bundle["lease"]["payload"]
+    walk = offline.check_journal(lease, fx.public("issuer"), journal.entries, journal.revocations)
+    receipts = [fx.collection_receipt(journal.entries[-1], signer="issuer_next", named="issuer_next")]
+    entry = fx.manifest("issuer_next")["keys"][0]
+    assert offline.check_collection_receipts(receipts, lease, fx.public("issuer"), [entry], walk) == 4
+    withdrawn = [dict(entry, **change)]
+    assert offline.check_collection_receipts(receipts, lease, fx.public("issuer"), withdrawn, walk) == 0
+    # Nor can whoever took the key disprove an honest journal with it.
+    conflict = [fx.collection_receipt(journal.entries[-1], signer="issuer_next", named="issuer_next", sequence=9)]
+    assert offline.check_collection_receipts(conflict, lease, fx.public("issuer"), withdrawn, walk) == 0
+    # The same for the lease's own key, in a receipt that names none.
+    unnamed = [fx.collection_receipt(journal.entries[-1], named=None)]
+    own = [dict(fx.manifest()["keys"][0], **change)]
+    assert offline.check_collection_receipts(unnamed, lease, fx.public("issuer"), own, walk) == 0
+    # One the key did not sign is still a false receipt.
+    forged = [fx.collection_receipt(journal.entries[-1], signer="other", named="issuer_next")]
+    with pytest.raises(offline.Finding) as caught:
+        offline.check_collection_receipts(forged, lease, fx.public("issuer"), withdrawn, walk)
+    assert (caught.value.verdict, caught.value.code) == ("disproved", "OFFLINE_JOURNAL_RECEIPT_INVALID")
+
+
+def test_dropped_call_that_keel_charged_stays_disproved_in_accounting(tmp_path):
+    case = next(case for case in offline_vectors.witness()["cases"] if case["name"] == "one_allow_dropped_file")
+    _bundle, _journal, ledger = fx.closed_scenario(anchor="file")
+    claims = _claims(_vector_result({"export": {**case["export"], **ledger.document()}}, fx.manifest(), tmp_path))
+    assert claims["offline.accounting.v1"]["reason_code"] == "OFFLINE_ACCOUNTING_CHARGE_WITHOUT_ENTRY"
+    assert claims["offline.execution.v1"]["reason_code"] == "OFFLINE_EXECUTION_JOURNAL_UNVERIFIED"
+
+
 # --- Command line -------------------------------------------------------------
 
 
 def test_offline_cli(tmp_path, capsys):
     from keel_verifier.cli import main
 
-    bundle, journal, ledger = fx.closed_scenario()
+    bundle, journal, ledger = fx.closed_scenario(answered=True)
     path = tmp_path / "export.json"
-    path.write_text(json.dumps(fx.export([bundle], [journal], ledger)), encoding="utf-8")
+    document = fx.witnessed(fx.export([bundle], [journal], ledger))
+    path.write_text(json.dumps(document), encoding="utf-8")
     manifest = fx.write_manifest(tmp_path)
 
     assert main(["offline", str(path), "--key-manifest", str(manifest)]) == 0
@@ -816,7 +926,7 @@ def test_offline_cli(tmp_path, capsys):
     assert main(["offline", str(path), "--key-manifest", str(manifest)]) == 2
     capsys.readouterr()
 
-    wrapped = {"body": deepcopy(fx.export([bundle], [journal], ledger))}
+    wrapped = {"body": document}
     path.write_text(json.dumps(wrapped), encoding="utf-8")
     assert main(["offline", str(path), "--key-manifest", str(manifest)]) == 0
 
@@ -1237,7 +1347,7 @@ def test_overlapping_allows_do_not_change_the_verdicts(tmp_path):
     case = next(case for case in json.loads((VECTORS / "revocation_timing.json").read_text())["cases"]
                 if case["name"] == "interval_contains_issue_time")
     result = _verify(case["export"], tmp_path)
-    assert {claim["name"]: claim["verdict"] for claim in result["claims"]} == dict.fromkeys(offline.CLAIMS, "supported")
+    assert {claim["name"]: claim["verdict"] for claim in result["claims"]} == JOURNALED
     assert result["revocation_timing"]["totals"]["overlaps_revocation"] == 1
     assert _claims(result)["offline.journal.v1"]["epistemic_state"]["decided_after_revocation"] == "0"
 
@@ -1255,7 +1365,7 @@ def test_revocation_timing_without_a_time():
 def test_pin_vectors(case, tmp_path):
     result = _verify(case["export"], tmp_path)
     got = {}
-    for claim in result["claims"]:
+    for claim in result["claims"][:3]:  # the vectors are from before offline.execution.v1
         [subject] = claim["subjects"]
         got[claim["name"]] = [subject["verdict"], subject["reason_code"]]
     assert got == case["expected"]
@@ -1267,10 +1377,10 @@ def test_rotation_vectors(case, tmp_path):
     manifest = json.loads((VECTORS / "rotation.json").read_text())["issuer_manifest"]
     source = tmp_path / "keel-keys.json"
     source.write_text(json.dumps(manifest), encoding="utf-8")
-    result = offline.verify_offline_export(case["export"], issuer_keys=manifest["keys"],
+    result = offline.verify_offline_export(fx.witnessed(case["export"], signer="issuer_next"), issuer_keys=manifest["keys"],
                                            key_manifest_source=str(source))
     got = {}
-    for claim in result["claims"]:
+    for claim in result["claims"][:3]:  # the vectors are from before offline.execution.v1
         [subject] = claim["subjects"]
         got[claim["name"]] = [subject["verdict"], subject["reason_code"]]
     assert got == case["expected"]
@@ -1417,9 +1527,9 @@ def test_offline_cli_reads_the_key_manifest_url_once(tmp_path, capsys, monkeypat
     from keel_verifier import verifier as verifier_module
     from keel_verifier.cli import main
 
-    bundle, journal, ledger = fx.closed_scenario()
+    bundle, journal, ledger = fx.closed_scenario(answered=True)
     path = tmp_path / "export.json"
-    path.write_text(json.dumps(fx.export([bundle], [journal], ledger)), encoding="utf-8")
+    path.write_text(json.dumps(fx.witnessed(fx.export([bundle], [journal], ledger))), encoding="utf-8")
     manifest = fx.write_manifest(tmp_path)
     url = "https://keys.example.test/keel-keys.json"
     real = verifier_module._load_key_manifest

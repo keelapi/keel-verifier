@@ -6,6 +6,10 @@ signed, hash-chained ``inspection.decision.v1`` entry. On reconnect Keel turns
 each allowed entry into one signed ``partition_spend`` entry in its budget
 ledger. This module checks all three offline, from Keel's public keys alone.
 
+Whoever holds the enforcer key can write any journal, so the export is also held to
+two other signers: Keel, whose collection receipts show which entries it had received,
+and the receiver, whose records in the journal say what became of the calls.
+
 It reuses the rehearsal primitives in ``inspection.py`` (envelopes, request
 digests, holder proofs), the policy replay in ``inspection_offline.py`` under its
 ``product`` profile, and the signed ledger replay in ``verifier.py``. None of
@@ -13,7 +17,8 @@ their released verdicts change.
 
 What these claims do not show: a journal is the site's own signed word. It shows
 what the enforcer key signed, not that the site was honest or that a call's
-effect happened.
+effect happened. A key holder can still leave a call out before the first upload, and
+leave out the receiver's records.
 """
 
 from __future__ import annotations
@@ -62,7 +67,12 @@ ISSUER_PURPOSE = "permit_binding_signing"
 LEASE_CLAIM = "offline.lease.v1"
 JOURNAL_CLAIM = "offline.journal.v1"
 ACCOUNTING_CLAIM = "offline.accounting.v1"
-CLAIMS = (LEASE_CLAIM, JOURNAL_CLAIM, ACCOUNTING_CLAIM)
+EXECUTION_CLAIM = "offline.execution.v1"
+CLAIMS = (LEASE_CLAIM, JOURNAL_CLAIM, ACCOUNTING_CLAIM, EXECUTION_CLAIM)
+COLLECTION = "inspection.collection.v1"  # Keel's receipt for a journal upload
+SERVICE_RECEIPT = "inspection.service_receipt.v1"  # the receiver's answer to one delivery
+RESOLUTION = "inspection.receiver_resolution.v1"  # an operator's word on a call whose outcome was unknown
+RECEIVER_STATE = "inspection.receiver_state.v1"  # what the receiver holds for the lease
 LEDGER_CLAIM = "budget.partition_ledger.v2"
 MAX_SEQUENCE = 100_000
 MAX_LEASE_MILLIS = 24 * 3_600_000  # D4: the hard ceiling on a lease's life
@@ -183,13 +193,14 @@ def issuer_keys_from_manifest(source: str) -> list[dict[str, Any]]:
     ]
 
 
-def _issuer_key(issuer_keys: Iterable[Mapping[str, Any]], key_id: Any, at: int) -> str | None:
+def _issuer_key(issuer_keys: Iterable[Mapping[str, Any]], key_id: Any, at: int | None) -> str | None:
     """The one pinned Keel Permit key named ``key_id`` that was active at ``at``, or None.
 
     The key is resolved by its id only: a record that names a key no trusted entry has never
     falls back to another key. The entry must be for Keel's Permit signing purpose, Ed25519
     (an entry that states another algorithm is not used), active and not revoked or
-    compromised at ``at``, and unique.
+    compromised at ``at``, and unique. ``at`` is None for a record that carries no time: the validity
+    window is then not checked, and a key marked revoked or compromised is refused.
     """
 
     from .verifier import _select_pinned_trust_key
@@ -199,7 +210,7 @@ def _issuer_key(issuer_keys: Iterable[Mapping[str, Any]], key_id: Any, at: int) 
     entries = [dict(entry) for entry in issuer_keys
                if entry.get("key_id") == key_id and entry.get("algorithm", "ed25519") == "ed25519"]
     key, _error = _select_pinned_trust_key(
-        entries, key_id=key_id, purpose=ISSUER_PURPOSE, signing_time=_millis(at),
+        entries, key_id=key_id, purpose=ISSUER_PURPOSE, signing_time=None if at is None else _millis(at),
     )
     if not key:
         return None
@@ -1053,6 +1064,208 @@ def journal_verdict(walk: Mapping[str, Any]) -> tuple[str, str, str]:
             f"journal of {walk['highest']} entries is unbroken and ends with the installed revocation")
 
 
+def _withdrawn(entry: Mapping[str, Any]) -> bool:
+    """The manifest says this key was revoked or compromised, at whatever time."""
+
+    return (entry.get("status") in {"revoked", "compromised"}
+            or any(entry.get(name) is not None for name in ("revoked_at", "compromised_at")))
+
+
+def check_collection_receipts(receipts: Any, lease: Mapping[str, Any], issuer_key: str,
+                              issuer_keys: Iterable[Mapping[str, Any]], walk: Mapping[str, Any]) -> int:
+    """The highest journal entry Keel acknowledged, or 0. Raises ``Finding`` for a receipt the journal contradicts.
+
+    ``receipts`` are the ``inspection.collection.v1`` envelopes of one lease. Each names the last entry Keel
+    held (``sequence``) and that entry's digest (``head``), which through the chain fixes every entry before it.
+
+    A receipt carries no time. When its key was later revoked or compromised, nothing says which came first:
+    the receipt must still verify, and is then left out. It neither supports the journal nor contradicts it.
+    """
+
+    invalid = "OFFLINE_JOURNAL_RECEIPT_INVALID"
+    _check(isinstance(receipts, list), invalid, "receipts must be a list")
+    issuer_keys = list(issuer_keys)
+    withdrawn = {entry.get("key_id") for entry in issuer_keys if _withdrawn(entry)}
+    lease_key_withdrawn = any(_withdrawn(entry) and entry.get("public_key") == "ed25519:" + issuer_key
+                              for entry in issuer_keys)
+    unmarked = [{**entry, "status": "active", "revoked_at": None, "compromised_at": None} if _withdrawn(entry)
+                else entry for entry in issuer_keys]
+    witnessed = 0
+    for number, envelope in enumerate(receipts, 1):
+        try:
+            # As for a revocation: a receipt that names a key is checked against that pinned key, one that
+            # names none against the lease's own issuer key.
+            named = "issuer_key_id" in envelope["payload"]
+            key = _issuer_key(unmarked, envelope["payload"]["issuer_key_id"], None) if named else issuer_key
+            if key is None:
+                raise ValueError("it names no pinned Keel key")
+            receipt = signed_payload(dict(envelope), key, COLLECTION)
+        except (*_MALFORMED, InvalidSignature) as exc:
+            raise _disproved(invalid, f"collection receipt {number} is not signed by Keel: "
+                             f"{str(exc) or type(exc).__name__}") from None
+        sequence, head = receipt.get("sequence"), receipt.get("head")
+        _check(receipt.get("lease_id") == lease["id"], invalid, f"collection receipt {number} is for another lease")
+        _check(_int(sequence, minimum=1) and _text(head), invalid,
+               f"collection receipt {number} names no entry and head")
+        if envelope["payload"]["issuer_key_id"] in withdrawn if named else lease_key_withdrawn:
+            continue
+        _check(sequence <= walk["highest"], "OFFLINE_JOURNAL_RECEIPT_CONFLICT",
+               f"Keel received entry {sequence}, and the journal ends at entry {walk['highest']}")
+        if sequence not in walk["chain"]:
+            continue  # a gap, which is its own verdict
+        _check(digest(walk["chain"][sequence]) == head, "OFFLINE_JOURNAL_RECEIPT_CONFLICT",
+               f"entry {sequence} is not the entry Keel received")
+        witnessed = max(witnessed, sequence)
+    return witnessed
+
+
+def witnessed_verdict(walk: Mapping[str, Any], witnessed: int) -> tuple[str, str, str]:
+    """``journal_verdict``, supported only when Keel acknowledged the journal up to its last entry."""
+
+    verdict, code, message = journal_verdict(walk)
+    if verdict != "supported":
+        return verdict, code, message
+    if witnessed < walk["highest"]:
+        first, last = witnessed + 1, walk["highest"]
+        return ("insufficient_evidence", "OFFLINE_JOURNAL_UNWITNESSED",
+                "the journal is unbroken, but Keel has not acknowledged "
+                f"{f'entry {last}' if first == last else f'entries {first} to {last}'}; "
+                "whoever holds the enforcer key could have written them (a receipt signed by a key since revoked or "
+                "compromised does not count)")
+    return verdict, code, (f"{message}, and Keel signed a receipt for its last entry (the receipt carries no time, so "
+                           "the validity window of the key that signed it was not checked)")
+
+
+# --- offline.execution.v1 -----------------------------------------------------
+
+
+# What the receiver answers when it did not forward the call, now or before. Its other refusals
+# (blocked, duplicate, conflict, invalid, superseded, state_missing) can follow a delivery that ran.
+NOT_FORWARDED = frozenset({"deadline", "destination_mismatch", "exhausted", "policy_refused", "revoked",
+                           "stale_sequence"})
+
+
+def check_execution(lease: Mapping[str, Any], walk: Mapping[str, Any]) -> dict[str, Any]:
+    """Hold the receiver's records in a checked journal to its allow entries. Raises ``Finding`` for a contradiction.
+
+    Only the unbroken start of the journal is read: past a gap, the entry a record answers may be a missing one.
+    Returns the allow entries by what the receiver said of them, as sequences.
+    """
+
+    invalid, unjournaled = "OFFLINE_EXECUTION_RECORD_INVALID", "OFFLINE_EXECUTION_CALL_NOT_JOURNALED"
+    allows: dict[str, dict[str, Any]] = {}  # request id -> its allow entry; check_journal admits an id once
+    said: dict[int, str] = {}
+    refused: set[int] = set()  # allow entries the receiver says it did not forward
+    order = unknown = 0
+
+    def answered(record: Mapping[str, Any]) -> dict[str, Any] | None:
+        entry = allows.get(record["id"])
+        if entry is None or record["digest"] != entry["request_digest"]:
+            return None
+        # Receivers before these fields leave them out.
+        return entry if all(record[name] == entry[name] for name in ("sequence", "decision_digest")
+                            if name in record) else None
+
+    for sequence in range(1, walk["contiguous"] + 1):
+        envelope = walk["chain"][sequence]
+        decision = envelope["payload"]
+        records = decision.get("receiver_records", [])
+        _check(isinstance(records, list), invalid, f"receiver_records of entry {sequence} is not a list")
+        for signed in records:
+            payload = signed.get("payload") if isinstance(signed, Mapping) else None
+            kind = payload.get("type") if isinstance(payload, Mapping) else None
+            _check(_text(kind), invalid, f"entry {sequence} carries a receiver record without a type")
+            if kind not in {SERVICE_RECEIPT, RESOLUTION, RECEIVER_STATE}:
+                unknown += 1
+                continue
+            try:
+                record = signed_payload(dict(signed), lease["service_key"], kind)
+            except (*_MALFORMED, InvalidSignature):
+                raise _disproved(invalid, f"entry {sequence} carries a {kind} the lease's receiver key did not "
+                                 "sign") from None
+            _check(record.get("lease_id") == lease["id"], invalid, f"entry {sequence} carries a {kind} for another lease")
+            if kind == RECEIVER_STATE:
+                used, highest = record.get("used"), record.get("highest_sequence", 0)
+                _check(_int(used) and _int(highest) and type(record.get("pending")) is str, invalid,
+                       f"entry {sequence} carries a malformed {kind}")
+                taken, possible = used + bool(record["pending"]), len(allows) - len(refused)
+                _check(taken <= possible, unjournaled,
+                       f"at entry {sequence} the receiver had taken {taken} calls and the journal allows {possible}"
+                       + (f", without the {len(refused)} it says it did not forward" if refused else ""))
+                forwarded = {entry["sequence"] for entry in allows.values()} - refused
+                _check(highest == 0 or highest in forwarded, unjournaled,
+                       f"at entry {sequence} the receiver had taken a call for entry {highest}, which the journal does "
+                       "not show as one")
+                continue
+            _check(type(record.get("id")) is str and type(record.get("digest")) is str and _int(record.get("order")),
+                   invalid, f"entry {sequence} carries a malformed {kind}")
+            entry = answered(record)
+            if kind == RESOLUTION:
+                # The receiver had this call pending, so it had taken it.
+                _check(entry is not None, unjournaled,
+                       f"at entry {sequence} an operator resolved call {record['id']!r}, which no earlier entry allows")
+                refused.discard(entry["sequence"])
+                if said.get(entry["sequence"]) != "run":
+                    said[entry["sequence"]] = "operator"
+                continue
+            disposition = record.get("disposition")
+            _check(_text(disposition), invalid, f"entry {sequence} carries a malformed {kind}")
+            if disposition != "invalid":  # refused before the receiver's state was read: order is 0
+                # A receiver whose state was lost says state_missing and counts from the start again.
+                _check(record["order"] > order or disposition == "state_missing", "OFFLINE_EXECUTION_ORDER",
+                       f"entry {sequence} carries receiver receipt {record['order']} after receipt {order}")
+                order = record["order"]
+            if disposition in {"committed", "tool_refused"}:
+                _check(entry is not None, unjournaled,
+                       f"at entry {sequence} the receiver reports call {record['id']!r} as {disposition}, and no "
+                       "earlier entry allows that call")
+            if entry is None:
+                continue
+            if disposition in {"committed", "tool_refused"}:
+                refused.discard(entry["sequence"])
+            elif disposition in NOT_FORWARDED and said.get(entry["sequence"]) is None:
+                refused.add(entry["sequence"])
+            if disposition == "committed":
+                said[entry["sequence"]] = "run"
+            elif (disposition == "tool_refused" or disposition in NOT_FORWARDED) \
+                    and said.get(entry["sequence"]) != "run":
+                said[entry["sequence"]] = "not_run"
+        if decision["decision"] == "allow":
+            allows[decision["request"]["id"]] = {"sequence": sequence, "decision_digest": digest(envelope),
+                                                 "request_digest": decision["request_digest"]}
+    sequences = [entry["sequence"] for entry in allows.values()]
+    return {
+        "allows": len(sequences),
+        "confirmed_run": [number for number in sequences if said.get(number) == "run"],
+        "confirmed_not_run": [number for number in sequences if said.get(number) == "not_run"],
+        "resolved_by_operator": [number for number in sequences if said.get(number) == "operator"],
+        "without_receipt": [number for number in sequences if number not in said],
+        "unknown_records": unknown,
+    }
+
+
+def execution_verdict(walk: Mapping[str, Any], calls: Mapping[str, Any], *, complete: bool) -> tuple[str, str, str]:
+    """``complete``: offline.journal.v1 is supported. It decides only a journal that shows no calls at all."""
+
+    counts = (f"of {calls['allows']} allowed calls the receiver confirms {len(calls['confirmed_run'])} run and "
+              f"{len(calls['confirmed_not_run'])} not run")
+    if walk["missing"]:
+        return ("insufficient_evidence", "OFFLINE_EXECUTION_JOURNAL_INCOMPLETE",
+                f"the journal has a gap after entry {walk['contiguous']}; before it, {counts}")
+    open_calls = []
+    if calls["resolved_by_operator"]:
+        open_calls.append(f"entries {calls['resolved_by_operator']} rest on an operator's word")
+    if calls["without_receipt"]:
+        open_calls.append(f"entries {calls['without_receipt']} have no receipt that settles them, which does not "
+                          "show that nothing ran")
+    if open_calls:
+        return "insufficient_evidence", "OFFLINE_EXECUTION_UNCONFIRMED", f"{counts}; {'; '.join(open_calls)}"
+    if not calls["allows"] and not complete:
+        return ("insufficient_evidence", "OFFLINE_EXECUTION_NO_CALLS_SHOWN",
+                "the journal allows no call, and it is not established that the journal is complete")
+    return "supported", "OFFLINE_EXECUTION_CONFIRMED", counts
+
+
 # --- offline.accounting.v1 ----------------------------------------------------
 
 
@@ -1395,11 +1608,11 @@ def _body(document: Mapping[str, Any]) -> Mapping[str, Any]:
 
 def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[Mapping[str, Any]],
                           key_manifest_source: str | None) -> dict[str, Any]:
-    """Adjudicate the three offline claims for one export.
+    """Adjudicate the four offline claims for one export.
 
     ``issuer_keys`` are Keel's Permit signing keys. ``key_manifest_source`` is
     the same trust root as a path or URL, used by the signed ledger replay.
-    Returns ``{"claims": [...], "leases": [...], "totals": {...}}``.
+    Returns ``{"claims": [...], "leases": [...], "totals": {...}, "execution": [...]}``.
     """
 
     from .verifier import _adjudicate_budget_partition_ledger_v2
@@ -1416,8 +1629,9 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
         empty = ("insufficient_evidence", "OFFLINE_LEASES_MISSING", "export carries no offline leases")
         return {"claims": [_claim(name, [], evidence, verdict=empty[0], code=empty[1], message=empty[2]).to_dict()
                            for name, evidence in ((LEASE_CLAIM, lease_evidence), (JOURNAL_CLAIM, journal_evidence),
-                                                  (ACCOUNTING_CLAIM, accounting_evidence))],
-                "leases": [], "totals": {},
+                                                  (ACCOUNTING_CLAIM, accounting_evidence),
+                                                  (EXECUTION_CLAIM, journal_evidence))],
+                "leases": [], "totals": {}, "execution": [],
                 "revocation_timing": {"leases": [], "totals": dict.fromkeys(REVOCATION_TIMING, 0)}}
 
     ledger_claims = _adjudicate_budget_partition_ledger_v2(body, key_manifest_source=key_manifest_source)
@@ -1430,6 +1644,7 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
     project = (body.get("budget_partition_ledger_head") or {}).get("project_id")
 
     lease_subjects, journal_subjects, accounting_subjects, details = [], [], [], []
+    execution_subjects, execution = [], []
     labels = {"tpm": 0, "file": 0}
     timing_totals = dict.fromkeys(REVOCATION_TIMING, 0)
     timing_leases: list[dict[str, Any]] = []
@@ -1449,6 +1664,8 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
         journal_subjects.append(_subject(None, "disproved", "OFFLINE_JOURNAL_MALFORMED",
                                          f"{unattributed} journal reports name no lease", journal_evidence))
 
+    journal_unverified = ("insufficient_evidence", "OFFLINE_EXECUTION_JOURNAL_UNVERIFIED",
+                          "the journal did not verify, so its receiver's records cannot be checked")
     for entry in entries:
         bundle = entry.get("bundle") if isinstance(entry, Mapping) else None
         result = verify_lease(bundle, keys) if isinstance(bundle, Mapping) else {
@@ -1487,6 +1704,9 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
                                                 "OFFLINE_ACCOUNTING_LEASE_UNVERIFIED",
                                                 "the lease did not verify, so its charges cannot be joined",
                                                 accounting_evidence))
+            execution_subjects.append(_subject(lease_id, "insufficient_evidence", "OFFLINE_EXECUTION_LEASE_UNVERIFIED",
+                                               "the lease did not verify, so its receiver's records cannot be checked",
+                                               journal_evidence))
             continue
         labels[lease["anchor"]] += 1
         revocations = entry.get("revocations", [])
@@ -1496,6 +1716,7 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
                 raise _disproved("OFFLINE_JOURNAL_REVOCATION_INVALID", "revocations must be a list")
             walk = check_journal(lease, result["issuer_key"], own, revocations, keys,
                                  bundle["edge"]["payload"])
+            witnessed = check_collection_receipts(entry.get("receipts", []), lease, result["issuer_key"], keys, walk)
         except Finding as finding:
             disputed.extend(own)
             journal_subjects.append(_subject(lease_id, finding.verdict, finding.code, finding.message,
@@ -1504,6 +1725,7 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
                                                 "OFFLINE_ACCOUNTING_JOURNAL_UNVERIFIED",
                                                 "the journal did not verify, so its charges cannot be joined",
                                                 accounting_evidence))
+            execution_subjects.append(_subject(lease_id, *journal_unverified, journal_evidence))
             continue
         except (*_MALFORMED, InvalidSignature) as exc:
             disputed.extend(own)
@@ -1513,17 +1735,25 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
                                                 "OFFLINE_ACCOUNTING_JOURNAL_UNVERIFIED",
                                                 "the journal did not verify, so its charges cannot be joined",
                                                 accounting_evidence))
+            execution_subjects.append(_subject(lease_id, *journal_unverified, journal_evidence))
             continue
         for name, count in walk["revocation_timing"].items():
             timing_totals[name] += count
         timing_leases.append({"lease_id": lease_id, "revocation_issued": walk["revocation_issued"],
                               "allows": walk["allows"], **walk["revocation_timing"]})
-        verdict, code, message = journal_verdict(walk)
+        verdict, code, message = witnessed_verdict(walk, witnessed)
         if walk["repeated_arguments"]:
             message += (f"; entries {walk['repeated_arguments']} allow calls whose arguments repeat a name: the rules "
                         "read the last value, and the tool may have read another")
         journal_subjects.append(_subject(lease_id, verdict, code, message, journal_evidence))
         leases.append((lease, lease_id, walk))
+        try:
+            calls = check_execution(lease, walk)
+            verdict, code, message = execution_verdict(walk, calls, complete=verdict == "supported")
+            execution.append({"lease_id": lease_id, **calls})
+        except Finding as finding:
+            verdict, code, message = finding.verdict, finding.code, finding.message
+        execution_subjects.append(_subject(lease_id, verdict, code, message, journal_evidence))
 
     if by_lease:
         journal_subjects.append(_subject(None, "disproved", "OFFLINE_JOURNAL_UNKNOWN_LEASE",
@@ -1605,9 +1835,13 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
         _claim(LEASE_CLAIM, lease_subjects, lease_evidence),
         _claim(JOURNAL_CLAIM, journal_subjects, journal_evidence, journal_state),
         _claim(ACCOUNTING_CLAIM, accounting_subjects, accounting_evidence, accounting_state or None),
+        _claim(EXECUTION_CLAIM, execution_subjects, journal_evidence, {
+            name: str(sum(len(row[name]) for row in execution))
+            for name in ("confirmed_run", "confirmed_not_run", "resolved_by_operator", "without_receipt")}
+               | {"unknown_records": str(sum(row["unknown_records"] for row in execution))}),
     ]
     return {"claims": [claim.to_dict() for claim in claims], "ledger": ledger, "leases": details, "totals": totals,
-            "revocation_timing": {"leases": timing_leases, "totals": timing_totals}}
+            "execution": execution, "revocation_timing": {"leases": timing_leases, "totals": timing_totals}}
 
 
 def _check_slice(lease: Mapping[str, Any], events: list[Mapping[str, Any]]) -> None:

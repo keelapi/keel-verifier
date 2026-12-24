@@ -816,6 +816,264 @@ def rotation() -> dict:
     }
 
 
+def _site_export(bundle: dict, journal: fx.Journal, receipts=None) -> dict:
+    """The lease and journal only. ``receipts`` None leaves the field out, as a site's own export does."""
+
+    entry = {"bundle": bundle, "revocations": journal.revocations}
+    if receipts is not None:
+        entry["receipts"] = receipts
+    return {"project_id": fx.PROJECT, "offline_leases": [entry], "offline_decisions": journal.entries}
+
+
+def _rewritten(lease: dict, honest: fx.Journal, edit) -> fx.Journal:
+    """A second journal for the lease, signed with the same enforcer key and closed by the same revocation."""
+
+    journal = fx.Journal(lease)
+    edit(journal)
+    [revoke] = journal.revocations = honest.revocations
+    journal._append({"decision": "policy", "reason": "revocation_installed", "revocation": revoke,
+                     "lower_time": T + 40_000, "upper_time": T + 40_500})
+    return journal
+
+
+def _read_orders(journal: fx.Journal) -> dict:
+    return journal.allow("database.rows.read", {"table": "orders", "row_limit": 10}, at=T + 10_000)
+
+
+def _padded(journal: fx.Journal) -> None:
+    _read_orders(journal)
+    for at in (T + 20_000, T + 30_000):
+        journal.refuse("deny", "policy_denied", "database.rows.read", {"table": "orders", "row_limit": 80}, at=at,
+                       rule_index=1)
+
+
+def witness() -> dict:
+    """offline.journal.v1 against the receipts Keel signed for the uploads."""
+
+    closed, unwitnessed = ("supported", "OFFLINE_JOURNAL_CLOSED"), ("insufficient_evidence", "OFFLINE_JOURNAL_UNWITNESSED")
+    invalid, conflict = (("disproved", f"OFFLINE_JOURNAL_RECEIPT_{kind}") for kind in ("INVALID", "CONFLICT"))
+    receipt = fx.collection_receipt
+    bundle, honest, _ledger = fx.closed_scenario(anchor="file")
+    lease, last = bundle["lease"]["payload"], honest.entries[-1]
+    cases = []
+
+    def add(name, note, receipts, expected, *, journal=honest, bundle=bundle):
+        cases.append({"name": name, "note": note, "export": _site_export(bundle, journal, receipts),
+                      "expected": {"verdict": expected[0], "reason_code": expected[1]}})
+
+    add("receipt_for_last_entry", "Keel received the whole journal", [receipt(last)], closed)
+    add("receipts_of_two_uploads", "one receipt for each upload, the last for the last entry",
+        [receipt(honest.entries[1]), receipt(last)], closed)
+    add("receipt_for_entry_before_last", "Keel received entries 1 to 3 of 4", [receipt(honest.entries[2])], unwitnessed)
+    add("no_receipts", "an empty list", [], unwitnessed)
+    add("receipts_left_out", "a site-only export", None, unwitnessed)
+    add("receipt_head_differs", "Keel received another entry 4", [receipt(last, head="0" * 64)], conflict)
+    add("receipt_above_last_entry", "Keel received a fifth entry", [receipt(last, sequence=5)], conflict)
+    add("receipt_from_unknown_key", "signed by a key that is not in the manifest, and naming it",
+        [receipt(last, signer="other", named="other")], invalid)
+    add("receipt_from_rotated_in_key", "signed after a rotation by issuer_next, and naming it",
+        [receipt(last, signer="issuer_next", named="issuer_next")], closed)
+    add("receipt_from_rotated_in_key_unnamed", "signed by issuer_next without naming it",
+        [receipt(last, signer="issuer_next", named=None)], invalid)
+    add("receipt_from_lease_key_unnamed", "names no key, signed by the lease's own issuer key",
+        [receipt(last, named=None)], closed)
+    add("receipt_names_one_key_signed_by_another", "names issuer_next, signed by issuer",
+        [receipt(last, named="issuer_next")], invalid)
+    add("receipt_signed_by_the_enforcer", "the site signs its own receipt and names Keel's key",
+        [receipt(last, signer="enforcer")], invalid)
+    add("receipt_for_another_lease", "lease_id is another lease's",
+        [receipt(last, lease_id="7a1d0c2e-0000-4000-8000-0000000000f9")], invalid)
+    add("one_bad_receipt_beside_a_good_one", "a receipt that does not verify is never skipped",
+        [receipt(last), receipt(last, signer="other", named="other")], invalid)
+    add("receipts_not_a_list", "receipts is an object", {}, invalid)
+    add("open_journal_with_receipt", "the journal has no end marker; the receipt does not change that",
+        [receipt(honest.entries[2])], ("insufficient_evidence", "OFFLINE_JOURNAL_TAIL_UNKNOWN"),
+        journal=_first(honest, 3))
+    for anchor in ("file", "tpm"):
+        bundle_, honest_, _ledger = fx.closed_scenario(anchor=anchor)
+        lease_, held = bundle_["lease"]["payload"], [receipt(honest_.entries[-1])]
+        for name, note, edit in (
+                ("one_allow_dropped", "E1: the second allow is left out and the journal closed again", _read_orders),
+                ("every_call_dropped", "E1b: nothing but the revocation", lambda journal: None),
+                ("allow_replaced", "the second allow becomes a refusal, so the length is the honest one", _padded)):
+            journal = _rewritten(lease_, honest_, edit)
+            add(f"{name}_{anchor}", f"{note}; with Keel's receipt for the honest journal", held, conflict,
+                journal=journal, bundle=bundle_)
+    add("one_allow_dropped_no_receipt", "E1 without the receipt: nothing shows the rewrite, so it is not supported",
+        None, unwitnessed, journal=_rewritten(lease, honest, _read_orders))
+    return {
+        "note": "offline_leases[].receipts are the inspection.collection.v1 envelopes Keel signed for this lease's "
+                "uploads: sequence is the last entry Keel held and head its digest. A receipt with issuer_key_id is "
+                "checked against that manifest key, one without against the lease's own issuer key. A receipt "
+                "carries no time, so the key's validity window is not checked.",
+        "claim": "offline.journal.v1",
+        "issuer_manifest": fx.rotated_manifest(ROTATED_AT),
+        "cases": cases,
+    }
+
+
+def _first(journal: fx.Journal, count: int) -> fx.Journal:
+    out = fx.Journal(journal.lease)
+    out.entries, out.revocations = journal.entries[:count], journal.revocations
+    return out
+
+
+def _execution_case(name: str, note: str, expected: tuple[str, str], write, *, counts: dict | None = None,
+                    close: bool = True, leave_out: int | None = None) -> dict:
+    """``write(journal, first, second)`` adds the receiver's records after two allowed calls."""
+
+    bundle = fx.lease_bundle(fx.lease_payload(anchor="file"))
+    journal = fx.Journal(bundle["lease"]["payload"])
+    first = _read_orders(journal)
+    second = journal.allow("ticket.create", {"title": "restock"}, at=T + 20_000)
+    write(journal, first, second)
+    if close:
+        journal.install_revocation(at=T + 40_000)
+    if leave_out is not None:
+        del journal.entries[leave_out - 1]
+    expected_out: dict = {"verdict": expected[0], "reason_code": expected[1]}
+    if counts is not None:
+        expected_out["calls"] = {"allows": 2, "confirmed_run": [], "confirmed_not_run": [], "resolved_by_operator": [],
+                                 "without_receipt": [], "unknown_records": 0, **counts}
+    return {"name": name, "note": note, "export": _site_export(bundle, journal), "expected": expected_out}
+
+
+def execution() -> dict:
+    """offline.execution.v1: the receiver's records in a journal, held to its allow entries."""
+
+    confirmed = ("supported", "OFFLINE_EXECUTION_CONFIRMED")
+    unconfirmed = ("insufficient_evidence", "OFFLINE_EXECUTION_UNCONFIRMED")
+    invalid, unjournaled, disorder = (("disproved", f"OFFLINE_EXECUTION_{kind}") for kind in (
+        "RECORD_INVALID", "CALL_NOT_JOURNALED", "ORDER"))
+    other_lease = "7a1d0c2e-0000-4000-8000-0000000000f9"
+    before = ("sequence", "decision_digest")  # fields older receivers leave out
+
+    def both(journal, first, second, **changes):
+        journal.answer(first, **changes)
+        journal.answer(second, **changes)
+
+    def also(act):
+        """Both calls answered, and then ``act``."""
+
+        return lambda journal, first, second: (both(journal, first, second), act(journal, first, second))
+
+    def refused_entry(journal):
+        journal.refuse("deny", "receiver_blocked", "database.rows.read", {"table": "orders", "row_limit": 10}, at=T + 30_000)
+
+    def unlisted(journal, first, second):
+        """A call the enforcer key admitted for entry 3, which the journal shows as a refusal."""
+
+        ghost = fx.Journal(journal.lease)
+        ghost.entries = list(journal.entries)
+        return ghost.allow("database.rows.read", {"table": "orders", "row_limit": 10}, at=T + 25_000,
+                           request_id="ghost")
+
+    def resolved(journal, first, second):
+        journal.resolve(first)
+        journal.answer(second)
+
+    def restarted(journal, first, second):
+        both(journal, first, second)
+        journal.order = 0
+        journal.answer(second, "state_missing", revision=0)
+
+    run = {"confirmed_run": [1, 2]}
+    case = _execution_case
+    return {
+        "note": "receiver_records of a journal entry are envelopes signed by the lease's service_key, inside the "
+                "signed entry. Two calls are allowed at entries 1 and 2.",
+        "claim": "offline.execution.v1",
+        "issuer_manifest": fx.manifest(),
+        "cases": [
+            case("every_call_answered", "a receipt for each call", confirmed, both, counts=run),
+            case("tool_refused_and_not_forwarded", "the tool refused one call, the receiver the other", confirmed,
+                 lambda journal, first, second: (journal.answer(first, "tool_refused"),
+                                                 journal.answer(second, "stale_sequence", revision=0)),
+                 counts={"confirmed_not_run": [1, 2]}),
+            case("receipts_from_older_receiver", "no sequence or decision_digest: matched on id and digest", confirmed,
+                 lambda *of: both(*of, without=before), counts=run),
+            case("honest_receiver_state", "the receiver's count is the journal's", confirmed,
+                 also(lambda journal, *_: journal.state(used=2, highest_sequence=2)), counts=run),
+            case("unknown_record_type", "ignored and counted", confirmed,
+                 also(lambda journal, *_: journal.waiting.append(
+                     fx.sign("other", {"type": "inspection.receiver_note.v1"}))),
+                 counts={**run, "unknown_records": 1}),
+            case("receipt_without_order", "an invalid delivery is answered with order 0 and no entry", confirmed,
+                 also(lambda journal, first, _second: journal.answer(
+                     first, "invalid", order=0, revision=0, digest="", without=before)), counts=run),
+            case("receiver_state_lost", "a receiver with a new state says state_missing and counts from 1", confirmed,
+                 restarted, counts=run),
+            case("journal_without_records", "a journal from before the receiver's records", unconfirmed,
+                 lambda *_: None, counts={"without_receipt": [1, 2]}),
+            case("last_call_of_open_journal", "the receipt of the last call waits for the next entry", unconfirmed,
+                 lambda journal, first, _second: (journal.answer(first), refused_entry(journal)), close=False,
+                 counts={"confirmed_run": [1], "without_receipt": [2]}),
+            case("call_resolved_by_operator", "a person's word does not confirm a call", unconfirmed, resolved,
+                 counts={"confirmed_run": [2], "resolved_by_operator": [1]}),
+            case("duplicate_does_not_settle", "duplicate says the call was seen before, not what became of it",
+                 unconfirmed, lambda journal, first, second: (journal.answer(first, "duplicate"), journal.answer(second)),
+                 counts={"confirmed_run": [2], "without_receipt": [1]}),
+            case("journal_with_a_gap", "entry 2 is missing: the receipt for it is not a contradiction",
+                 ("insufficient_evidence", "OFFLINE_EXECUTION_JOURNAL_INCOMPLETE"), both, leave_out=2),
+            case("receipt_without_allow_entry", "a call ran that the journal shows as a refusal", unjournaled,
+                 lambda journal, first, second: (both(journal, first, second),
+                                                 journal.answer(unlisted(journal, first, second)),
+                                                 refused_entry(journal))),
+            case("older_receipt_without_allow_entry", "the same from a receiver without sequence and decision_digest",
+                 unjournaled, lambda journal, first, second: (
+                     both(journal, first, second), journal.answer(unlisted(journal, first, second), without=before),
+                     refused_entry(journal))),
+            case("tool_refused_without_allow_entry", "the tool was reached, and the journal does not show it",
+                 unjournaled, lambda journal, first, second: (
+                     both(journal, first, second), journal.answer(unlisted(journal, first, second), "tool_refused"),
+                     refused_entry(journal))),
+            case("decision_digest_of_another_entry", "the receipt for call 1 names entry 2's digest", unjournaled,
+                 lambda journal, first, second: journal.answer(first, decision_digest=inspection.digest(second))),
+            case("sequence_of_another_entry", "the receipt for call 1 names entry 2", unjournaled,
+                 lambda journal, first, _second: journal.answer(first, sequence=2)),
+            case("request_digest_differs", "the receipt names call 1 with other contents", unjournaled,
+                 lambda journal, first, _second: journal.answer(first, digest="0" * 64)),
+            case("receipt_before_its_entry", "entry 3 carries a receipt for the call it allows itself", unjournaled,
+                 lambda journal, first, second: (
+                     journal.answer(unlisted(journal, first, second), without=before),
+                     journal.allow("database.rows.read", {"table": "orders", "row_limit": 10}, at=T + 25_000,
+                                   request_id="ghost"))),
+            case("resolution_without_allow_entry", "an operator resolved a call the journal does not show", unjournaled,
+                 lambda journal, first, second: journal.resolve(unlisted(journal, first, second))),
+            case("state_counts_more_calls", "the receiver took three calls and the journal allows two", unjournaled,
+                 also(lambda journal, *_: journal.state(used=3, highest_sequence=2))),
+            case("state_counts_a_pending_call", "two calls used and a third pending", unjournaled,
+                 also(lambda journal, *_: journal.state(used=2, pending="ghost", highest_sequence=2))),
+            case("state_names_a_later_entry", "the receiver took a call for entry 4 before entry 3 was written",
+                 unjournaled, also(lambda journal, *_: journal.state(used=2, highest_sequence=4))),
+            case("state_names_the_carrying_entry", "the receiver took a call for entry 3 before entry 3 was written",
+                 unjournaled, also(lambda journal, *_: journal.state(used=2, highest_sequence=3))),
+            case("state_names_a_refusal", "the receiver took a call for entry 3, which the journal shows as a refusal",
+                 unjournaled, lambda journal, first, second: (
+                     both(journal, first, second), refused_entry(journal), journal.state(used=2, highest_sequence=3))),
+            case("state_counts_a_call_it_did_not_forward", "it took two calls and says it did not forward one of the "
+                 "two the journal allows", unjournaled,
+                 lambda journal, first, second: (journal.answer(first), journal.answer(second, "deadline"),
+                                                 journal.state(used=2, highest_sequence=1))),
+            case("honest_state_after_a_refusal", "it took one call and did not forward the other", confirmed,
+                 lambda journal, first, second: (journal.answer(first), journal.answer(second, "deadline"),
+                                                 journal.state(used=1, highest_sequence=1)),
+                 counts={"confirmed_run": [1], "confirmed_not_run": [2]}),
+            case("record_signed_by_enforcer", "the enforcer writes its own receipt", invalid,
+                 lambda journal, first, _second: journal.answer(first, signer="enforcer")),
+            case("record_for_another_lease", "the receipt names another lease", invalid,
+                 lambda journal, first, _second: journal.answer(first, lease_id=other_lease)),
+            case("records_not_a_list", "receiver_records is an object", invalid,
+                 lambda journal, *_: journal._append({
+                     "decision": "deny", "reason": "untrusted_time", "restart": True, "receiver_records": {}})),
+            case("record_without_type", "the record's payload is empty", invalid,
+                 lambda journal, *_: journal.waiting.append(fx.sign("service", {}))),
+            case("order_does_not_rise", "two receipts with one order", disorder,
+                 lambda journal, first, second: (journal.answer(first), journal.answer(second, order=1))),
+        ],
+    }
+
+
 def keys() -> dict:
     return {"note": "Test keys only. Each private key is the seed byte repeated 32 times.",
             "keys": {name: {"seed_byte": seed, "public_key": fx.public(name), "key_id": fx.key_id(name)}
@@ -840,6 +1098,14 @@ def build() -> dict[str, bytes]:
     files["digests_v3.json"] = render({
         "description": "Shared lease v3 vectors. Pin this file's digest; it pins the others.",
         "files": {"leases_v3.json": hashlib.sha256(files["leases_v3.json"]).hexdigest()},
+    })
+    # So do Keel's receipts and the receiver's records.
+    late = {"witness.json": render(witness()), "execution.json": render(execution())}
+    files |= late
+    files["digests_witness.json"] = render({
+        "description": "Shared vectors for Keel's receipts and the receiver's records. Pin this file's digest; "
+                       "it pins the others.",
+        "files": {name: hashlib.sha256(data).hexdigest() for name, data in sorted(late.items())},
     })
     return files
 
