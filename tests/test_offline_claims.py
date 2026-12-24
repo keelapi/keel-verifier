@@ -862,17 +862,33 @@ def test_ingest_checks_do_not_ask_for_receipts():
     assert offline.journal_verdict(walk)[:2] == ("supported", "OFFLINE_JOURNAL_CLOSED")
 
 
-def test_receipt_from_a_compromised_key_is_refused():
-    # The receipt has no time, so nothing says it was signed before the compromise.
+@pytest.mark.parametrize("change", [
+    {"status": "compromised", "compromised_at": fx.iso(T)},
+    {"status": "revoked", "revoked_at": fx.iso(T + 90_000_000)},
+    {"compromised_at": fx.iso(T)},  # still "active"
+    {"revoked_at": fx.iso(T + 90_000_000)},
+])
+def test_receipt_from_a_withdrawn_key_proves_nothing_either_way(change):
+    # The receipt has no time, so nothing says it was signed before the key was withdrawn, or after.
     bundle, journal, _ = fx.closed_scenario()
     lease = bundle["lease"]["payload"]
     walk = offline.check_journal(lease, fx.public("issuer"), journal.entries, journal.revocations)
     receipts = [fx.collection_receipt(journal.entries[-1], signer="issuer_next", named="issuer_next")]
     entry = fx.manifest("issuer_next")["keys"][0]
     assert offline.check_collection_receipts(receipts, lease, fx.public("issuer"), [entry], walk) == 4
+    withdrawn = [dict(entry, **change)]
+    assert offline.check_collection_receipts(receipts, lease, fx.public("issuer"), withdrawn, walk) == 0
+    # Nor can whoever took the key disprove an honest journal with it.
+    conflict = [fx.collection_receipt(journal.entries[-1], signer="issuer_next", named="issuer_next", sequence=9)]
+    assert offline.check_collection_receipts(conflict, lease, fx.public("issuer"), withdrawn, walk) == 0
+    # The same for the lease's own key, in a receipt that names none.
+    unnamed = [fx.collection_receipt(journal.entries[-1], named=None)]
+    own = [dict(fx.manifest()["keys"][0], **change)]
+    assert offline.check_collection_receipts(unnamed, lease, fx.public("issuer"), own, walk) == 0
+    # One the key did not sign is still a false receipt.
+    forged = [fx.collection_receipt(journal.entries[-1], signer="other", named="issuer_next")]
     with pytest.raises(offline.Finding) as caught:
-        offline.check_collection_receipts(receipts, lease, fx.public("issuer"),
-                                          [dict(entry, status="compromised", compromised_at=fx.iso(T))], walk)
+        offline.check_collection_receipts(forged, lease, fx.public("issuer"), withdrawn, walk)
     assert (caught.value.verdict, caught.value.code) == ("disproved", "OFFLINE_JOURNAL_RECEIPT_INVALID")
 
 

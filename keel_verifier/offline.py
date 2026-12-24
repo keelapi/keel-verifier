@@ -1064,24 +1064,39 @@ def journal_verdict(walk: Mapping[str, Any]) -> tuple[str, str, str]:
             f"journal of {walk['highest']} entries is unbroken and ends with the installed revocation")
 
 
+def _withdrawn(entry: Mapping[str, Any]) -> bool:
+    """The manifest says this key was revoked or compromised, at whatever time."""
+
+    return (entry.get("status") in {"revoked", "compromised"}
+            or any(entry.get(name) is not None for name in ("revoked_at", "compromised_at")))
+
+
 def check_collection_receipts(receipts: Any, lease: Mapping[str, Any], issuer_key: str,
                               issuer_keys: Iterable[Mapping[str, Any]], walk: Mapping[str, Any]) -> int:
     """The highest journal entry Keel acknowledged, or 0. Raises ``Finding`` for a receipt the journal contradicts.
 
     ``receipts`` are the ``inspection.collection.v1`` envelopes of one lease. Each names the last entry Keel
     held (``sequence``) and that entry's digest (``head``), which through the chain fixes every entry before it.
+
+    A receipt carries no time. When its key was later revoked or compromised, nothing says which came first:
+    the receipt must still verify, and is then left out. It neither supports the journal nor contradicts it.
     """
 
     invalid = "OFFLINE_JOURNAL_RECEIPT_INVALID"
     _check(isinstance(receipts, list), invalid, "receipts must be a list")
     issuer_keys = list(issuer_keys)
+    withdrawn = {entry.get("key_id") for entry in issuer_keys if _withdrawn(entry)}
+    lease_key_withdrawn = any(_withdrawn(entry) and entry.get("public_key") == "ed25519:" + issuer_key
+                              for entry in issuer_keys)
+    unmarked = [{**entry, "status": "active", "revoked_at": None, "compromised_at": None} if _withdrawn(entry)
+                else entry for entry in issuer_keys]
     witnessed = 0
     for number, envelope in enumerate(receipts, 1):
         try:
             # As for a revocation: a receipt that names a key is checked against that pinned key, one that
             # names none against the lease's own issuer key.
             named = "issuer_key_id" in envelope["payload"]
-            key = _issuer_key(issuer_keys, envelope["payload"]["issuer_key_id"], None) if named else issuer_key
+            key = _issuer_key(unmarked, envelope["payload"]["issuer_key_id"], None) if named else issuer_key
             if key is None:
                 raise ValueError("it names no pinned Keel key")
             receipt = signed_payload(dict(envelope), key, COLLECTION)
@@ -1092,6 +1107,8 @@ def check_collection_receipts(receipts: Any, lease: Mapping[str, Any], issuer_ke
         _check(receipt.get("lease_id") == lease["id"], invalid, f"collection receipt {number} is for another lease")
         _check(_int(sequence, minimum=1) and _text(head), invalid,
                f"collection receipt {number} names no entry and head")
+        if envelope["payload"]["issuer_key_id"] in withdrawn if named else lease_key_withdrawn:
+            continue
         _check(sequence <= walk["highest"], "OFFLINE_JOURNAL_RECEIPT_CONFLICT",
                f"Keel received entry {sequence}, and the journal ends at entry {walk['highest']}")
         if sequence not in walk["chain"]:
@@ -1113,7 +1130,8 @@ def witnessed_verdict(walk: Mapping[str, Any], witnessed: int) -> tuple[str, str
         return ("insufficient_evidence", "OFFLINE_JOURNAL_UNWITNESSED",
                 "the journal is unbroken, but Keel has not acknowledged "
                 f"{f'entry {last}' if first == last else f'entries {first} to {last}'}; "
-                "whoever holds the enforcer key could have written them")
+                "whoever holds the enforcer key could have written them (a receipt signed by a key since revoked or "
+                "compromised does not count)")
     return verdict, code, (f"{message}, and Keel signed a receipt for its last entry (the receipt carries no time, so "
                            "the validity window of the key that signed it was not checked)")
 
@@ -1137,6 +1155,7 @@ def check_execution(lease: Mapping[str, Any], walk: Mapping[str, Any]) -> dict[s
     invalid, unjournaled = "OFFLINE_EXECUTION_RECORD_INVALID", "OFFLINE_EXECUTION_CALL_NOT_JOURNALED"
     allows: dict[str, dict[str, Any]] = {}  # request id -> its allow entry; check_journal admits an id once
     said: dict[int, str] = {}
+    refused: set[int] = set()  # allow entries the receiver says it did not forward
     order = unknown = 0
 
     def answered(record: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -1169,11 +1188,14 @@ def check_execution(lease: Mapping[str, Any], walk: Mapping[str, Any]) -> dict[s
                 used, highest = record.get("used"), record.get("highest_sequence", 0)
                 _check(_int(used) and _int(highest) and type(record.get("pending")) is str, invalid,
                        f"entry {sequence} carries a malformed {kind}")
-                taken = used + bool(record["pending"])
-                _check(taken <= len(allows), unjournaled,
-                       f"at entry {sequence} the receiver had taken {taken} calls and the journal allows {len(allows)}")
-                _check(highest <= sequence, unjournaled,
-                       f"at entry {sequence} the receiver had taken a call for entry {highest}")
+                taken, possible = used + bool(record["pending"]), len(allows) - len(refused)
+                _check(taken <= possible, unjournaled,
+                       f"at entry {sequence} the receiver had taken {taken} calls and the journal allows {possible}"
+                       + (f", without the {len(refused)} it says it did not forward" if refused else ""))
+                forwarded = {entry["sequence"] for entry in allows.values()} - refused
+                _check(highest == 0 or highest in forwarded, unjournaled,
+                       f"at entry {sequence} the receiver had taken a call for entry {highest}, which the journal does "
+                       "not show as one")
                 continue
             _check(type(record.get("id")) is str and type(record.get("digest")) is str and _int(record.get("order")),
                    invalid, f"entry {sequence} carries a malformed {kind}")
@@ -1182,6 +1204,7 @@ def check_execution(lease: Mapping[str, Any], walk: Mapping[str, Any]) -> dict[s
                 # The receiver had this call pending, so it had taken it.
                 _check(entry is not None, unjournaled,
                        f"at entry {sequence} an operator resolved call {record['id']!r}, which no earlier entry allows")
+                refused.discard(entry["sequence"])
                 if said.get(entry["sequence"]) != "run":
                     said[entry["sequence"]] = "operator"
                 continue
@@ -1198,6 +1221,10 @@ def check_execution(lease: Mapping[str, Any], walk: Mapping[str, Any]) -> dict[s
                        "earlier entry allows that call")
             if entry is None:
                 continue
+            if disposition in {"committed", "tool_refused"}:
+                refused.discard(entry["sequence"])
+            elif disposition in NOT_FORWARDED and said.get(entry["sequence"]) is None:
+                refused.add(entry["sequence"])
             if disposition == "committed":
                 said[entry["sequence"]] = "run"
             elif (disposition == "tool_refused" or disposition in NOT_FORWARDED) \

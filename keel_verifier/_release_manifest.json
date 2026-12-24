@@ -527,7 +527,7 @@
     "keel_verifier/keys/keel_checkpoint.pub.json": "4b22dcfd53e591dba8a6d6546099c50f1019e8f714234316fb8bbeae560bbd8a",
     "keel_verifier/monitor.py": "29c14ce3eb444a0517221743e908bdc65c130941bf734a55be9a971d00552354",
     "keel_verifier/native_action.py": "c9c33a73d7d5575914d897998078b882977077bb9fc9cbd42e863ad1e6257345",
-    "keel_verifier/offline.py": "7950007e83183297a80fe29247d9beb7e2bd3cc9a871791824e8f00a91d850a0",
+    "keel_verifier/offline.py": "658333170c62f8af661abbff5199fd2970177082ee9796b89cc6532fd8df5642",
     "keel_verifier/offline_observation.py": "265c9e101c5bfc34b4a1f093af0dd78827b202c71356446c22c02fc5f30982c3",
     "keel_verifier/online_calls.py": "470fc032d45fb5e7c0f0343546271b1217911c4aecbe723d4bf2e1b159b1f16f",
     "keel_verifier/permit_assurance.py": "8ba476aabcf74582fa5dcbe558010eddf57bed3a8fb98bd7b4e51306267e6763",
