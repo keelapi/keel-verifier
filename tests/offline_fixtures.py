@@ -260,6 +260,35 @@ def revocation(lease: dict[str, Any], *, issued: int, target: str = "write", sig
     return sign(signer, payload)
 
 
+def collection_receipt(envelope: dict[str, Any], *, signer: str = "issuer", named: str | None = "issuer",
+                       **changes: Any) -> dict[str, Any]:
+    """Keel's receipt for an upload that ended with ``envelope``, as keel-api's ``sign_receipt`` writes it.
+
+    ``named`` is the key it names in ``issuer_key_id`` (None: names none)."""
+
+    row = envelope["payload"]
+    payload = {"type": "inspection.collection.v1", "lease_id": row["lease_id"], "sequence": row["sequence"],
+               "head": inspection.digest(envelope)}
+    if named is not None:
+        payload["issuer_key_id"] = key_id(named)
+    return sign(signer, {**payload, **changes})
+
+
+def witnessed(document: dict[str, Any], *, signer: str = "issuer") -> dict[str, Any]:
+    """The export as Keel writes it: each lease with Keel's receipt for the last entry of its journal."""
+
+    out = deepcopy(document)
+    last: dict[str, dict[str, Any]] = {}
+    for envelope in out.get("offline_decisions", []):
+        row = envelope.get("payload") if isinstance(envelope, dict) else None
+        if isinstance(row, dict) and isinstance(row.get("lease_id"), str) and type(row.get("sequence")) is int and row["sequence"] >= last.get(row["lease_id"], envelope)["payload"]["sequence"]:
+            last[row["lease_id"]] = envelope
+    for entry in out["offline_leases"]:
+        envelope = last.get(entry["bundle"]["lease"]["payload"]["id"])
+        entry["receipts"] = [] if envelope is None else [collection_receipt(envelope, signer=signer, named=signer)]
+    return out
+
+
 class Journal:
     """The enforcer's signed, hash-chained decisions for one lease."""
 
@@ -269,6 +298,8 @@ class Journal:
         self.remaining = lease["uses"]
         self.counter = 0
         self.revocations: list[dict[str, Any]] = []
+        self.waiting: list[dict[str, Any]] = []  # the receiver's records, for the next entry
+        self.order = 0
 
     def _append(self, fields: dict[str, Any], *, charge: int = 0, signer: str = "enforcer") -> dict[str, Any]:
         self.counter += 1
@@ -281,10 +312,42 @@ class Journal:
             "predecessor": inspection.digest(self.entries[-1]) if self.entries else "",
             "before": self.remaining, "after": self.remaining - charge, "tpm_counter": self.counter, **fields,
         }
+        if self.waiting:
+            payload["receiver_records"], self.waiting = self.waiting, []
         self.remaining -= charge
         envelope = sign(signer, payload)
         self.entries.append(envelope)
         return envelope
+
+    def answer(self, allow: dict[str, Any], disposition: str = "committed", *, signer: str = "service",
+               without: tuple[str, ...] = (), **changes: Any) -> None:
+        """The receiver's receipt for an allowed call, as keel-enforcer writes it. The next entry carries it."""
+
+        self.order += 1
+        row = allow["payload"]
+        payload = {"type": "inspection.service_receipt.v1", "lease_id": self.lease["id"], "id": row["request"]["id"],
+                   "digest": row["request_digest"], "disposition": disposition, "order": self.order,
+                   "revision": self.order, "sequence": row["sequence"], "decision_digest": inspection.digest(allow),
+                   "output_sha256": hashlib.sha256(b"output").hexdigest(), **changes}
+        self.waiting.append(sign(signer, {name: value for name, value in payload.items() if name not in without}))
+
+    def resolve(self, allow: dict[str, Any], outcome: str = "executed", **changes: Any) -> None:
+        """An operator's statement on a call whose outcome the receiver did not learn."""
+
+        self.order += 1
+        row = allow["payload"]
+        self.waiting.append(sign("service", {
+            "type": "inspection.receiver_resolution.v1", "lease_id": self.lease["id"], "id": row["request"]["id"],
+            "digest": row["request_digest"], "outcome": outcome, "operator": "site operator",
+            "statement": "checked the tool's own log", "resolved_at": NOT_BEFORE, "order": self.order, **changes}))
+
+    def state(self, **changes: Any) -> None:
+        """What the receiver holds for the lease."""
+
+        self.waiting.append(sign("service", {
+            "type": "inspection.receiver_state.v1", "lease_id": self.lease["id"], "nonce": "0" * 32, "known": True,
+            "pending": "", "used": 0, "revoked": False, "highest_epoch": 1, "highest_sequence": 0, "resolutions": [],
+            **changes}))
 
     def _request_fields(self, record: str, arguments: Any, request_id: str, **extra: Any) -> dict[str, Any]:
         body = request(self.lease, record, arguments, request_id=request_id, **extra)
@@ -455,8 +518,10 @@ def export(bundles: list[dict[str, Any]], journals: list[Journal], ledger: Ledge
             **ledger.document(rows, ledger_signer)}
 
 
-def closed_scenario(*, anchor: str = "tpm") -> tuple[dict, Journal, Ledger]:
-    """A lease that allowed two calls, refused one, then installed Keel's revocation and was closed."""
+def closed_scenario(*, anchor: str = "tpm", answered: bool = False) -> tuple[dict, Journal, Ledger]:
+    """A lease that allowed two calls, refused one, then installed Keel's revocation and was closed.
+
+    With ``answered`` the journal carries the receiver's receipt for each call, as keel-enforcer writes it."""
 
     bundle = lease_bundle(lease_payload(anchor=anchor))
     lease = bundle["lease"]["payload"]
@@ -464,9 +529,13 @@ def closed_scenario(*, anchor: str = "tpm") -> tuple[dict, Journal, Ledger]:
     ledger = Ledger()
     ledger.hold("reserve", lease["id"], 0, 5)
     first = journal.allow("database.rows.read", {"table": "orders", "row_limit": 10}, at=NOT_BEFORE + 10_000)
+    if answered:
+        journal.answer(first)
     journal.refuse("deny", "policy_denied", "database.rows.read", {"table": "orders", "row_limit": 80},
                    at=NOT_BEFORE + 20_000, rule_index=1)
     second = journal.allow("ticket.create", {"title": "restock"}, at=NOT_BEFORE + 30_000)
+    if answered:
+        journal.answer(second)
     journal.install_revocation(at=NOT_BEFORE + 40_000)
     ledger.settle(first)
     ledger.settle(second)

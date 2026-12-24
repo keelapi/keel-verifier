@@ -116,7 +116,7 @@
     {
       "name": "offline.journal.v1",
       "status": "implemented",
-      "description": "Verifies each lease's site journal: an unbroken chain signed by the enforcer key the lease names, policy decisions that replay from the lease's policy, rising TPM counters, ordered times inside the lease. Supported only when the journal ends with the installed revocation; otherwise reports the missing range or an unknown tail.",
+      "description": "Verifies each lease's site journal: an unbroken chain signed by the enforcer key the lease names, policy decisions that replay from the lease's policy, rising TPM counters, ordered times inside the lease. Supported only when the journal ends with the installed revocation; otherwise reports the missing range or an unknown tail. Within an export it is supported only when a Keel collection receipt in the lease's receipts covers the last entry; a receipt the journal contradicts disproves it.",
       "depends_on_semantics": [],
       "semantics_resolution": "verifier implementation; a permit specification is not yet released",
       "verdicts": [
@@ -130,6 +130,19 @@
       "name": "offline.accounting.v1",
       "status": "implemented",
       "description": "With budget.partition_ledger.v2 supported, joins each allowed journal entry to one signed ledger spend keyed inspection:<digest> and checks the lease's hold, release and close-unreported entries. Reports settled, outstanding (never counted as available) and charged-without-journal amounts.",
+      "depends_on_semantics": [],
+      "semantics_resolution": "verifier implementation; a permit specification is not yet released",
+      "verdicts": [
+        "supported",
+        "disproved",
+        "insufficient_evidence",
+        "unverifiable_scope"
+      ]
+    },
+    {
+      "name": "offline.execution.v1",
+      "status": "implemented",
+      "description": "Holds the receiver-signed records a lease's journal entries carry (receiver_records) to its allow entries: a receipt, operator resolution or state that shows a call the journal does not allow is disproved. Counts allowed calls as confirmed run, confirmed not run, resolved by an operator, or without a receipt; supported only when every one is confirmed. A missing record never shows that nothing ran.",
       "depends_on_semantics": [],
       "semantics_resolution": "verifier implementation; a permit specification is not yet released",
       "verdicts": [

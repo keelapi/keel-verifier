@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/keelapi/keel-permit/blob/main/claim_registry/v13.json",
+  "title": "Verifier Claim Registry - v13",
+  "version": "verifier-claims.v13",
+  "description": "What the site's receiver signed about the calls an offline journal allows.",
+  "extends": {
+    "artifact_id": "keel.verifier_claim_registry.v12",
+    "version": "verifier-claims.v12",
+    "sha256": "c384286c26d9d8aa9eddfec338b91d604616c823a7e4ad94aaa51982aaeef614"
+  },
+  "verdict_enum": [
+    "supported",
+    "disproved",
+    "insufficient_evidence",
+    "unverifiable_scope"
+  ],
+  "claims": [
+    {
+      "name": "offline.execution.v1",
+      "assertion": "For each lease whose journal verifies, every allowed call in the journal has a receipt, signed by the receiver key the lease names and carried in a later entry, that says whether the call ran; and nothing the receiver signed shows a call the journal does not. Each receiver record verifies and names this lease. A receipt for a call the receiver delivered, or an operator's resolution of one, matches an earlier allow entry by request id and digest and, where the receipt states them, by the entry's sequence and digest. The receiver never reports more calls taken, or a later entry taken, than the journal shows up to the entry that carries the report. The receiver's own count of its receipts rises.",
+      "required_evidence": "Signed inspection.decision.v1 entries whose receiver_records hold the receiver's inspection.service_receipt.v1, inspection.receiver_resolution.v1 and inspection.receiver_state.v1 envelopes, and the lease that names the receiver key.",
+      "does_not_establish": [
+        "that the journal is complete; see offline.journal.v1, which is supported only when Keel signed a receipt for the journal's last entry",
+        "that nothing ran when a record is missing: the holder of the enforcer key can leave receiver records out, and one who also holds the receiver key can forge them",
+        "that a call the receiver reports as run had its effect, or that one the tool refused had none: the receipt states the tool's own answer",
+        "that an operator's resolution is true: it is a person's word, reported apart, and does not confirm the call",
+        "what a receiver record of a type this verifier does not know says; such records are counted and not read"
+      ],
+      "verdict_enum": [
+        "supported",
+        "disproved",
+        "insufficient_evidence",
+        "unverifiable_scope"
+      ]
+    }
+  ]
+}

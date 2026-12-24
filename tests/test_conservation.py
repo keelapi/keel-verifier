@@ -147,7 +147,7 @@ def _tree(root=(0, 100), slice_=(0, 5), *, leaf: dict | None = None, top: dict |
                           (ledger.parent_left[0] + left[0], ledger.parent_left[1] + left[1]), (0, 0), key="returned")
     if extra:
         extra(ledger)
-    document = fx.export([bundle], [journal], ledger, rows(ledger.rows) if rows else None)
+    document = fx.witnessed(fx.export([bundle], [journal], ledger, rows(ledger.rows) if rows else None))
     document["offline_parent_grants"] = [above]
     return SimpleNamespace(document=_answer(document, CHALLENGE), root=above, leaf=below, reviews=[_review(below)])
 

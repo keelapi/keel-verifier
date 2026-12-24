@@ -658,7 +658,7 @@ A slot never returns after revoke or expiry. Stop 2 is local, flagged and test-o
 `keel-verify offline export.json --key-manifest keys.json` checks offline leases
 (`inspection.lease.v2` and `inspection.lease.v3`), the site journals signed under them, and their charges in
 the signed budget ledger. `--expected-public-key ed25519:<base64>` trusts one Keel key
-instead. It prints three claims:
+instead. It prints four claims:
 
 - `offline.lease.v1`: each lease was signed by a Keel key valid when it was issued,
   is tied to the grant it names, carries the policy its digest names, and fits the
@@ -709,6 +709,18 @@ instead. It prints three claims:
   the lease names, and each policy decision replays from the lease's policy. It is
   supported only when the journal ends with the installed revocation; otherwise it
   reports the missing entries or an unknown tail.
+  Whoever holds the enforcer key can write another journal, so it must also match what
+  Keel received. Keel signs a receipt (`inspection.collection.v1`) for each upload, with
+  the last entry it held (`sequence`) and that entry's digest (`head`); keel-api exports
+  them as `offline_leases[].receipts`. A receipt that names another digest for its entry,
+  or an entry past the journal's end, is disproved (`OFFLINE_JOURNAL_RECEIPT_CONFLICT`),
+  and so is one that does not verify (`OFFLINE_JOURNAL_RECEIPT_INVALID`). When Keel has
+  not acknowledged the last entry, the journal is `insufficient_evidence`
+  (`OFFLINE_JOURNAL_UNWITNESSED`), and the message names the entries. That is the result
+  for a site's own export without receipts. A receipt that names `issuer_key_id` is
+  checked against that key in the manifest, one that names none against the lease's own
+  issuer key. A receipt carries no time: the key's validity window is not checked, and a
+  key marked revoked or compromised is refused.
   Under a pinned lease, every allow must carry its tool's pinned `destination` and
   `schema_digest`; otherwise the journal is disproved (`OFFLINE_JOURNAL_PIN_MISMATCH`).
   After a key rotation, Keel signs a revocation for an older lease with its current
@@ -742,8 +754,26 @@ instead. It prints three claims:
   A charge without that marker, from an older ledger, is classed from the journal,
   and `close_kind_source` says which was used.
 
+- `offline.execution.v1`: what the receiver, the component in front of the tool, signed
+  about the calls. The enforcer puts the receiver's records into later journal entries
+  under `receiver_records`; each is signed by the lease's `service_key`. A record that
+  does not verify or names another lease is disproved
+  (`OFFLINE_EXECUTION_RECORD_INVALID`). So is one that shows a call the journal does not
+  (`OFFLINE_EXECUTION_CALL_NOT_JOURNALED`): a `committed` or `tool_refused` receipt, or an
+  operator's resolution, without an earlier allow entry of the same request id and digest,
+  and of the `sequence` and `decision_digest` the receipt states; or a receiver state with
+  more calls, or a later entry, than the journal shows. Receipts must come in the
+  receiver's own order (`OFFLINE_EXECUTION_ORDER`).
+  Each allowed call is then `confirmed_run`, `confirmed_not_run`, `resolved_by_operator`
+  (a person's word) or `without_receipt`; the output lists the entries under `execution`.
+  It is supported when every call is confirmed, and `insufficient_evidence` otherwise
+  (`OFFLINE_EXECUTION_UNCONFIRMED`), which is also the result for journals from before
+  these records. A missing record never shows that nothing ran: the holder of the
+  enforcer key can leave it out.
+
 A journal shows what the site's enforcer key signed. It does not show that the
-site was honest, or that a call's effect happened. Exit code 0 means every claim is
+site was honest, or that a call's effect happened. Keel's receipts show a journal that was
+rewritten after an upload, not a call left out before the first one. Exit code 0 means every claim is
 supported, 1 that one is disproved, 2 that evidence is insufficient.
 
 ### Budgets from the root grant to the ledger

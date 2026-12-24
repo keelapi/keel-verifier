@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.52.0
+
+- **Verdict change.** `offline.journal.v1` is supported only when Keel acknowledged the journal's last entry. Whoever holds the enforcer key could drop an allowed call, close the journal again and get `supported`. `keel-verify offline` now reads the receipts Keel signs for each upload (`inspection.collection.v1`, in `offline_leases[].receipts`, which keel-api already exports). A closed journal without a receipt for its last entry, such as a site's own export, was `supported` (`OFFLINE_JOURNAL_CLOSED`) and is now `insufficient_evidence` (`OFFLINE_JOURNAL_UNWITNESSED`). A journal that differs from what Keel received is `disproved` (`OFFLINE_JOURNAL_RECEIPT_CONFLICT`), and so is a receipt that does not verify (`OFFLINE_JOURNAL_RECEIPT_INVALID`).
+- `authority.conservation.v1` requires a supported journal for every lease, so an export without those receipts is now `insufficient_evidence` there too.
+- Add the claim `offline.execution.v1` to `keel-verify offline`. It holds the records the site's receiver signed (`receiver_records` in journal entries) to the journal's allow entries: a call the receiver took and the journal does not show is `disproved`. It counts allowed calls as confirmed run, confirmed not run, resolved by an operator, or without a receipt. A journal from before these records is `insufficient_evidence` (`OFFLINE_EXECUTION_UNCONFIRMED`), so `keel-verify offline` exits 2 for it where it exited 0.
+- `check_journal` and `journal_verdict` are unchanged: they do not read receipts, so checks at upload time give the same results.
+- The claim registry moves to `verifier-claims.v13`, which extends v12 by digest. New vectors are `witness.json` and `execution.json` in `tests/vectors/offline/`, pinned by `digests_witness.json`. The earlier vector files are unchanged; those that expect `OFFLINE_JOURNAL_CLOSED` carry no receipts and get it once Keel's receipt is added.
+
 ## 3.51.2
 
 - Refresh the bundled certificate revocation lists (CRLs) used to check RFC 3161 timestamps. Two DigiCert snapshots are added: Assured ID Root CA number 871 and Trusted Root G4 number 784. The bundle now covers DigiCert timestamps made before 2027-01-06T16:40:26Z; 3.51.1 covers them up to 2026-12-31T23:47:20Z. A timestamp made after the bundle's coverage is reported as not validated (`not_validated_revocation_snapshot_stale`), never as valid, so install this version to check newer timestamps.
