@@ -91,7 +91,7 @@ def _case(tmp_path, *, version=2, initial="allow", final="allow",
         trust.write_text(json.dumps(manifest))
     bundle = _new_bundle(body, artifact_type="permit_exact", artifact_id="final-state")
     path = _write(tmp_path, "exact.json", _sign(bundle, export_private, export_public, export_id))
-    return verifier.verify_export_structured(_args(path, key_manifest=trust))
+    return verifier.verify_export_structured(_args(path, trust_root=trust))
 
 
 @pytest.mark.parametrize("version", [2, 3, 4])

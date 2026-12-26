@@ -44,7 +44,7 @@ def _fields(**overrides: Any) -> dict[str, Any]:
 
 def _sign(payload: dict[str, Any]) -> dict[str, Any]:
     evidence = sav.sign_payload(payload)
-    if payload["binding_version"] in {"v9", "v10"}:
+    if payload["binding_version"] in {"v9", "v10", "v11"}:
         evidence["resource_attributes_json"] = copy.deepcopy(sav.RESOURCE_ATTRIBUTES)
     return evidence
 
@@ -87,7 +87,7 @@ def build() -> dict[str, Any]:
                       "arguments_commitment": None},
         **_fields()))
     legacy_v9["resource_attributes_json"] = copy.deepcopy(sav.RESOURCE_ATTRIBUTES)
-    unknown = _v10(change=put("binding_version", "v11"))
+    unknown = _v10(change=put("binding_version", "v99"))
     return {
         "note": "Permit binding v10: every v7 field, exact_action (v9 envelope or null), "
                 "standing_approval_version_id and terms_digest (both set or both null), and a "

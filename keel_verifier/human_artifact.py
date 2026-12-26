@@ -357,6 +357,10 @@ def _security_key_approval(report: Mapping[str, Any]) -> dict[str, Any] | None:
                 "approvers": view.get("approvers"),
                 "hardware_verified_approvers": view.get("hardware_verified_approvers"),
                 "provenance": view.get("provenance"),
+                **({
+                    "registration": view["registration"],
+                    "registration_provenance": view.get("registration_provenance"),
+                } if view.get("registration") else {}),
             }
     return None
 

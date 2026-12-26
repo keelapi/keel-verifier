@@ -13,6 +13,7 @@ from scope_faithfulness_public import (
     PUBLIC_CORPUS_ROOT,
     PUBLIC_CORPUS_SKIP_REASON,
 )
+from conftest import as_trust_root
 from keel_verifier.verifier import (
     _adjudicate_checkpoint_scope_state_v1,
     _canonical_json_bytes,
@@ -40,7 +41,7 @@ def _claim(sidecar: dict | None, checkpoint: dict | None = None):
     return _adjudicate_checkpoint_scope_state_v1(
         sidecar,
         checkpoint=checkpoint or _load(CHECKPOINT),
-        key_manifest_source=str(TRUST_ROOT),
+        key_manifest_source=as_trust_root(TRUST_ROOT),
         semantics_dispatch=_legacy_dispatch(),
     ).claim
 
@@ -93,7 +94,7 @@ def test_scope_state_key_outside_active_window_is_disproved(tmp_path: Path) -> N
     result = _adjudicate_checkpoint_scope_state_v1(
         _load(SIDECAR),
         checkpoint=_load(CHECKPOINT),
-        key_manifest_source=str(trust_path),
+        key_manifest_source=as_trust_root(trust_path),
         semantics_dispatch=_legacy_dispatch(),
     )
     assert result.claim.aggregate_verdict == "disproved"

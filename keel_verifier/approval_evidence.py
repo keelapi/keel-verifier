@@ -6,14 +6,17 @@ import base64
 import binascii
 import hashlib
 import hmac
-import json
 import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import rfc8785
 
-from keel_verifier.canonical.permit_binding import canonical_resource_attributes_payload
+from keel_verifier import strict_json
+from keel_verifier.canonical.permit_binding import (
+    canonical_resource_attributes_payload,
+    digest_or_no_canonical_form,
+)
 
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 PRINCIPAL = re.compile(r"hmac-sha256:[0-9a-f]{64}")
@@ -126,6 +129,15 @@ def _validate_requirement(req, attrs):
             "UNSUPPORTED",
             "APPROVAL_SEPARATION_UNKNOWN",
             "Unknown separation-of-duties rule.",
+        )
+        # Which registered keys count: absent means a key registered through the
+        # company's sign-in. An unknown value is never read as the wider one.
+        require(
+            "key_registration" not in auth
+            or (auth["key_registration"] == "account" and auth["hardware_key"]),
+            "UNSUPPORTED",
+            "APPROVAL_KEY_REGISTRATION",
+            "Unknown security-key registration rule.",
         )
         def present(value):
             return isinstance(value, str) and bool(value.strip())
@@ -548,7 +560,7 @@ def evaluate(
         # Historical bindings still verify the facts their native version signed.
         attrs, facts = {}, {}
     require(
-        commitment is None or canonical_resource_attributes_payload(attrs) == commitment,
+        commitment is None or digest_or_no_canonical_form(canonical_resource_attributes_payload, attrs) == commitment,
         "TAMPERED",
         "DECISION_ATTRIBUTES",
         "Resource attributes do not match the signed decision.",
@@ -787,7 +799,7 @@ def evaluate(
     disclosures = body.get("selective_disclosures", [])
     if external:
         try:
-            extra = json.loads(Path(external).read_bytes())
+            extra = strict_json.loads(Path(external).read_bytes())
         except (OSError, ValueError) as exc:
             raise EvidenceError(
                 "INCOMPLETE", "OPENINGS_UNREADABLE", "Requested openings file is unreadable."

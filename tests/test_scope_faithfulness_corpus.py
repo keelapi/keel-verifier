@@ -27,7 +27,7 @@ def _args(record: dict) -> argparse.Namespace:
     return argparse.Namespace(
         export_file=str(CORPUS_ROOT / pack["export_file"]),
         manifest=str(CORPUS_ROOT / pack["manifest"]),
-        key_manifest=str(CORPUS_ROOT / pack["key_manifest"]),
+        trust_root=str(CORPUS_ROOT / pack["key_manifest"]),
         key_manifest_url=None,
         expected_public_key=None,
         public_key=None,

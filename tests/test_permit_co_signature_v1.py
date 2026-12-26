@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
+from conftest import add_envelope
 from keel_verifier import verifier
 from keel_verifier.permit_co_signature import verify_protocol
 
@@ -249,7 +250,7 @@ def _args(export_path: Path, manifest_path: Path, trust_root: Path) -> argparse.
     return argparse.Namespace(
         export_file=str(export_path),
         manifest=str(manifest_path),
-        key_manifest=str(trust_root),
+        trust_root=str(trust_root),
         key_manifest_url=None,
         expected_public_key=None,
         public_key=None,
@@ -280,13 +281,16 @@ def _case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, vector: dict[str, Any
     digest = verifier._content_hash(export_path.read_bytes())
     manifest_path = _write_json(
         tmp_path / "manifest.json",
-        {
-            "content_hash": digest,
-            "signature": _signature(export_private, digest),
-            "public_key": export_public,
-            "key_id": export_key_id,
-            "signed_at": "2026-07-14T12:00:00Z",
-        },
+        add_envelope(
+            {
+                "content_hash": digest,
+                "signature": _signature(export_private, digest),
+                "public_key": export_public,
+                "key_id": export_key_id,
+                "signed_at": "2026-07-14T12:00:00Z",
+            },
+            export_private,
+        ),
     )
     return export_path, manifest_path, trust_root
 
@@ -389,7 +393,7 @@ def test_unsigned_key_manifest_is_insufficient_evidence(
         public_key=export_public,
         signature=_signature(export_private, digest),
     )
-    _write_json(manifest_path, manifest)
+    _write_json(manifest_path, add_envelope(manifest, export_private))
 
     report = verifier.verify_export_structured(_args(export_path, manifest_path, trust_root))
 

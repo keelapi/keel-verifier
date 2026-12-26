@@ -1,0 +1,16 @@
+{
+  "manifest_commitment": {
+    "envelope_required": true,
+    "envelope_version": "keel.export_manifest.envelope.v2",
+    "manifest_identity": {
+      "export_type": "permits",
+      "permit_id": "00000000-0000-0000-0000-000000000009",
+      "project_id": "00000000-0000-0000-0000-000000000001"
+    },
+    "version": "keel.export_manifest_commitment.v1"
+  },
+  "permit": {
+    "decision": "allow",
+    "id": "00000000-0000-0000-0000-000000000009"
+  }
+}

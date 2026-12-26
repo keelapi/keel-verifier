@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 import offline_observation_vectors
+from keel_verifier import verifier
 from keel_verifier.cli import main
 from keel_verifier.offline import issuer_keys_from_manifest
 from keel_verifier.offline_observation import verify_offline_observation
@@ -18,7 +19,8 @@ DATA = json.loads(VECTORS.read_text())
 def keys(tmp_path_factory):
     path = tmp_path_factory.mktemp("keys") / "keel-keys.json"
     path.write_text(json.dumps(DATA["key_manifest"]))
-    return issuer_keys_from_manifest(str(path))
+    with verifier._signed_key_manifest_trust_root(path):
+        return issuer_keys_from_manifest(str(path))
 
 
 def test_vectors_are_reproducible():
@@ -66,9 +68,9 @@ def test_cli_exit_codes(name, code, tmp_path, capsys):
     manifest.write_text(json.dumps(DATA["key_manifest"]))
     path = tmp_path / "observation.json"
     path.write_text(json.dumps(case["input"]))
-    assert main(["offline-observation", str(path), "--key-manifest", str(manifest)]) == code
+    assert main(["offline-observation", str(path), "--trust-root", str(manifest)]) == code
     assert json.loads(capsys.readouterr().out)["claims"][0]["verdict"] == case["expected"]["verdict"]
-    assert main(["offline-observation", str(path), "--key-manifest", str(manifest), "--text"]) == code
+    assert main(["offline-observation", str(path), "--trust-root", str(manifest), "--text"]) == code
     assert "Signed by site enforcer" in capsys.readouterr().out
 
 

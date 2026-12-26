@@ -21,7 +21,7 @@ import rfc8785
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from keel_verifier import step_up, verifier
+from keel_verifier import signature_message, step_up, verifier
 from keel_verifier.cli import main
 
 FIXTURE = Path(__file__).parent / "fixtures" / "step_up" / "standing_approval_step_up_evidence_v1.json"
@@ -51,8 +51,14 @@ def _public(key: Ed25519PrivateKey) -> str:
     return "ed25519:" + base64.b64encode(raw).decode("ascii")
 
 
-def _trust_root(tmp_path: Path, *, binding_key_id: str, binding_public_key: str) -> Path:
-    export_private = Ed25519PrivateKey.generate()
+def _trust_root(
+    tmp_path: Path,
+    *,
+    binding_key_id: str,
+    binding_public_key: str,
+    export_private: Ed25519PrivateKey | None = None,
+) -> Path:
+    export_private = export_private or Ed25519PrivateKey.generate()
     export_public = _public(export_private)
     export_key_id = verifier._public_key_fingerprint(export_public)
     root: dict[str, Any] = {
@@ -595,3 +601,272 @@ def test_hostile_shapes_fail_closed_without_crashing(env: Env, mutate) -> None:
     assert any(
         claim["verdict"] != "supported" for claim in report["step_ups"][0]["claims"]
     )
+
+
+# --- Completeness of the list -----------------------------------------------
+
+
+def test_an_older_export_is_never_presented_as_complete(
+    env: Env, tmp_path: Path, capsys
+) -> None:
+    path = tmp_path / "step-up-evidence.json"
+    path.write_text(json.dumps(env.export), encoding="utf-8")
+    assert main([str(path), "--trust-root", str(env.root)]) == 0
+    out = capsys.readouterr().out
+    count = len(env.export["step_ups"])
+    assert out.splitlines()[0].startswith(f"VERIFIED ({count} step-up")
+    assert "the list may be incomplete" in out.splitlines()[0]
+    assert "completeness of the list: not established" in out
+
+    assert main([str(path), "--json", "--trust-root", str(env.root)]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["step_up_count"] == count
+    assert report["completeness"]["verdict"] == "not_established"
+    assert report["completeness"]["reason_code"] == "STEP_UP_LIST_NOT_SIGNED"
+
+
+@pytest.mark.parametrize("position", [0, 1, 2])
+def test_a_step_up_removed_from_an_older_export_fails(env: Env, position: int) -> None:
+    # Keel's signed manifest still names it, so its removal shows.
+    document = copy.deepcopy(env.export)
+    del document["step_ups"][position]
+    report = env.verify(document)
+    assert report["ok"] is False
+    assert report["completeness"]["reason_code"] == "STEP_UP_LIST_MISMATCH"
+
+
+def test_a_repeated_step_up_fails(env: Env) -> None:
+    document = copy.deepcopy(env.export)
+    document["step_ups"].append(copy.deepcopy(document["step_ups"][0]))
+    report = env.verify(document)
+    assert report["ok"] is False
+    assert report["step_ups"][-1]["error"] == "STEP_UP_RECORD_REPEATED"
+
+
+# --- Keel's signed list of step-ups -------------------------------------------
+
+
+class SignedList:
+    """The keel-api vector, re-signed as an export that carries Keel's list."""
+
+    def __init__(self, env: Env, tmp_path: Path) -> None:
+        self.private = Ed25519PrivateKey.generate()
+        public = _public(self.private)
+        key_id = env.vector["binding_key_id"]
+        self.export_private = Ed25519PrivateKey.generate()
+        self.root = _trust_root(
+            tmp_path,
+            binding_key_id=key_id,
+            binding_public_key=public,
+            export_private=self.export_private,
+        )
+        self.path = tmp_path / "step-up-evidence.json"
+        self.document = copy.deepcopy(env.export)
+        self.old_manifest = copy.deepcopy(self.document["credential_status_manifest"])
+        self.sign_manifest(self.old_manifest)
+        manifest = self.document["credential_status_manifest"]
+        manifest["manifest_type"] = step_up.CREDENTIAL_STATUS_MANIFEST_TYPE_V2
+        manifest["step_up_export_statement_due"] = True
+        self.sign_manifest(manifest)
+        ids = [r["step_up_assertion"]["id"] for r in self.document["step_ups"]]
+        self.document["step_up_export_statement"] = {
+            "statement_version": step_up.EXPORT_STATEMENT_VERSION,
+            "project_id": self.document["project_id"],
+            "subject": copy.deepcopy(self.document["subject"]),
+            "computed_at": manifest["computed_at"],
+            "step_up_assertion_ids": ids,
+            "step_up_count": len(ids),
+        }
+        self.sign_statement()
+
+    @property
+    def statement(self) -> dict[str, Any]:
+        return self.document["step_up_export_statement"]
+
+    def _sign(self, message: bytes, private: Ed25519PrivateKey | None = None) -> str:
+        signature = (private or self.private).sign(message)
+        return "ed25519:" + base64.b64encode(signature).decode("ascii")
+
+    def sign_manifest(self, manifest: dict[str, Any]) -> None:
+        manifest["manifest_hash"] = step_up.manifest_hash(manifest)
+        manifest["signature"] = self._sign(manifest["manifest_hash"].encode())
+
+    def sign_statement(self, name: str | None = "step_up_export") -> None:
+        self.statement["signature_message"] = "dsse-digest-v1"
+        if name is None:
+            del self.statement["signature_message"]
+        digest = step_up.export_statement_hash(self.statement)
+        self.statement["content_hash"] = digest
+        public = _public(self.export_private)
+        self.statement["public_key"] = public
+        self.statement["key_id"] = verifier._public_key_fingerprint(public)
+        self.statement["signature"] = self._sign(
+            digest.encode() if name is None else signature_message.typed_message(name, digest),
+            self.export_private,
+        )
+
+    def run(self, capsys) -> tuple[int, dict[str, Any]]:
+        self.path.write_text(json.dumps(self.document), encoding="utf-8")
+        capsys.readouterr()
+        code = main([str(self.path), "--json", "--trust-root", str(self.root)])
+        return code, json.loads(capsys.readouterr().out)["completeness"]
+
+
+@pytest.fixture
+def signed_list(env: Env, tmp_path: Path) -> SignedList:
+    return SignedList(env, tmp_path)
+
+
+def test_a_signed_list_is_reported_as_complete(signed_list: SignedList, capsys) -> None:
+    code, completeness = signed_list.run(capsys)
+    assert code == 0
+    assert completeness["verdict"] == "established"
+    assert main([str(signed_list.path), "--trust-root", str(signed_list.root)]) == 0
+    out = capsys.readouterr().out
+    assert "Keel signed this list" in out.splitlines()[0]
+    assert "may be incomplete" not in out
+
+
+def _duplicate_last(document: dict[str, Any]) -> None:
+    document["step_ups"].append(copy.deepcopy(document["step_ups"][-1]))
+
+
+@pytest.mark.parametrize(
+    ("change", "code"),
+    [
+        (lambda d: d["step_ups"].pop(0), "STEP_UP_LIST_MISMATCH"),
+        (lambda d: d["step_ups"].pop(), "STEP_UP_LIST_MISMATCH"),
+        (lambda d: d["step_ups"].reverse(), "STEP_UP_LIST_MISMATCH"),
+        (_duplicate_last, "STEP_UP_LIST_MISMATCH"),
+        (lambda d: d.pop("step_up_export_statement"), "STEP_UP_EXPORT_STATEMENT_MISSING"),
+        (lambda d: d.update(step_up_export_statement=None), "STEP_UP_EXPORT_STATEMENT_MISSING"),
+        (lambda d: d.update(step_up_export_statement=[]), "STEP_UP_EXPORT_STATEMENT_INVALID"),
+        (lambda d: d["step_up_export_statement"].update(extra=1), "STEP_UP_EXPORT_STATEMENT_INVALID"),
+        (
+            lambda d: d["step_up_export_statement"]["step_up_assertion_ids"].pop(),
+            "STEP_UP_EXPORT_STATEMENT_INVALID",
+        ),
+        (
+            lambda d: d["step_up_export_statement"].update(statement_version="keel.step_up_export_statement.v2"),
+            "STEP_UP_EXPORT_STATEMENT_UNSUPPORTED",
+        ),
+        (
+            lambda d: d["step_up_export_statement"].pop("signature_message"),
+            "STEP_UP_EXPORT_STATEMENT_INVALID",
+        ),
+    ],
+)  # fmt: skip
+def test_a_changed_signed_list_fails(signed_list: SignedList, capsys, change, code) -> None:
+    change(signed_list.document)
+    exit_code, completeness = signed_list.run(capsys)
+    assert exit_code == 1
+    assert completeness["reason_code"] == code
+
+
+def test_dropping_a_step_up_and_its_id_breaks_the_signature(
+    signed_list: SignedList, capsys
+) -> None:
+    signed_list.document["step_ups"].pop()
+    statement = signed_list.statement
+    statement["step_up_assertion_ids"].pop()
+    statement["step_up_count"] -= 1
+    statement["content_hash"] = step_up.export_statement_hash(statement)
+    code, completeness = signed_list.run(capsys)
+    assert code == 1
+    assert completeness["reason_code"] == "STEP_UP_EXPORT_STATEMENT_SIGNATURE_INVALID"
+
+
+def test_the_notice_that_a_list_is_due_cannot_be_removed(
+    signed_list: SignedList, capsys
+) -> None:
+    del signed_list.document["step_up_export_statement"]
+    manifest = signed_list.document["credential_status_manifest"]
+    del manifest["step_up_export_statement_due"]
+    manifest["manifest_type"] = step_up.CREDENTIAL_STATUS_MANIFEST_TYPE
+    manifest["manifest_hash"] = step_up.manifest_hash(manifest)
+    code, _ = signed_list.run(capsys)
+    assert code == 1
+
+
+@pytest.mark.parametrize("name", [None, *sorted(signature_message.NAMES - {"step_up_export"})])
+def test_a_list_signed_as_another_type_fails(
+    signed_list: SignedList, capsys, name: str | None
+) -> None:
+    signed_list.sign_statement(name)
+    assert signed_list.run(capsys)[0] == 1
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"project_id": "00000000-0000-4000-8000-000000000000"},
+        {"subject": {"kind": "standing_approval", "id": "other"}},
+        {"computed_at": "2026-01-02T00:00:00+00:00"},
+    ],
+    ids=lambda change: next(iter(change)),
+)
+def test_a_genuine_list_from_another_export_fails(
+    signed_list: SignedList, capsys, change: dict[str, Any]
+) -> None:
+    signed_list.statement.update(change)
+    signed_list.sign_statement()
+    code, completeness = signed_list.run(capsys)
+    assert code == 1
+    assert completeness["reason_code"] == "STEP_UP_EXPORT_STATEMENT_SCOPE_MISMATCH"
+
+
+@pytest.mark.parametrize("count", [True, 0, "3", 3.0, None])
+def test_a_count_that_is_not_the_length_fails(
+    signed_list: SignedList, capsys, count: Any
+) -> None:
+    signed_list.statement["step_up_count"] = count
+    signed_list.sign_statement()
+    code, completeness = signed_list.run(capsys)
+    assert code == 1
+    assert completeness["reason_code"] == "STEP_UP_EXPORT_STATEMENT_INVALID"
+
+
+def test_a_key_for_another_purpose_cannot_sign_the_list(signed_list: SignedList, capsys) -> None:
+    signed_list.export_private = signed_list.private
+    signed_list.sign_statement()
+    signed_list.statement["key_id"] = signed_list.document["credential_status_manifest"][
+        "signer"
+    ]["key_id"]
+    code, completeness = signed_list.run(capsys)
+    assert code == 1
+    assert completeness["reason_code"] == "STEP_UP_EXPORT_STATEMENT_SIGNATURE_INVALID"
+
+
+def test_a_signed_list_shorter_than_the_manifest_fails(signed_list: SignedList, capsys) -> None:
+    signed_list.document["step_ups"].pop()
+    signed_list.statement["step_up_assertion_ids"].pop()
+    signed_list.statement["step_up_count"] -= 1
+    signed_list.sign_statement()
+    code, completeness = signed_list.run(capsys)
+    assert code == 1
+    assert completeness["reason_code"] == "STEP_UP_LIST_MISMATCH"
+
+
+@pytest.mark.parametrize("value", [False, None, 1, "true", "required"])
+def test_the_due_notice_is_true_or_refused(signed_list: SignedList, capsys, value: Any) -> None:
+    manifest = signed_list.document["credential_status_manifest"]
+    manifest["step_up_export_statement_due"] = value
+    signed_list.sign_manifest(manifest)
+    assert signed_list.run(capsys)[0] == 1
+
+
+def test_a_statement_in_an_older_export_is_still_checked(
+    signed_list: SignedList, capsys
+) -> None:
+    signed_list.document["credential_status_manifest"] = signed_list.old_manifest
+    assert signed_list.run(capsys)[0] == 0
+    signed_list.document["step_ups"].reverse()
+    code, completeness = signed_list.run(capsys)
+    assert code == 1
+    assert completeness["reason_code"] == "STEP_UP_LIST_MISMATCH"
+    signed_list.document["step_ups"].reverse()
+
+    del signed_list.document["step_up_export_statement"]
+    code, completeness = signed_list.run(capsys)
+    assert code == 0
+    assert completeness == step_up.STEP_UP_LIST_COMPLETENESS

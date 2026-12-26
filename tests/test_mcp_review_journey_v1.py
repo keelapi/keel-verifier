@@ -47,7 +47,7 @@ def _verify(tmp_path: Path, bundle: dict):
         argparse.Namespace(
             export_file=str(path),
             manifest=None,
-            key_manifest=str(FIXTURES / "mcp_review_journey_keys.json"),
+            trust_root=str(FIXTURES / "mcp_review_journey_keys.json"),
             key_manifest_url=None,
             expected_public_key=None,
             self_attested=False,

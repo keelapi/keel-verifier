@@ -10,7 +10,7 @@ import zipfile
 from pathlib import Path
 from typing import Callable
 
-from keel_verifier import __version__
+from keel_verifier import __version__, strict_json
 from keel_verifier.doctor import run_doctor
 from keel_verifier.monitor import DEFAULT_CONSISTENCY_URL, cmd_monitor
 from keel_verifier.self_check import run_self_check
@@ -22,10 +22,17 @@ from keel_verifier.verifier_output_render import (
 from keel_verifier.verifier import (
     SUPPORTED_SELF_ATTESTING_BUNDLE_SCHEMA_VERSIONS,
     KEELAPI_CHECKPOINT_PUBLIC_KEY_URL,
-    KEELAPI_COMPLIANCE_KEYS_URL,
+    UNAUTHENTICATED_KEY_LIST_WARNING,
     REFRESH_KEYS_SOURCES,
     VerifyResult,
-    _load_json_evidence,
+    _authenticated_key_snapshot,
+    _add_key_manifest_args,
+    _add_unauthenticated_key_list_arg,
+    _check_key_source_flags,
+    _key_source_options,
+    _load_key_manifest,
+    _checkpoint_headline_note,
+    _evidence_key_list_source,
     _signed_key_manifest_trust_root,
     _emit_legacy_artifact_ref_warning_for_path,
     _human_report_session,
@@ -35,11 +42,12 @@ from keel_verifier.verifier import (
     cmd_refresh_keys,
     verify,
     verify_export_structured,
+    authenticate_claim_evidence,
     verify_delegation_denied_correctly,
     verify_permit_v2_signature_claim,
     verify_scope_faithfulness_claim,
 )
-from keel_verifier.permit_package import verify_package_inventory
+from keel_verifier.permit_package import compare_human_view, verify_package_inventory
 from keel_verifier.permit_presentation import render_work_chain_human
 from keel_verifier.human_artifact import outcome_class, outcome_labels
 from keel_verifier.report_render import build_human_artifact, render_human
@@ -85,20 +93,6 @@ def _trust_flag_count(args: argparse.Namespace, *, include_public_key_url: bool)
     if include_public_key_url:
         values.append(getattr(args, "public_key_url", None))
     return sum(bool(value) for value in values)
-
-
-def _add_key_manifest_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument(
-        "--key-manifest",
-        help=(
-            "Local path to a Keel public key manifest JSON file. Defaults to "
-            "the bundled production trust root when no trust override is passed."
-        ),
-    )
-    p.add_argument(
-        "--key-manifest-url",
-        help=f"URL to fetch the key manifest from (canonical: {KEELAPI_COMPLIANCE_KEYS_URL}).",
-    )
 
 
 def _add_common_trust_args(p: argparse.ArgumentParser) -> None:
@@ -153,8 +147,12 @@ def _cmd_export_cli(parser: argparse.ArgumentParser, args: argparse.Namespace) -
         if (args.manifest or args.core_only or str(args.export_file).lower().endswith(".keelpermit")
                 or _looks_like_work_chain(str(args.export_file))):
             parser.error("ledger checks require a single evidence bundle")
+    if args.require_signed_details and args.allow_unsigned:
+        parser.error("--require-signed-details and --allow-unsigned contradict each other")
     if not args.manifest and _looks_like_work_chain(str(args.export_file)):
         return _cmd_export_work_chain(parser, args)
+    if args.checkpoint and not args.walk_events:
+        parser.error("--checkpoint is compared with the event walk: add --walk-events")
     if _trust_flag_count(args, include_public_key_url=False) > 1:
         parser.error(
             "--expected-public-key/--public-key, --key-manifest, "
@@ -176,11 +174,14 @@ _EXPORT_FLAGS_UNSUPPORTED_FOR_WORK_CHAIN = (
     ("openings", "--openings"),
     ("tsa_ca_bundle", "--tsa-ca-bundle"),
     ("walk_events", "--walk-events"),
+    ("checkpoint", "--checkpoint"),
     ("verify_closure", "--verify-closure"),
     ("allow_unsigned", "--allow-unsigned"),
+    ("require_signed_details", "--require-signed-details"),
     ("expected_public_key", "--expected-public-key/--public-key"),
     ("self_attested", "--self-attested"),
     ("key_manifest_url", "--key-manifest-url"),
+    ("unauthenticated_key_list", "--unauthenticated-key-list"),
 )
 
 
@@ -202,12 +203,11 @@ def _cmd_export_work_chain(parser: argparse.ArgumentParser, args: argparse.Names
             + " (use: keel-verify work-chain --help)"
         )
     if args.trust_root and args.key_manifest:
-        parser.error(
-            "--trust-root and --key-manifest are aliases for a work-chain pack; pass only one"
-        )
+        parser.error("a work-chain pack takes --trust-root or --key-manifest; pass only one")
     nested = argparse.Namespace(
         pack=str(args.export_file),
-        trust_root=args.trust_root or args.key_manifest,
+        trust_root=args.trust_root,
+        key_manifest=args.key_manifest,
         as_json=bool(args.as_json),
     )
     return _cmd_work_chain(nested)
@@ -217,7 +217,8 @@ def _cmd_authority_proof(parser: argparse.ArgumentParser, args: argparse.Namespa
     """Integrity first, then per-pack authority claims.
 
     Exit 0 only when the export verifies and no adjudicated claim is
-    disproved; a disproved claim or an integrity failure exits 1. With
+    disproved; a disproved claim or an integrity failure exits 1, and an
+    export whose manifest no signature covers exits 2. With
     --check-budgets, authority.budget_attenuation.v1 must also be supported
     for every pack that used a chain.
     """
@@ -238,13 +239,13 @@ def _cmd_authority_proof(parser: argparse.ArgumentParser, args: argparse.Namespa
             setattr(nested, name, value)
     nested.export_file = str(export_file)
     nested.manifest = manifest
-    with _signed_key_manifest_trust_root(getattr(args, "trust_root", None)):
+    with _key_source_options(args):
         report = verify_export_structured(nested)
         integrity = report.to_dict()
         result: dict = {"integrity_ok": bool(report.ok), "authority_proof": None}
-        if report.ok:
+        if report.ok or report.exit_code == 2:
             try:
-                document = json.loads(Path(export_file).read_text(encoding="utf-8"))
+                document = strict_json.loads(Path(export_file).read_text(encoding="utf-8"))
             except (OSError, ValueError) as exc:
                 print(f"FAILED: export is not a JSON document: {exc}", file=sys.stderr)
                 return 1
@@ -256,7 +257,7 @@ def _cmd_authority_proof(parser: argparse.ArgumentParser, args: argparse.Namespa
                 return 1
             action_class_map = None
             if args.action_class_map:
-                action_class_map = json.loads(
+                action_class_map = strict_json.loads(
                     Path(args.action_class_map).read_text(encoding="utf-8")
                 )
             result["authority_proof"] = adjudicate_authority_chain_proof_document(
@@ -264,7 +265,7 @@ def _cmd_authority_proof(parser: argparse.ArgumentParser, args: argparse.Namespa
                 key_manifest_source=_key_manifest_source_for_args(nested),
                 action_class_map=action_class_map,
                 authority_trust_root=(
-                    json.loads(Path(args.authority_keys).read_text(encoding="utf-8"))
+                    strict_json.loads(Path(args.authority_keys).read_text(encoding="utf-8"))
                     if args.authority_keys
                     else None
                 ),
@@ -282,12 +283,15 @@ def _cmd_authority_proof(parser: argparse.ArgumentParser, args: argparse.Namespa
     if args.as_json:
         print(json.dumps(result, indent=2, sort_keys=True))
     else:
-        print("Export integrity: " + ("VERIFIED" if report.ok else "FAILED"))
+        state = "VERIFIED" if report.ok else "INCOMPLETE" if report.exit_code == 2 else "FAILED"
+        print(f"Export integrity: {state}")
+        if report.exit_code == 2:
+            print(f"  Not proven: {report.error}")
         for pack in (result["authority_proof"] or {}).get("packs", []):
             print(f"Permit {pack['permit_id']} [{pack['chain_proof_status']}]")
             for claim in pack["claims"]:
                 print(f"  {claim['claim']}: {claim['verdict']}")
-    if not report.ok or disproved:
+    if disproved or report.exit_code == 1:
         return 1
     if args.check_budgets:
         # A requested claim is part of the verdict: it must be supported, not merely absent.
@@ -297,7 +301,7 @@ def _cmd_authority_proof(parser: argparse.ArgumentParser, args: argparse.Namespa
                  for claim in pack["claims"] if claim["claim"] == ATTENUATION_CLAIM]
         if set(asked) != {"supported"}:
             return 1
-    return 0
+    return report.exit_code
 
 
 NATIVE_ACTION_PACK_MEMBERS = ("export.json", "manifest.json", "key_manifest.json")
@@ -333,8 +337,11 @@ def _extract_native_action_pack(pack: Path, target: Path) -> Path:
     return target
 
 
-def _step_up_manifest_signature_check(key_manifest: str | None):
+def _step_up_manifest_signature_check(key_manifest: str | None, *, statement: bool = False):
     """Resolve the signer from a signed Keel public-key manifest.
+
+    The check it returns takes the credential status manifest or, with
+    ``statement``, the export's signed list of step-ups.
 
     The same strict rule as co-signer key manifests: the public-key manifest
     must be ``keel.public_key_manifest.v1`` and signed by an ``export_signing``
@@ -355,12 +362,27 @@ def _step_up_manifest_signature_check(key_manifest: str | None):
             return False, f"could not load signed Keel trust root: {exc}"
         public_key, error = _v._select_pinned_trust_key(
             entries,
-            key_id=str(manifest["signer"]["key_id"]),
-            purpose=_step_up.PERMIT_BINDING_SIGNING_PURPOSE,
+            key_id=str(manifest["key_id"] if statement else manifest["signer"]["key_id"]),
+            purpose=(
+                _step_up.EXPORT_SIGNING_PURPOSE
+                if statement
+                else _step_up.PERMIT_BINDING_SIGNING_PURPOSE
+            ),
             signing_time=_v._parse_iso_or_none(manifest.get("computed_at")),
         )
         if public_key is None:
             return False, error or "the manifest signer is not pinned"
+        if statement:
+            if manifest["public_key"] != public_key:
+                return False, "the statement's public_key is not the pinned key it names"
+            problem = _v._digest_signature_problem(
+                manifest,
+                name=_v._signature_message.STEP_UP_EXPORT,
+                digest=_step_up.export_statement_hash(manifest),
+                public_key=public_key,
+                signature=manifest["signature"],
+            )
+            return problem is None, None if problem is None else problem.message
         if not _v._verify_ed25519(
             public_key,
             _step_up.manifest_hash(manifest).encode("utf-8"),
@@ -379,18 +401,21 @@ def _cmd_step_up_evidence(parser: argparse.ArgumentParser, args: argparse.Namesp
 
     path = Path(args.evidence)
     try:
-        document = json.loads(path.read_text(encoding="utf-8"))
+        document = strict_json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         print(f"FAILED: step-up evidence is unreadable: {exc}", file=sys.stderr)
         return 1
     required = _step_up.DEFAULT_REQUIRED_CLAIMS + (
         (_step_up.CLAIM_ATTESTATION,) if args.require_attestation else ()
     )
-    with _signed_key_manifest_trust_root(args.trust_root):
+    with _key_source_options(args):
         report = _step_up.verify_step_up_evidence(
             document,
             verify_manifest_signature=_step_up_manifest_signature_check(
                 args.key_manifest or args.trust_root
+            ),
+            verify_statement_signature=_step_up_manifest_signature_check(
+                args.key_manifest or args.trust_root, statement=True
             ),
             required_claims=required,
             pinned_snapshot_hashes=tuple(args.admission_snapshot_hash or ()),
@@ -399,11 +424,23 @@ def _cmd_step_up_evidence(parser: argparse.ArgumentParser, args: argparse.Namesp
         print(json.dumps(report, indent=2, sort_keys=True))
         return 0 if report["ok"] else 1
     stream = sys.stdout if report["ok"] else sys.stderr
-    print("VERIFIED" if report["ok"] else "FAILED", file=stream)
+    complete = report.get("completeness", {}).get("verdict") == "established"
+    if report["ok"]:
+        count = report["step_up_count"]
+        noun = "step-up" if count == 1 else "step-ups"
+        limit = "Keel signed this list" if complete else "the list may be incomplete"
+        print(f"VERIFIED ({count} {noun} in this file; {limit})")
+    else:
+        print("FAILED", file=stream)
     print(f"  Evidence:      {path.name}", file=stream)
     if report.get("error"):
         print(f"  error: {report['error']}", file=stream)
         return 1
+    completeness = report["completeness"]
+    standing = {"established": "established", "disproved": "disproved"}.get(
+        completeness["verdict"], "not established"
+    )
+    print(f"  completeness of the list: {standing} - {completeness['message']}", file=stream)
     manifest = report["credential_status_manifest"]
     print(
         f"  credential status manifest: {manifest['verdict']} ({manifest['reason_code']})",
@@ -411,6 +448,8 @@ def _cmd_step_up_evidence(parser: argparse.ArgumentParser, args: argparse.Namesp
     )
     for item in report["step_ups"]:
         print(f"  step-up {item.get('step_up_assertion_id')} ({item.get('purpose')})", file=stream)
+        if item.get("error"):
+            print(f"    error: {item['error']}", file=stream)
         for claim in item.get("claims", []):
             reason = "" if claim["verdict"] == "supported" else f" ({claim['reason_code']}: {claim['message']})"
             print(f"    {claim['claim']}: {claim['verdict']}{reason}", file=stream)
@@ -424,13 +463,41 @@ def _cmd_step_up_evidence(parser: argparse.ArgumentParser, args: argparse.Namesp
     return 0 if report["ok"] else 1
 
 
+def _pack_key_manifest(
+    pack: Path, args: argparse.Namespace
+) -> tuple[str | None, str | None]:
+    """Pick the pack's own key list when the caller named no trust source.
+
+    Returns ``(source, note)``. The list is only a convenience: it counts once
+    the trust root vouches for it. Otherwise ``source`` is None, the pack is
+    checked against the trust root itself, and ``note`` says why.
+    """
+
+    own = pack / "key_manifest.json"
+    if not own.is_file() or any(
+        getattr(args, name, None)
+        for name in (
+            "expected_public_key",
+            "key_manifest",
+            "key_manifest_url",
+            "self_attested",
+            "unauthenticated_key_list",
+        )
+    ):
+        return None, None
+    source, reason = _evidence_key_list_source(own)
+    if source is not None:
+        return source, None
+    return None, f"the pack's own key_manifest.json was not used: {reason}"
+
+
 def _cmd_native_action_pack(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     """Verify a native action pack (NAE M1, ``keel.native_action_pack.v1``).
 
     The export integrity, the wrapped Permit decision and the native checks
-    must all hold. The pack's own signed ``key_manifest.json`` is the default
-    key manifest; its signer is pinned by the bundled trust root or by
-    ``--trust-root``.
+    must all hold. The pack's own ``key_manifest.json`` is used only when its
+    signature verifies under the bundled trust root or ``--trust-root``;
+    otherwise that root itself supplies the keys.
     """
 
     try:
@@ -446,6 +513,7 @@ def _cmd_native_action_pack(parser: argparse.ArgumentParser, args: argparse.Name
     if not pack.exists():
         print(f"FAILED: native action pack not found: {pack}", file=sys.stderr)
         return 1
+    ignored_list: str | None = None
     with tempfile.TemporaryDirectory(prefix="keel-native-pack-") as temp_dir:
         try:
             root = _extract_native_action_pack(pack, Path(temp_dir))
@@ -458,12 +526,11 @@ def _cmd_native_action_pack(parser: argparse.ArgumentParser, args: argparse.Name
                 setattr(nested, name, value)
         nested.export_file = str(root / "export.json")
         nested.manifest = str(root / "manifest.json")
-        if _trust_flag_count(nested, include_public_key_url=False) == 0 and (
-            root / "key_manifest.json"
-        ).is_file():
-            nested.key_manifest = str(root / "key_manifest.json")
+        with _key_source_options(args):
+            own_list, ignored_list = _pack_key_manifest(root, nested)
+            nested.key_manifest = nested.key_manifest or own_list
         nested.native_requested_levels = tuple(args.request_level or ())
-        with _signed_key_manifest_trust_root(getattr(args, "trust_root", None)):
+        with _key_source_options(args):
             report = verify_export_structured(nested)
         payload = report.to_dict()
     native = payload.get("artifact", {}).get("native_action")
@@ -471,12 +538,24 @@ def _cmd_native_action_pack(parser: argparse.ArgumentParser, args: argparse.Name
         payload["ok"] = False
         payload["exit_code"] = 1
         payload["error"] = "NATIVE_ACTION_PACK_SCHEMA: export.json is not keel.native_action_pack.v1"
+    if ignored_list:
+        payload["diagnostics"] = [*(payload.get("diagnostics") or []), ignored_list]
     if args.as_json:
         print(json.dumps(payload, indent=2, sort_keys=True))
     else:
         stream = sys.stdout if payload["ok"] else sys.stderr
-        print("VERIFIED" if payload["ok"] else "FAILED", file=stream)
+        incomplete = payload.get("exit_code") == 2
+        headline = "VERIFIED" if payload["ok"] else "INCOMPLETE" if incomplete else "FAILED"
+        details = payload.get("artifact", {}).get("manifest_details") or {}
+        if payload["ok"] and details.get("status") == "unauthenticated":
+            headline += " (contents only; manifest details not authenticated)"
+        print(headline, file=stream)
         print(f"  Pack:          {pack.name}", file=stream)
+        trust_source = payload.get("artifact", {}).get("trust_source")
+        if trust_source:
+            print(f"  Trust source:  {trust_source}", file=stream)
+        if ignored_list:
+            print(f"  Key list:      {ignored_list}", file=stream)
         for claim in payload.get("claims", []):
             print(f"  {claim['name']}: {claim['verdict']}", file=stream)
         if native is not None:
@@ -521,6 +600,11 @@ def _cmd_permit_package(args: argparse.Namespace) -> int:
         human = build_human_artifact(payload, session=session)
 
         human_view_state = "regenerated"
+        packaged_view: dict[str, object] = {
+            "compared": False,
+            "differs": [],
+            "not_compared": [package.primary_view_media_type, "verification-report"],
+        }
         if report.ok and human is None:
             print(
                 "FAILED: signed evidence verified but no human Permit could be "
@@ -533,8 +617,8 @@ def _cmd_permit_package(args: argparse.Namespace) -> int:
             "application/keel-permit+json",
         }:
             try:
-                packaged_human = json.loads(package.primary_view.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                packaged_human = strict_json.loads(package.primary_view.decode("utf-8"))
+            except ValueError as exc:
                 print(
                     f"FAILED: packaged human view is invalid JSON: {exc}",
                     file=sys.stderr,
@@ -546,32 +630,21 @@ def _cmd_permit_package(args: argparse.Namespace) -> int:
                     file=sys.stderr,
                 )
                 return 1
-            comparisons = (
-                ("title", packaged_human.get("title"), human.get("title")),
-                (
-                    "state_label",
-                    packaged_human.get("state_label"),
-                    human.get("state_label"),
-                ),
-                (
-                    "summary.text",
-                    (packaged_human.get("summary") or {}).get("text")
-                    if isinstance(packaged_human.get("summary"), dict)
-                    else None,
-                    human.get("summary", {}).get("text"),
-                ),
-            )
-            mismatches = [
-                name for name, packaged, derived in comparisons if packaged != derived
-            ]
-            if mismatches:
+            comparison = compare_human_view(packaged_human, human)
+            if comparison.conflicts:
                 print(
                     "FAILED: packaged human view conflicts with the view "
-                    "regenerated from signed evidence: " + ", ".join(mismatches),
+                    "regenerated from signed evidence: " + ", ".join(comparison.conflicts),
                     file=sys.stderr,
                 )
                 return 1
-            human_view_state = "regenerated_matches_packaged"
+            packaged_view = {
+                "compared": True,
+                "differs": list(comparison.differences),
+                "not_compared": [*comparison.not_compared, "verification-report"],
+            }
+            if not comparison.differences:
+                human_view_state = "regenerated_matches_packaged"
 
         if getattr(args, "as_json", False):
             print(
@@ -582,6 +655,7 @@ def _cmd_permit_package(args: argparse.Namespace) -> int:
                             "inventory": "verified",
                             "trust_rule": package.manifest.get("trust_rule"),
                             "human_view": human_view_state,
+                            "packaged_view": packaged_view,
                         },
                         "verification_report": payload,
                         "human_artifact": human,
@@ -594,7 +668,8 @@ def _cmd_permit_package(args: argparse.Namespace) -> int:
         if getattr(args, "as_raw", False):
             print(
                 "PERMIT-PACKAGE: INVENTORY VERIFIED; human view regenerated "
-                "from signed evidence",
+                "from signed evidence"
+                + ("" if packaged_view["compared"] else "; packaged page not compared"),
                 file=sys.stderr,
             )
             return cmd_export(nested)
@@ -603,6 +678,17 @@ def _cmd_permit_package(args: argparse.Namespace) -> int:
         print("Package")
         print("  Inventory: verified")
         print("  Human view: " + human_view_state.replace("_", " "))
+        if not packaged_view["compared"]:
+            print(
+                "  Packaged page: NOT COMPARED with the signed evidence "
+                f"({package.primary_view_media_type}); rely on the Permit printed above"
+            )
+        elif packaged_view["differs"]:
+            print(
+                "  Packaged page: differs in fields that are not from the signed evidence: "
+                + ", ".join(packaged_view["differs"])
+            )
+        print("  Packaged verification report: not compared")
         print("  Trust rule: verify signed evidence and regenerate human view")
         return report.exit_code
 
@@ -629,13 +715,28 @@ def _cmd_claim_delegation_denied_correctly(
 ) -> int:
     if not args.evidence_file:
         parser.error("delegation_denied_correctly requires --evidence-file")
+    if _trust_flag_count(args, include_public_key_url=False) > 1:
+        parser.error(
+            "--expected-public-key, --key-manifest and --key-manifest-url are mutually exclusive"
+        )
     evidence_path = Path(args.evidence_file)
+    evidence, unsigned = authenticate_claim_evidence(
+        evidence_path,
+        manifest=args.manifest,
+        expected_public_key=args.expected_public_key,
+        key_manifest=args.key_manifest,
+        key_manifest_url=args.key_manifest_url,
+        trust_root=getattr(args, "trust_root", None),
+    )
     result = verify_delegation_denied_correctly(
-        _load_json_evidence(str(evidence_path)),
+        evidence,
         event_id=args.event_id,
         pack_root=evidence_path.parent,
         include_semantics=True,
+        evidence_authenticated=unsigned is None,
     )
+    if unsigned is not None:
+        result["evidence_authentication"] = unsigned
     print(json.dumps(result, sort_keys=True, separators=(",", ":")))
     return 0 if result["status"] == "supported" else 1
 
@@ -653,24 +754,38 @@ def _cmd_claim_scope_faithfulness(
         manifest=args.manifest,
         sidecar=args.sidecar,
         checkpoint=args.checkpoint,
-        key_manifest=args.key_manifest,
+        key_manifest=_key_manifest_source_for_args(args),
     )
+    return _print_claim_result(result, args)
+
+
+def _print_claim_result(result: dict, args: argparse.Namespace) -> int:
+    """Print one claim's result. A list nobody vouches for never exits 0."""
+
+    supported = result["status"] == "supported"
+    # The claim can hold in a pack whose own verification did not succeed.
+    pack_exit_code = int((result.get("report") or {}).get("exit_code") or 0)
+    if getattr(args, "unauthenticated_key_list", None):
+        result = {**result, "ok": False, "key_source": UNAUTHENTICATED_KEY_LIST_WARNING}
+        print(f"WARNING: {UNAUTHENTICATED_KEY_LIST_WARNING}", file=sys.stderr)
     print(json.dumps(result, sort_keys=True, separators=(",", ":")))
-    return 0 if result["status"] == "supported" else 1
+    if not supported:
+        return 1
+    return 2 if getattr(args, "unauthenticated_key_list", None) else pack_exit_code
 
 
 def _cmd_claim_permit_v2_signature(
     parser: argparse.ArgumentParser,
     args: argparse.Namespace,
 ) -> int:
+    ignored_list: str | None = None
     if getattr(args, "pack", None):
         pack = Path(args.pack)
         if pack.is_dir():
             args.export_file = args.export_file or str(pack / "export.json")
             args.manifest = args.manifest or str(pack / "manifest.json")
-            key_manifest = pack / "key_manifest.json"
-            if args.key_manifest is None and key_manifest.exists():
-                args.key_manifest = str(key_manifest)
+            own_list, ignored_list = _pack_key_manifest(pack, args)
+            args.key_manifest = args.key_manifest or own_list
             key_status_manifest = pack / "key_status_manifest.json"
             if args.key_status_manifest is None and key_status_manifest.exists():
                 args.key_status_manifest = str(key_status_manifest)
@@ -694,26 +809,41 @@ def _cmd_claim_permit_v2_signature(
         claim_type=args.claim_cmd,
         export_file=args.export_file,
         manifest=args.manifest,
-        key_manifest=args.key_manifest,
+        key_manifest=_key_manifest_source_for_args(args),
         key_status_manifest=args.key_status_manifest,
         key_status_sidecar=args.key_status_sidecar,
         key_status_checkpoint=args.key_status_checkpoint,
     )
-    print(json.dumps(result, sort_keys=True, separators=(",", ":")))
-    return 0 if result["status"] == "supported" else 1
+    if ignored_list:
+        result["key_list_ignored"] = ignored_list
+        print(f"WARNING: {ignored_list}", file=sys.stderr)
+    return _print_claim_result(result, args)
 
 
 def _cmd_work_chain(args: argparse.Namespace) -> int:
+    trust_root = args.trust_root
+    key_manifest = getattr(args, "key_manifest", None)
+    if key_manifest:
+        if trust_root:
+            print("ERROR: pass --trust-root or --key-manifest, not both", file=sys.stderr)
+            return 2
+        # Unlike --trust-root, --key-manifest never vouches for itself.
+        try:
+            _load_key_manifest(key_manifest)
+        except (OSError, ValueError) as exc:
+            print(f"FAILED: could not load key manifest: {exc}", file=sys.stderr)
+            return 1
+        trust_root = key_manifest
     report = verify_work_chain_pack(
         args.pack,
-        trust_root=args.trust_root,
+        trust_root=trust_root,
     )
     payload = report.to_dict()
     if args.as_json:
         print(json.dumps(payload, indent=2, sort_keys=True))
     else:
         try:
-            document = json.loads(Path(args.pack).read_text(encoding="utf-8"))
+            document = strict_json.loads(Path(args.pack).read_text(encoding="utf-8"))
         except Exception:
             document = {}
         stream = sys.stdout if report.ok else sys.stderr
@@ -758,8 +888,8 @@ def _inspection_command(args: argparse.Namespace) -> int:
     from keel_verifier.inspection import verify_inspection_export
 
     try:
-        bundle = json.loads(Path(args.bundle).read_bytes())
-        trust = json.loads(Path(args.trust).read_bytes())
+        bundle = strict_json.loads(Path(args.bundle).read_bytes())
+        trust = strict_json.loads(Path(args.trust).read_bytes())
         result = verify_inspection_export(bundle, trust)
     except (OSError, ValueError) as exc:
         result = {"verdict": "invalid", "reason": str(exc)}
@@ -788,7 +918,7 @@ def _offline_observation_command(args: argparse.Namespace) -> int:
         _public_key_alias(args)
         if sum(bool(value) for value in (args.expected_public_key, args.key_manifest, args.key_manifest_url)) > 1:
             raise ValueError("pass only one of --expected-public-key, --key-manifest, --key-manifest-url")
-        document = json.loads(Path(args.observation).read_bytes())
+        document = strict_json.loads(Path(args.observation).read_bytes())
         with tempfile.TemporaryDirectory() as scratch:
             keys, _source = _offline_issuer_keys(args, scratch)
             result = verify_offline_observation(document, issuer_keys=keys)
@@ -821,7 +951,7 @@ def _grant_ledger_link_command(args: argparse.Namespace) -> int:
 def _authority_keys(args: argparse.Namespace) -> dict | None:
     if not args.authority_keys:
         return None
-    authority_keys = json.loads(Path(args.authority_keys).read_bytes())
+    authority_keys = strict_json.loads(Path(args.authority_keys).read_bytes())
     if not isinstance(authority_keys, dict) or not isinstance(authority_keys.get("keys"), list):
         raise ValueError("--authority-keys must be a JSON object with a keys list")
     return authority_keys
@@ -849,7 +979,7 @@ def _conservation_command(args: argparse.Namespace) -> int:
 def _decision_records(path: str | None) -> dict | None:
     if path is None:
         return None
-    pack = json.loads(Path(path).read_bytes())
+    pack = strict_json.loads(Path(path).read_bytes())
     if not isinstance(pack, dict) or not isinstance(pack.get("record"), dict):
         raise ValueError("--decisions must be a signed decision-record pack")
     return pack
@@ -865,7 +995,7 @@ def _offline_export_command(args: argparse.Namespace, verify: Callable[..., dict
         _public_key_alias(args)
         if sum(bool(value) for value in (args.expected_public_key, args.key_manifest, args.key_manifest_url)) > 1:
             raise ValueError("pass only one of --expected-public-key, --key-manifest, --key-manifest-url")
-        document = json.loads(Path(args.export).read_bytes())
+        document = strict_json.loads(Path(args.export).read_bytes())
         if not isinstance(document, dict):
             raise ValueError("offline export must be a JSON object")
         with tempfile.TemporaryDirectory() as scratch:
@@ -885,8 +1015,10 @@ def _offline_export_command(args: argparse.Namespace, verify: Callable[..., dict
                 entries = _verifier._load_key_manifest(origin)
                 source = str(Path(scratch) / "key-manifest-snapshot.json")
                 Path(source).write_text(json.dumps({"keys": entries}), encoding="utf-8")
-                keys = issuer_keys_from_manifest(source)
-            result = verify(document, issuer_keys=keys, key_manifest_source=source)
+                with _authenticated_key_snapshot(source):
+                    keys = issuer_keys_from_manifest(source)
+            with _authenticated_key_snapshot(source):
+                result = verify(document, issuer_keys=keys, key_manifest_source=source)
     except (OSError, ValueError, argparse.ArgumentTypeError) as exc:
         print(json.dumps({"error": str(exc)}, indent=2, sort_keys=True))
         return 1
@@ -1059,6 +1191,15 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     p_export.add_argument(
+        "--checkpoint",
+        metavar="FILE",
+        help=(
+            "With --walk-events: verify this integrity checkpoint and compare the end "
+            "of the walked events with it. Fails if the export ends before the "
+            "checkpoint, or differs from it."
+        ),
+    )
+    p_export.add_argument(
         "--verify-closure",
         action="store_true",
         help=(
@@ -1071,21 +1212,21 @@ def _build_parser() -> argparse.ArgumentParser:
         "--allow-unsigned",
         action="store_true",
         help=(
-            "Allow legacy unsigned manifests after content-hash verification. "
-            "Prints a warning and exits 0."
+            "Check a legacy unsigned manifest's content hash instead of refusing it. "
+            "Nothing shows who made it, so the result is INCOMPLETE and exits 2."
         ),
     )
     p_export.add_argument(
-        "--trust-root",
+        "--require-signed-details",
+        action="store_true",
         help=(
-            "Local public-key manifest that pins the signer of a signed "
-            "--key-manifest (for example a proof pack's key_manifest.json) "
-            "instead of the bundled Keel trust root. Use it for a non-production "
-            "Keel instance whose export signing key you obtained out of band."
+            "Fail unless the export manifest's own fields are signed. Without this, an "
+            "older manifest with no envelope signature exits 0 and is reported as unauthenticated."
         ),
     )
     _add_common_trust_args(p_export)
     _add_key_manifest_args(p_export)
+    _add_unauthenticated_key_list_arg(p_export)
     p_export.set_defaults(func=lambda args: _cmd_export_cli(p_export, args))
 
     p_native = sub.add_parser(
@@ -1106,15 +1247,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "supports at most D; requesting E or F fails the verification."
         ),
     )
-    p_native.add_argument(
-        "--trust-root",
-        help=(
-            "Local public-key manifest that pins the signer of the pack's "
-            "key_manifest.json instead of the bundled Keel trust root."
-        ),
-    )
     _add_common_trust_args(p_native)
     _add_key_manifest_args(p_native)
+    _add_unauthenticated_key_list_arg(p_native)
     p_native.set_defaults(func=lambda args: _cmd_native_action_pack(p_native, args))
 
     p_step_up = sub.add_parser(
@@ -1177,7 +1312,6 @@ def _build_parser() -> argparse.ArgumentParser:
             "permit.authority_chain.v1 needs it; packs do not embed it."
         ),
     )
-    p_authority.add_argument("--trust-root")
     p_authority.add_argument(
         "--authority-keys",
         help=(
@@ -1220,6 +1354,7 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     _add_key_manifest_args(p_cp)
+    _add_unauthenticated_key_list_arg(p_cp)
     p_cp.add_argument(
         "--tsa-ca-bundle",
         help=(
@@ -1237,6 +1372,14 @@ def _build_parser() -> argparse.ArgumentParser:
             "release-pinned trust bundle."
         ),
     )
+    p_cp.add_argument(
+        "--require-signed-details",
+        action="store_true",
+        help=(
+            "Fail unless the checkpoint's id and times are signed. Without this, an older "
+            "checkpoint with no identity signature exits 0 and is reported as unauthenticated."
+        ),
+    )
     p_cp.set_defaults(func=lambda args: _cmd_checkpoint_cli(p_cp, args))
 
     p_work = sub.add_parser(
@@ -1246,11 +1389,19 @@ def _build_parser() -> argparse.ArgumentParser:
     p_work.add_argument("pack", metavar="WORK_CHAIN_PACK")
     p_work.add_argument(
         "--trust-root",
-        "--key-manifest",
-        dest="trust_root",
+        metavar="FILE",
         help=(
-            "Optional local public-key manifest that pins the embedded Work "
-            "key-manifest signer. Production packs default to the bundled Keel trust root."
+            "Key list that pins the signer of the pack's embedded key manifest "
+            "instead of the bundled Keel trust root. It is used as given: obtain it "
+            "from Keel yourself, never from the evidence."
+        ),
+    )
+    p_work.add_argument(
+        "--key-manifest",
+        metavar="FILE",
+        help=(
+            "Signed Keel key list to use in place of the bundled trust root. The "
+            "bundled trust root must pin its signer; an unsigned list is refused."
         ),
     )
     p_work.add_argument("--json", action="store_true", dest="as_json")
@@ -1436,6 +1587,19 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Verify a permit-chain delegation denial.",
     )
     p_delegation.add_argument("--evidence-file", required=True)
+    p_delegation.add_argument(
+        "--manifest",
+        help=(
+            "Signed manifest of the export given as --evidence-file. Not needed for a "
+            "single-file evidence bundle. Without a verified signature the claim is "
+            "never supported, because anyone can write a consistent chain of events."
+        ),
+    )
+    p_delegation.add_argument(
+        "--expected-public-key",
+        help="ed25519:<base64> public key the evidence must be signed with.",
+    )
+    _add_key_manifest_args(p_delegation)
     p_delegation.add_argument("--event-id")
     p_delegation.add_argument(
         "--json",
@@ -1458,7 +1622,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_scope.add_argument("--manifest", required=True)
     p_scope.add_argument("--sidecar")
     p_scope.add_argument("--checkpoint")
-    p_scope.add_argument("--key-manifest")
+    _add_key_manifest_args(p_scope)
+    _add_unauthenticated_key_list_arg(p_scope)
     p_scope.add_argument(
         "--json",
         action="store_true",
@@ -1526,7 +1691,8 @@ def _build_parser() -> argparse.ArgumentParser:
         p_permit_v2.add_argument("pack", nargs="?")
         p_permit_v2.add_argument("--export-file")
         p_permit_v2.add_argument("--manifest")
-        p_permit_v2.add_argument("--key-manifest")
+        _add_key_manifest_args(p_permit_v2)
+        _add_unauthenticated_key_list_arg(p_permit_v2)
         p_permit_v2.add_argument("--key-status-manifest")
         p_permit_v2.add_argument("--key-status-sidecar")
         p_permit_v2.add_argument("--key-status-checkpoint")
@@ -1609,6 +1775,8 @@ def _print_human(result: VerifyResult, export_path: str, stream) -> None:
         print(f"Decision record pack: {status}", file=stream)
         if result.error:
             print(result.error, file=stream)
+        if result.artifact.get("window_note"):
+            print(f"Window: {result.artifact['window_note']}", file=stream)
         counts = result.artifact.get("counts")
         if counts:
             online, offline = counts["online"], counts["offline"]
@@ -1620,9 +1788,16 @@ def _print_human(result: VerifyResult, export_path: str, stream) -> None:
                   f"{offline.get('invalid', 0)} invalid; {offline.get('positions_without_observation', 0)} accepted "
                   "actions without an observation)", file=stream)
             print(f"Unsupported: {counts['unsupported']['records']} records", file=stream)
+        stated = result.artifact.get("revocation")
+        if stated:
+            print(f"Revoked after the decision: {stated['revoked']} ({stated['not_revoked']} not revoked, "
+                  f"{stated['not_recorded']} not stated) when the pack was generated", file=stream)
         for record in result.artifact.get("records", []):
             mode = f", {record['mode']}" if record.get("mode") else ""
             print(f"  {record['id']} ({record['coverage']}{mode})", file=stream)
+            revocation = record.get("revocation") or {}
+            if revocation.get("status") == "revoked":
+                print(f"    REVOKED at {revocation['revoked_at']} (reason: {revocation['reason_code']})", file=stream)
             for question, answer in record["answers"].items():
                 reason = f" — {answer['reason']}" if answer.get("reason") else ""
                 print(f"    {question}: {answer['verdict']}{reason}", file=stream)
@@ -1673,17 +1848,21 @@ def _print_human(result: VerifyResult, export_path: str, stream) -> None:
         return
 
     if result.ok:
-        p(f"VERIFIED{_signed_outcome_suffix(result.artifact)}: {export_path}")
+        p(
+            f"VERIFIED{_signed_outcome_suffix(result.artifact)}"
+            f"{_checkpoint_headline_note(result)}: {export_path}"
+        )
     else:
-        p(f"FAILED: {export_path}")
+        p(f"{'INCOMPLETE' if result.exit_code == 2 else 'FAILED'}: {export_path}")
         if result.error:
             for line in result.error.splitlines():
                 p(f"  {line}")
 
+    unsigned = "" if result.details_authenticated else " (not signed)"
     if result.checkpoint_id:
-        p(f"  Checkpoint:    {result.checkpoint_id}")
+        p(f"  Checkpoint:    {result.checkpoint_id}{unsigned}")
     if result.computed_at:
-        p(f"  Computed at:   {result.computed_at}")
+        p(f"  Computed at:   {result.computed_at}{unsigned}")
     if result.composite_hash:
         p(f"  Composite:     {result.composite_hash}")
     if result.chain_heads_count:
@@ -1702,12 +1881,28 @@ def _print_human(result: VerifyResult, export_path: str, stream) -> None:
     if result.tsa_present:
         if not result.tsa_checked:
             p("  TSA:           present (skipped — --no-tsa)")
-        elif result.tsa_verified:
-            p(f"  TSA:           verified ({result.tsa_reason})")
+        elif result.tsa_imprint_verified:
+            validated = result.tsa_time_verified is True
+            p(
+                f"  TSA:           {'verified' if validated else 'hash matches'} "
+                f"({result.tsa_reason})"
+            )
+            chain = next(iter(result.tsa_trust.get("receipts") or []), {})
+            p(
+                "    authority:   "
+                + (
+                    "validated"
+                    if validated
+                    else f"NOT VALIDATED ({chain.get('reason_code') or 'not checked'})"
+                )
+            )
+            if chain.get("gen_time"):
+                note = "" if validated else " (authority not validated)"
+                p(f"    token time:  {chain['gen_time']}{note}")
             if result.tsa_url:
-                p(f"    url:         {result.tsa_url}")
+                p(f"    url:         {result.tsa_url} (not signed)")
             if result.tsa_requested_at:
-                p(f"    stamped at:  {result.tsa_requested_at}")
+                p(f"    requested:   {result.tsa_requested_at} (not signed)")
         else:
             p(f"  TSA:           FAILED ({result.tsa_reason})")
     else:
@@ -1733,7 +1928,7 @@ def _main_legacy(argv: list[str]) -> int:
         return 2
 
     try:
-        authority_keys = json.loads(args.authority_keys.read_text(encoding="utf-8")) if args.authority_keys else None
+        authority_keys = strict_json.loads(args.authority_keys.read_text(encoding="utf-8")) if args.authority_keys else None
     except (OSError, ValueError) as exc:
         parser.error(f"Invalid authority keys file: {exc}")
     result = verify(
@@ -1754,7 +1949,7 @@ def _main_legacy(argv: list[str]) -> int:
     else:
         stream = sys.stdout if result.ok else sys.stderr
         _print_human(result, args.export_file, stream)
-    return 0 if result.ok else 1
+    return 0 if result.ok else result.exit_code or 1
 
 
 def _looks_like_self_attesting_bundle(path: str) -> bool:
@@ -1796,7 +1991,7 @@ def _looks_like_work_chain(path: str) -> bool:
             return False
         with candidate.open("r", encoding="utf-8") as handle:
             data = json.load(handle)
-    except (OSError, ValueError, json.JSONDecodeError):
+    except (OSError, ValueError, RecursionError):
         return False
     return bool(
         isinstance(data, dict)
@@ -1819,7 +2014,7 @@ def _looks_like_native_action_pack(path: str) -> bool:
             info = archive.getinfo("manifest.json")
             if info.file_size > NATIVE_ACTION_PACK_MAX_MEMBER_BYTES:
                 return False
-            manifest = json.loads(archive.read(info).decode("utf-8"))
+            manifest = strict_json.loads(archive.read(info).decode("utf-8"))
     except (OSError, KeyError, ValueError, zipfile.BadZipFile):
         return False
     return isinstance(manifest, dict) and manifest.get("export_type") == "native_action"
@@ -1836,10 +2031,75 @@ def _looks_like_step_up_evidence(path: str) -> bool:
             or candidate.stat().st_size > 64 * 1024 * 1024
         ):
             return False
-        document = json.loads(candidate.read_text(encoding="utf-8"))
+        document = strict_json.loads(candidate.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
     return isinstance(document, dict) and document.get("profile") == "keel.step_up_evidence.v1"
+
+
+def _pack_own_key_list(evidence: Path) -> bytes | None:
+    """The ``key_manifest.json`` of the proof pack ``evidence`` belongs to, if any.
+
+    A pack is a directory or zip that also holds ``manifest.json``. A list that
+    merely lies next to a single-file bundle is not part of a pack.
+    """
+
+    try:
+        if evidence.is_dir():
+            return (evidence / "key_manifest.json").read_bytes()
+        if zipfile.is_zipfile(evidence):
+            with zipfile.ZipFile(evidence) as archive:
+                info = archive.getinfo("key_manifest.json")
+                if info.file_size > NATIVE_ACTION_PACK_MAX_MEMBER_BYTES:
+                    return None
+                return archive.read(info)
+        if not (evidence.parent / "manifest.json").is_file():
+            return None
+        return (evidence.parent / "key_manifest.json").read_bytes()
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+        return None
+
+
+def _pack_key_list_refusal(args: argparse.Namespace) -> str | None:
+    """Refuse ``--trust-root`` when it names the evidence's own, unauthenticated key list.
+
+    ``--trust-root`` is taken at the caller's word, and naming the list on the
+    command line does not make it independent: it is still the one the pack
+    came with. A copy under another name counts as the same list.
+    ``--key-manifest`` needs no such rule: it never vouches for itself.
+    """
+
+    trust_root = getattr(args, "trust_root", None)
+    if not trust_root:
+        return None
+    try:
+        supplied = Path(trust_root).read_bytes()
+    except (OSError, ValueError):
+        return None
+    evidence = [
+        Path(value)
+        for name in (
+            "pack",
+            "export_file",
+            "export_file_flag",
+            "export_file_pos",
+            "checkpoint_file",
+            "checkpoint_file_flag",
+            "checkpoint_file_pos",
+        )
+        if isinstance(value := getattr(args, name, None), str) and value
+    ]
+    if not any(_pack_own_key_list(path) == supplied for path in evidence):
+        return None
+    with _signed_key_manifest_trust_root(None):
+        accepted, reason = _evidence_key_list_source(trust_root)
+    if accepted is not None:
+        return None
+    return (
+        "--trust-root names the key list that came with this evidence, and that list "
+        f"cannot vouch for itself: {reason}. Use a list you obtained separately, or "
+        "--unauthenticated-key-list for debugging."
+    )
 
 
 _TOP_LEVEL_FLAGS = {"-h", "--help", "--version"}
@@ -1941,7 +2201,15 @@ def main(argv: list[str] | None = None) -> int:
     if not hasattr(args, "func"):
         parser.print_help()
         return 0
-    return args.func(args)
+    _check_key_source_flags(parser, args)
+    refusal = _pack_key_list_refusal(args)
+    if refusal is not None:
+        if getattr(args, "as_json", False):
+            print(json.dumps({"ok": False, "exit_code": 1, "error": refusal}, indent=2))
+        print(f"FAILED: {refusal}", file=sys.stderr)
+        return 1
+    with _key_source_options(args):
+        return args.func(args)
 
 
 if __name__ == "__main__":

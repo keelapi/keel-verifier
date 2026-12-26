@@ -312,7 +312,7 @@ def _bundle_args(export_path: Path, trust_root: Path) -> argparse.Namespace:
     return argparse.Namespace(
         export_file=str(export_path),
         manifest=None,
-        key_manifest=str(trust_root),
+        trust_root=str(trust_root),
         key_manifest_url=None,
         expected_public_key=None,
         public_key=None,

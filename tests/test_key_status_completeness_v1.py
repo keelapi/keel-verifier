@@ -12,6 +12,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from conftest import as_trust_root
 from keel_verifier import verifier
 from keel_verifier.verifier import (
     PERMIT_BINDING_SIGNING_PURPOSE,
@@ -576,6 +577,23 @@ def _operator_approval_fixture() -> tuple[dict[str, Any], dict[str, Any], dict[s
     return export_document, manifest, key_manifest, str(root / "key_manifest.json")
 
 
+def _signed_by_the_pinned_root(tmp_path: Path, key_manifest: dict[str, Any]) -> str:
+    """The fixture's key list, signed by the export key that ``_context`` pins."""
+    path = tmp_path / "signed-key-manifest.json"
+    export_key = _private_key(11)
+    path.write_text(
+        json.dumps(
+            _sign_public_key_manifest(
+                entries=key_manifest["keys"],
+                export_key=export_key,
+                export_key_id=_public_key_fingerprint(_public_key(export_key)),
+            )
+        ),
+        encoding="utf-8",
+    )
+    return str(path)
+
+
 def _verify_args(
     export_path: Path,
     manifest_path: Path,
@@ -688,7 +706,7 @@ def test_permit_operator_approval_v2_requires_supported_key_status_completeness(
     claim = _adjudicate_permit_operator_approval_v2(
         export_document=export_document,
         manifest=manifest,
-        key_manifest_source=key_manifest_path,
+        key_manifest_source=_signed_by_the_pinned_root(tmp_path, key_manifest),
         key_status_manifest=ctx["manifest"],
         key_status_sidecar=ctx["sidecar"],
         key_status_checkpoint=ctx["checkpoint"],
@@ -726,7 +744,9 @@ def test_full_verify_permit_v2_auto_required_floor_accepts_supported_key_status(
     export_path = PERMIT_V2_FIXTURE_ROOT / "operator_approval_positive_01" / "export.json"
 
     report = verify_export_structured(
-        _verify_args(export_path, manifest_path, key_manifest_path)
+        _verify_args(
+            export_path, manifest_path, _signed_by_the_pinned_root(tmp_path, key_manifest)
+        )
     )
 
     assert report.exit_code == 0
@@ -761,7 +781,9 @@ def test_default_verify_permit_v2_auto_required_floor_rejects_revoked_key(
     export_path = PERMIT_V2_FIXTURE_ROOT / "operator_approval_positive_01" / "export.json"
 
     report = verify_export_structured(
-        _verify_args(export_path, manifest_path, key_manifest_path)
+        _verify_args(
+            export_path, manifest_path, _signed_by_the_pinned_root(tmp_path, key_manifest)
+        )
     )
 
     assert report.exit_code == 1
@@ -821,7 +843,9 @@ def test_default_verify_permit_v2_floor_allows_revocation_after_signed_at(
     export_path = PERMIT_V2_FIXTURE_ROOT / "operator_approval_positive_01" / "export.json"
 
     report = verify_export_structured(
-        _verify_args(export_path, manifest_path, key_manifest_path)
+        _verify_args(
+            export_path, manifest_path, _signed_by_the_pinned_root(tmp_path, key_manifest)
+        )
     )
 
     # Revocation is AFTER signed_at -> the historical signature remains valid.
@@ -870,7 +894,13 @@ def test_full_verify_key_status_force_pin_ignores_malicious_key_manifest(
     export_path = PERMIT_V2_FIXTURE_ROOT / "operator_approval_positive_01" / "export.json"
 
     report = verify_export_structured(
-        _verify_args(export_path, manifest_path, str(malicious_key_manifest_path))
+        _verify_args(
+            export_path,
+            manifest_path,
+            _signed_by_the_pinned_root(
+                tmp_path, json.loads(malicious_key_manifest_path.read_text(encoding="utf-8"))
+            ),
+        )
     )
 
     assert report.exit_code == 1
@@ -893,7 +923,7 @@ def test_permit_operator_approval_v2_blocks_without_completeness(
     claim = _adjudicate_permit_operator_approval_v2(
         export_document=export_document,
         manifest=manifest,
-        key_manifest_source=key_manifest_path,
+        key_manifest_source=as_trust_root(key_manifest_path),
     )
 
     assert claim.aggregate_verdict == "insufficient_evidence"
@@ -925,7 +955,7 @@ def test_permit_operator_approval_v2_blocks_terminal_key_status(
     claim = _adjudicate_permit_operator_approval_v2(
         export_document=export_document,
         manifest=manifest,
-        key_manifest_source=key_manifest_path,
+        key_manifest_source=as_trust_root(key_manifest_path),
         key_status_manifest=ctx["manifest"],
         key_status_sidecar=ctx["sidecar"],
         key_status_checkpoint=ctx["checkpoint"],

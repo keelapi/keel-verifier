@@ -20,6 +20,8 @@ import zipfile
 
 import jsonschema
 
+from keel_verifier import strict_json
+
 
 MANIFEST_PATH = "manifest.json"
 MAX_FILES = 128
@@ -42,7 +44,7 @@ def _schema() -> dict[str, Any]:
     resource = resources.files("keel_verifier").joinpath(
         "data/permit_to_x/schemas/permit-package-manifest-v1.schema.json"
     )
-    value = json.loads(resource.read_text(encoding="utf-8"))
+    value = strict_json.loads(resource.read_text(encoding="utf-8"))
     if not isinstance(value, dict):
         raise ValueError("Permit package manifest schema must be an object")
     return value
@@ -141,8 +143,8 @@ def verify_package_inventory(path: str | Path) -> VerifiedPermitPackage:
         if manifest_info.file_size > MAX_MANIFEST_BYTES:
             raise ValueError("Permit package manifest is too large")
         try:
-            manifest = json.loads(archive.read(MANIFEST_PATH).decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            manifest = strict_json.loads(archive.read(MANIFEST_PATH).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError, strict_json.AmbiguousJSONError) as exc:
             raise ValueError(f"Permit package manifest is invalid JSON: {exc}") from exc
         if not isinstance(manifest, dict):
             raise ValueError("Permit package manifest must be an object")
@@ -203,4 +205,65 @@ def verify_package_inventory(path: str | Path) -> VerifiedPermitPackage:
         )
 
 
-__all__ = ["VerifiedPermitPackage", "verify_package_inventory"]
+# What the run that made the package recorded about itself. These differ in
+# every run and are left out of the comparison.
+_VIEW_PER_RUN_FIELDS = (
+    "lifecycle.verified_at",
+    "verification.input_digest",
+    "verification.verified_at",
+)
+# Written by the verifier that made the package, not read from the signed
+# evidence. Another version may word them differently, so a difference is
+# reported and is not a conflict with the evidence.
+_VIEW_VERIFIER_FIELDS = (
+    "advanced",
+    "evidence_boundary",
+    "source.presentation_",
+    "verification",
+    "version",
+)
+
+
+@dataclass(frozen=True)
+class HumanViewComparison:
+    conflicts: tuple[str, ...]
+    differences: tuple[str, ...]
+    not_compared: tuple[str, ...] = _VIEW_PER_RUN_FIELDS
+
+
+def _view_fields(value: Any, prefix: str = "") -> dict[str, Any]:
+    if isinstance(value, dict) and value:
+        fields: dict[str, Any] = {}
+        for key, member in value.items():
+            # A dot inside a name must not read as nesting.
+            name = repr(key) if "." in str(key) else str(key)
+            fields.update(_view_fields(member, f"{prefix}.{name}" if prefix else name))
+        return fields
+    return {prefix: value}
+
+
+def compare_human_view(packaged: dict[str, Any], regenerated: dict[str, Any]) -> HumanViewComparison:
+    """Compare every field of the packaged view with the regenerated one.
+
+    A field only one side has counts as different unless its value is null.
+    """
+
+    ours, theirs = _view_fields(regenerated), _view_fields(packaged)
+    conflicts: list[str] = []
+    differences: list[str] = []
+    for name in sorted(ours.keys() | theirs.keys()):
+        if name in _VIEW_PER_RUN_FIELDS:
+            continue
+        mine, packed = ours.get(name), theirs.get(name)
+        if type(mine) is type(packed) and mine == packed:
+            continue
+        (differences if name.startswith(_VIEW_VERIFIER_FIELDS) else conflicts).append(name)
+    return HumanViewComparison(tuple(conflicts), tuple(differences))
+
+
+__all__ = [
+    "HumanViewComparison",
+    "VerifiedPermitPackage",
+    "compare_human_view",
+    "verify_package_inventory",
+]

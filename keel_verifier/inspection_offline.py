@@ -4,21 +4,19 @@
 inspection fixture and is unchanged. ``profile="product"`` is the replay for
 ``inspection.lease.v2``: it follows the Go enforcer where the rehearsal replay
 differs (empty ``all`` lists, null facts, required fields that are null, unknown
-schema keywords, zero rate windows, and facts the Go code leaves out).
+schema keywords, zero rate windows, and facts the Go code leaves out). Patterns and
+integers are read as ``offline_schema.py`` defines them, for both languages.
 """
 
 import json
 import re
 
+from .offline_schema import MAX_INT64, MIN_INT64, keywords_refusal, pattern_matches
+
 REHEARSAL = "rehearsal"
 PRODUCT = "product"
 PROFILES = (REHEARSAL, PRODUCT)
 MAX_ARGUMENT_BYTES = 128 << 10
-_SCHEMA_KEYWORDS = frozenset({
-    "type", "properties", "required", "additionalProperties", "items", "minItems", "maxItems",
-    "uniqueItems", "enum", "pattern", "minimum", "maximum", "minLength", "maxLength",
-    "x-keel-field-classifier", "description",
-})
 
 
 def equal(left, right):
@@ -26,7 +24,8 @@ def equal(left, right):
 
 
 def valid_schema(value, schema, *, profile=REHEARSAL):
-    if profile == PRODUCT and (type(schema) is not dict or not set(schema) <= _SCHEMA_KEYWORDS):
+    # Outside the subset both sides read the same way (offline_schema.py) nothing conforms, as at the site.
+    if profile == PRODUCT and (type(schema) is not dict or keywords_refusal(schema) is not None):
         return False
     options = schema.get("enum")
     if options is not None and not any(equal(value, item) for item in options):
@@ -48,10 +47,13 @@ def valid_schema(value, schema, *, profile=REHEARSAL):
                 and all(valid_schema(item, schema["items"], profile=profile) for item in value)
                 and (not schema.get("uniqueItems") or len(value) == len({json.dumps(item, sort_keys=True) for item in value})))
     if kind == "integer":
-        return type(value) is int and within(value, "minimum", "maximum")
+        return (type(value) is int and within(value, "minimum", "maximum")
+                and (profile != PRODUCT or MIN_INT64 <= value <= MAX_INT64))
     if kind == "string":
         return (type(value) is str and within(len(value), "minLength", "maxLength")
-                and ("pattern" not in schema or re.search(schema["pattern"], value) is not None))
+                and ("pattern" not in schema or (
+                    pattern_matches(schema["pattern"], value) if profile == PRODUCT
+                    else re.search(schema["pattern"], value) is not None)))
     return False
 
 

@@ -21,7 +21,7 @@
       "artifacts": [
         {
           "path": "tests/test_self_attesting_bundle.py",
-          "sha256": "01d2a8cde0451398c254975e8d23749147788b8c16ff93e976b847323338cba7"
+          "sha256": "7c8c86077a3504640f0a2df1604f685b7a62a80479eba3cc48569cd26dd438b8"
         }
       ],
       "pytest_nodeids": [
@@ -98,7 +98,7 @@
       "artifacts": [
         {
           "path": "tests/test_permit_exact.py",
-          "sha256": "81d457aa982ede166431ca68a4bedffbe40407922b9eff89fc13d83aee2c2cc9"
+          "sha256": "44a0ebf9c5be721e40e18898e0be1c1986201efddb26ce057afd24b0ffff0be5"
         }
       ],
       "pytest_nodeids": [

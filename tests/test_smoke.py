@@ -63,7 +63,8 @@ def test_checkpoint_help_shows_offline_flag(run_cli):
 def test_v020_sample_still_verifies_self_attested(run_cli):
     result = run_cli("sample/export.json", "--self-attested")
     assert result.returncode == 0, result.stderr
-    assert "VERIFIED:" in result.stdout
+    # The sample's timestamp is home-made, so its time is not established.
+    assert "VERIFIED (time not verified):" in result.stdout
     assert "self-attested" in result.stdout
 
 
@@ -88,9 +89,11 @@ def test_checkpoint_cli_and_programmatic_api_share_multi_tsa_core(tmp_path, run_
     assert "TSA[1]:" in cli_result.stdout
     assert "TSA[2]:" in cli_result.stdout
     assert api_result.ok
-    assert api_result.tsa_verified is True
+    assert api_result.tsa_imprint_verified is True
+    assert api_result.tsa_verified is False
     assert len(api_result.tsa_receipts) == 2
-    assert api_result.to_dict()["tsa"]["verified"] is True
+    assert api_result.to_dict()["tsa"]["imprint_verified"] is True
+    assert api_result.to_dict()["tsa"]["verified"] is False
     assert len(api_result.to_dict()["tsa_receipts"]) == 2
 
 

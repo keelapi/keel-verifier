@@ -63,7 +63,7 @@ def test_unrequested_walk_leaves_a_records_only_export_verified(tmp_path, run_cl
     export_file, manifest, key_manifest = _export(tmp_path, _records_only_bundle())
 
     result, report = _json_report(
-        run_cli, str(export_file), str(manifest), "--key-manifest", str(key_manifest)
+        run_cli, str(export_file), str(manifest), "--trust-root", str(key_manifest)
     )
 
     assert result.returncode == 0, result.stderr
@@ -77,7 +77,7 @@ def test_requested_walk_without_chain_entries_fails(tmp_path, run_cli):
         run_cli,
         str(export_file),
         str(manifest),
-        "--key-manifest",
+        "--trust-root",
         str(key_manifest),
         "--walk-events",
     )
@@ -98,7 +98,7 @@ def test_requested_closure_without_chain_entries_fails(tmp_path, run_cli):
         run_cli,
         str(export_file),
         str(manifest),
-        "--key-manifest",
+        "--trust-root",
         str(key_manifest),
         "--verify-closure",
     )
@@ -118,7 +118,7 @@ def test_requested_closure_with_no_closed_permit_fails(tmp_path, run_cli):
         run_cli,
         str(export_file),
         str(manifest),
-        "--key-manifest",
+        "--trust-root",
         str(key_manifest),
         "--walk-events",
         "--verify-closure",
@@ -176,7 +176,7 @@ def test_requested_walk_and_closure_succeed_when_supported(tmp_path, run_cli):
         run_cli,
         str(export_file),
         str(manifest),
-        "--key-manifest",
+        "--trust-root",
         str(key_manifest),
         "--walk-events",
         "--verify-closure",
@@ -195,7 +195,7 @@ def test_requested_walk_and_closure_succeed_when_supported(tmp_path, run_cli):
 
 def test_raw_and_report_modes_agree_with_json(tmp_path, run_cli):
     export_file, manifest, key_manifest = _export(tmp_path, _records_only_bundle())
-    common = [str(export_file), str(manifest), "--key-manifest", str(key_manifest)]
+    common = [str(export_file), str(manifest), "--trust-root", str(key_manifest)]
 
     raw = run_cli("export", "--raw", *common, "--walk-events", "--verify-closure")
     report = run_cli("export", *common, "--walk-events", "--verify-closure")

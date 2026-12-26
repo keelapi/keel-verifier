@@ -17,6 +17,8 @@ Asked for by name; no released claim changes. It joins evidence that other claim
   only when Keel signed that it does (``helper_count`` in the result);
 * every row of the signed ledger belongs to one of those grants, leases or calls, nothing is still held, and calls
   and money add up: what the root was given is what was charged plus what is left;
+* a row for a request Keel refused moves nothing. One kind is read: a request for more calls than the parent slice
+  had left (see ``_refused``). The result counts them in ``refused_requests``;
 * the ledger's signed head answers the challenge the person verifying chose.
 
 Missing evidence (a slice whose grant is not exported or cannot be told apart from another among it) is
@@ -28,6 +30,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Mapping, NamedTuple
 
+from . import strict_json
 from .grant_budget import (
     LINK_CLAIM,
     PARENT_GRANTS,
@@ -70,6 +73,17 @@ from .online_calls import (
 )
 
 CLAIM = "authority.conservation.v1"
+# A request Keel refused, kept in the ledger as a row that moves nothing. Only this version and kind are read.
+REFUSAL = "keel.budget_request_refusal.v1"
+REFUSAL_TRANSITION = "request_refused"
+REFUSAL_KIND = "child_allocation_parent_remaining"
+REFUSAL_REASON = "agent_child_allocation_exceeds_parent_remaining"
+# Keel's evaluator versions under which this kind of refusal is read. Version 2 changed how a policy rule treats
+# a value Keel cannot read; the comparison of a request with what its parent slice has left is the same in both.
+# A later version is not read until it is listed here.
+REFUSAL_EVALUATORS = ("1", "2")
+REFUSAL_FIELDS = {"version", "kind", "reason_code", "evaluator_version", "limit", "used", "requested",
+                  "parent_edge_digest"}
 FACTS_V2 = "keel.delegate_exact_facts.v2"
 DELEGATE = "keel.action.agent_delegate.v1"
 LINKAGE = "keel.delegate_child_linkage.v1"
@@ -100,6 +114,9 @@ LIMITS = {
     "distinct_tasks": "not_checked",
     "physical_effect": "not_checked",
     "site_journal": "the_site_key_holders_own_record",
+    # A refusal row is checked for form, for its grant and against the balances the ledger signs. Keel wrote it
+    # after the refused request ended, so its place in the ledger is not the moment of the refusal.
+    "refused_requests": "moved_nothing_and_recorded_by_keel_after_the_refusal",
 }
 
 
@@ -123,7 +140,6 @@ def read_review(path: str, key_manifest_source: str) -> Review:
     """Verify one signed Permit evidence bundle under the same keys as the export."""
 
     import argparse
-    import json
     from pathlib import Path
 
     from .verifier import verify_export_structured
@@ -136,7 +152,7 @@ def read_review(path: str, key_manifest_source: str) -> Review:
     for claim in report.claims:
         first = claim.subjects[0] if claim.subjects else None
         claims[claim.name] = (claim.aggregate_verdict, claim.reason_code or (first.reason_code if first else None))
-    bundle = json.loads(Path(path).read_bytes())
+    bundle = strict_json.loads(Path(path).read_bytes())
     body = bundle.get("body") if isinstance(bundle, dict) else None
     if not claims:
         claims[ENVELOPE_CLAIM] = ("insufficient_evidence", report.error)
@@ -498,6 +514,8 @@ def _settled(body: Mapping[str, Any], totals: Mapping[str, Any], slices: Mapping
     tree_of = {row.get("allocation_id"): row["conservation"].get("root_allocation_id") for row in events
                if isinstance(row.get("conservation"), Mapping)}
     given = None
+    held = _held(events)
+    refused = 0
     for row in events:
         part, key = row.get("conservation"), str(row.get("idempotency_key"))
         kind, seq = row.get("transition"), row.get("seq")
@@ -509,6 +527,10 @@ def _settled(body: Mapping[str, Any], totals: Mapping[str, Any], slices: Mapping
                                 f"not checked: ledger row {seq} is for a slice that no exported grant, or more than "
                                 "one, accounts for")
         if seq in online_seqs:
+            continue
+        if kind == REFUSAL_TRANSITION or (isinstance(part, Mapping) and part.get("version") == REFUSAL):
+            _refused(row, slices[row["allocation_id"]], held.get(row["allocation_id"], []))
+            refused += 1
             continue
         if isinstance(part, Mapping) and part.get("version") == PARTITION_EVENT:
             move = part["movement"]
@@ -537,11 +559,77 @@ def _settled(body: Mapping[str, Any], totals: Mapping[str, Any], slices: Mapping
                for unit in given}
     left = {unit: sum(remainder[unit] for remainder in remainders.values()) for unit in given}
     detail.update(given=given, charged=charged, left=left, settled=totals["settled"],
-                  charged_without_journal=totals["charged_without_journal"], charged_online=called)
+                  charged_without_journal=totals["charged_without_journal"], charged_online=called,
+                  refused_requests=refused)
     for unit, amount in given.items():
         if amount != charged[unit] + left[unit]:
             raise _disproved("CONSERVATION_SUM_MISMATCH",
                              f"{amount} {unit} were given, {charged[unit]} charged and {left[unit]} are left")
+
+
+def _whole(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _held(events: Iterable[Mapping[str, Any]]) -> dict[str, list[tuple[int, int, int]]]:
+    """Every balance the signed ledger states for each slice: (row, calls, usd_micros), in ledger order."""
+
+    held: dict[str, list[tuple[int, int, int]]] = {}
+    for row in sorted(events, key=lambda row: row["seq"]):
+        part = row.get("conservation")
+        if not isinstance(part, Mapping) or part.get("version") != PARTITION_EVENT:
+            continue
+        for name, left in ((part.get("child_allocation_id"), part.get("child_remainder")),
+                           (part.get("parent_allocation_id"), part.get("parent_remainder"))):
+            if name is not None and isinstance(left, Mapping):
+                held.setdefault(name, []).append((row["seq"], left["calls"], left["usd_micros"]))
+    return held
+
+
+def _refused(row: Mapping[str, Any], grant: str, held: list[tuple[int, int, int]]) -> None:
+    """One refused request for a slice below ``row``'s slice. It may be counted as a row that moves nothing.
+
+    Read: a request for calls, and no money, that asked for more calls than its parent slice had left. The row
+    must carry no amount, Permit or hold, name the grant that opened its slice, and state as the limit a balance
+    the signed ledger shows for that slice in an earlier row. Keel writes the row after the refused request has
+    ended, and other work can be signed in between, so the limit need not be the balance in the row just before.
+
+    Anything else (another version, kind or reason, money, a missing limit, a limit the ledger never shows) is
+    work this claim has no rule for. It is never counted, and never read as a contradiction.
+    """
+
+    seq, part = row.get("seq"), row.get("conservation")
+
+    def no_rule(why: str) -> Finding:
+        return _unsupported("CONSERVATION_REFUSAL_UNEXPLAINED",
+                            f"ledger row {seq} is a refused request this claim has no rule for: {why}")
+
+    if not isinstance(part, Mapping) or part.get("version") != REFUSAL or row.get("transition") != REFUSAL_TRANSITION:
+        raise no_rule("it is not a request_refused row in format keel.budget_request_refusal.v1")
+    if set(part) != REFUSAL_FIELDS:
+        raise no_rule("its fields are not those of the format")
+    if (part["kind"], part["reason_code"]) != (REFUSAL_KIND, REFUSAL_REASON) \
+            or not isinstance(part["evaluator_version"], str) or part["evaluator_version"] not in REFUSAL_EVALUATORS:
+        raise no_rule(f"kind {part['kind']!r}, reason {part['reason_code']!r} or evaluator "
+                      f"{part['evaluator_version']!r} is not read")
+    if any(row.get(field) is not None for field in ("permit_id", "reservation_id", "is_active")) \
+            or row.get("amount") != 0 or isinstance(row.get("amount"), bool) \
+            or (row.get("metric"), row.get("unit")) != ("refused_usd_micros", "usd_micros"):
+        raise no_rule("it carries an amount, a Permit, a hold or an active flag")
+    limit, asked = part["limit"], part["requested"]
+    if part["used"] is not None or not all(
+            isinstance(pair, Mapping) and set(pair) == {"calls", "usd_micros"} and all(map(_whole, pair.values()))
+            for pair in (limit, asked)):
+        raise no_rule("its limit and request are not stated in whole calls and usd_micros")
+    if asked["usd_micros"] != 0:
+        raise no_rule("it asked for money")
+    if asked["calls"] <= limit["calls"]:
+        raise no_rule("it did not ask for more calls than the limit it states")
+    if part["parent_edge_digest"] != grant:
+        raise no_rule("it does not name the grant that opened its slice")
+    if not _whole(seq) or not any(at < seq and (calls, money) == (limit["calls"], limit["usd_micros"])
+                                   for at, calls, money in held):
+        raise no_rule("the limit it states is not a balance the ledger shows for its slice in an earlier row")
 
 
 def _helpers(body: Mapping[str, Any], ledger: Mapping[str, Any], slices: Mapping[str, str], supply: _Supply,

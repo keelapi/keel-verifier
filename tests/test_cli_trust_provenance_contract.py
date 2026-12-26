@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from conftest import audit_bundle, keypair, linear_entries, write_json, write_signed_export
+from conftest import as_trust_root, audit_bundle, keypair, linear_entries, write_json, write_signed_export
 from test_export_trust_root import _pack
 
 
@@ -31,7 +31,7 @@ def test_export_cli_truthfully_labels_trust_in_human_and_json(tmp_path, run_cli,
         export, manifest, keys, public = _synthetic_export(tmp_path)
         flags = {
             "self-attested": ["--self-attested"],
-            "caller-manifest": ["--key-manifest", str(keys)],
+            "caller-manifest": ["--trust-root", str(keys)],
             "explicit-key": ["--expected-public-key", public],
         }[mode]
     argv = ["export", str(export), str(manifest), *flags]
@@ -47,8 +47,14 @@ def test_export_cli_truthfully_labels_trust_in_human_and_json(tmp_path, run_cli,
         assert "Trust mode: Self-attested (embedded key only)" in human.stdout
         assert "Does not prove Keel signed this artifact." in human.stdout
     else:
-        assert source.startswith(("key manifest (", "user-supplied"))
-        assert "Trust mode: Pinned key" in human.stdout
+        expected = {
+            "caller-manifest": ("trust root you supplied (", "Trust mode: Trust root you supplied"),
+            "explicit-key": ("user-supplied", "Trust mode: Pinned key"),
+            "signed-manifest-custom-root": (
+                "trust root you supplied (", "Trust mode: Trust root you supplied"),
+        }[mode]
+        assert source.startswith(expected[0])
+        assert expected[1] in human.stdout
 
 
 @pytest.mark.parametrize("mode", ["self-attested", "caller-manifest", "explicit-key"])
@@ -57,7 +63,7 @@ def test_trust_label_repair_preserves_tamper_rejection(tmp_path, run_cli, mode):
     export.write_text(export.read_text() + " ")
     flags = {
         "self-attested": ["--self-attested"],
-        "caller-manifest": ["--key-manifest", str(keys)],
+        "caller-manifest": ["--trust-root", str(keys)],
         "explicit-key": ["--expected-public-key", public],
     }[mode]
     result = run_cli("export", str(export), str(manifest), *flags, "--json")
@@ -79,7 +85,7 @@ def test_bundled_root_source_remains_distinct_from_caller_manifest():
     public, source, error = verifier._resolve_trust_key(
         artifact_pub=None, artifact_key_id=entry["key_id"], purpose="export_signing",
         expected_public_key=None, public_key_url=None,
-        key_manifest_source=str(verifier.DEFAULT_TRUST_ROOT_PATH),
+        key_manifest_source=as_trust_root(verifier.DEFAULT_TRUST_ROOT_PATH),
     )
     assert error is None
     assert public == entry["public_key"]

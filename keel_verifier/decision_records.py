@@ -88,6 +88,54 @@ def _counts(results):
     return {"online": online, "offline": offline, "unsupported": unsupported}
 
 
+def _revocation(entry):
+    """What the pack says happened to the Permit after its signed decision.
+
+    The decision signature is historical and stays valid after a revocation, so
+    this never fails the pack. It is Keel's signed statement of the Permit's
+    state when the pack was generated, and says nothing about a later time.
+    """
+    state = entry.get("current_state")
+    if not isinstance(state, dict) or "revoked_at" not in state:
+        return {"status": "not_recorded",
+                "reason": "This pack does not state whether the Permit was revoked after its decision."}
+    fields = ("revoked_at", "revocation_reason_code", "revocation_canonical_hash", "revocation_signature")
+    if state.get("status") != "revoked" and all(state.get(field) is None for field in fields):
+        return {"status": "not_revoked"}
+    return {"status": "revoked", "revoked_at": state.get("revoked_at"),
+            "reason_code": state.get("revocation_reason_code")}
+
+
+def _window(record, artifact):
+    """Check the signed window against the time the pack was generated; an error message or None.
+
+    A pack records what had happened when it was generated. It cannot cover time
+    after that, so a window that had not started is refused and one that runs
+    past it is reported as covered only up to it.
+    """
+    start, end = _parse_iso_or_none(record["from"]), _parse_iso_or_none(record["to"])
+    if not (start and end and start < end):
+        return "The signed decision window is invalid."
+    recorded = record.get("generated_at")
+    generated = _parse_iso_or_none(recorded)
+    if recorded is not None and generated is None:
+        return "The signed decision pack has an invalid generation time."
+    artifact["generated_at"] = recorded
+    # Packs made before generated_at was recorded are held to the current time.
+    limit = generated or datetime.now(timezone.utc)
+    if start >= limit:
+        return ("The signed decision window had not started when the pack was generated." if generated
+                else "The signed decision window has not started.")
+    if end > limit:
+        artifact["covered_to"] = recorded
+        artifact["window_note"] = (
+            f"The window runs past the time the pack was generated. It covers decisions up to {recorded} only."
+            if generated else "The window ends in the future and the pack does not say when it was generated.")
+    else:
+        artifact["covered_to"] = record["to"]
+    return None
+
+
 def _digest(record):
     return "sha256:" + hashlib.sha256(rfc8785.dumps(record)).hexdigest()
 
@@ -525,8 +573,10 @@ def _observation(entry, record, result, key_for, window):
 def _verify_records(record, public_key, artifact, authority_keys):
     start = _parse_iso_or_none(record["from"])
     end = _parse_iso_or_none(record["to"])
-    if not (record["kind"] == "keel.decision_record_pack.v1" and start and end and start < end):
-        return VerifyResult(ok=False, artifact=artifact, error="The signed decision window is invalid.")
+    error = ("The signed decision window is invalid." if record["kind"] != "keel.decision_record_pack.v1"
+             else _window(record, artifact))
+    if error:
+        return VerifyResult(ok=False, artifact=artifact, error=error)
     entries = record["trust_roots"]["keys"]
 
     def key_for(key_id, at):
@@ -570,6 +620,8 @@ def _verify_records(record, public_key, artifact, authority_keys):
         }
         artifact["records"].append(result)
         result["mode"] = mode = _mode(entry)
+        if mode == "online" and entry["kind"] == "decision":
+            result["revocation"] = _revocation(entry)
         if entry["kind"] == OBSERVATION_KIND:
             verified = _observation(entry, record, result, key_for, (start, end))
             integrity &= verified is not False
@@ -619,7 +671,7 @@ def _verify_records(record, public_key, artifact, authority_keys):
             integrity = False
             result.update(coverage="invalid")
             continue
-        attrs = (decision.get("resource_attributes_json") or {}) if payload["binding_version"] in {"v6", "v7", "v8", "v9", "v10"} else {}
+        attrs = (decision.get("resource_attributes_json") or {}) if payload["binding_version"] in {"v6", "v7", "v8", "v9", "v10", "v11"} else {}
         identity = attrs.get("decision_accountability_v1") or {}
         authority = attrs.get("decision_authority_v1") or {}
         action = payload.get("exact_action") or {}
@@ -677,6 +729,8 @@ def _verify_records(record, public_key, artifact, authority_keys):
             "offline": _answer(True, evidence={"trust": "pinned_runtime_public_key"}),
         }
     counts = artifact["counts"] = _counts(artifact["records"])
+    stated = [result["revocation"]["status"] for result in artifact["records"] if "revocation" in result]
+    artifact["revocation"] = {status: stated.count(status) for status in ("revoked", "not_revoked", "not_recorded")}
     offline_block = record.get("offline")
     gaps = []
     if offline_block is not None:

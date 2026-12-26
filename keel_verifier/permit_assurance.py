@@ -1,9 +1,9 @@
 """Customer-selected assurance requirements and offline identity corroboration."""
 
 import base64
-import json
 from pathlib import Path
 
+from keel_verifier import strict_json
 from keel_verifier.approval_evidence import DIGEST, METHOD, require
 
 BOOLEAN_REQUIREMENTS = {
@@ -16,7 +16,7 @@ BOOLEAN_REQUIREMENTS = {
 
 
 def local_object(value):
-    body = json.loads(Path(value).read_bytes())
+    body = strict_json.loads(Path(value).read_bytes())
     if not isinstance(body, dict):
         raise ValueError("expected a JSON object")
     return body

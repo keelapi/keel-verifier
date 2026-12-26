@@ -22,11 +22,10 @@ project IDs are zero-padded sentinels; last_record_hash values are
 SHA-256 of fixed sample strings.
 
 The TSA receipt is synthesized locally as a syntactically valid CMS
-SignedData wrapping a TSTInfo with the correct MessageImprint. The
-verifier only checks that the imprint equals composite_hash; full TSA
-trust-chain validation is out of scope (use ``openssl ts -verify`` for
-that). The synthetic receipt is sufficient to demonstrate the imprint
-check both in the success path and in a tampered-imprint failure path.
+SignedData wrapping a TSTInfo with the correct MessageImprint. No public
+authority issued it, so the verifier says its authority is not validated.
+The synthetic receipt is sufficient to demonstrate the imprint check both
+in the success path and in a tampered-imprint failure path.
 """
 
 from __future__ import annotations
@@ -40,6 +39,8 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+from keel_verifier.signed_details import CHECKPOINT_IDENTITY_VERSION, checkpoint_identity_message
 
 
 SAMPLE_KEY_SEED_LABEL = b"keel-verifier-sample-key-v1"
@@ -149,6 +150,10 @@ def main() -> None:
             "receipt_hash": receipt_hash,
         },
     }
+    # The second signature covers the id and the time, which the first one does not.
+    identity = pk.sign(checkpoint_identity_message(export))
+    export["identity_version"] = CHECKPOINT_IDENTITY_VERSION
+    export["identity_signature"] = f"ed25519:{base64.b64encode(identity).decode()}"
 
     sample_path = sample_dir / "export.json"
     sample_path.write_text(json.dumps(export, indent=2) + "\n")

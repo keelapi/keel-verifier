@@ -513,6 +513,8 @@ def test_reviewed_permit_pack_verifies(run_cli):
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert report["ok"] is True
+    # keel-api signs no manifest envelope for a native action pack yet.
+    assert report["artifact"]["manifest_details"]["status"] == "unauthenticated"
     claims = {claim["name"]: claim["verdict"] for claim in report["claims"]}
     assert claims["export.integrity.v1"] == "supported"
     assert claims["permit.decision.v1"] == "supported"
@@ -588,7 +590,7 @@ def test_expired_review_pack_with_a_forged_dispatch_is_refused(tmp_path, run_cli
     forged["payload"] = {"action_id": "x"}
     document["closure_events"].append(forged)
     trusted = _resigned_pack(tmp_path, document, key_source=EXPIRED)
-    result = run_cli("native-action-pack", "--json", str(tmp_path), "--key-manifest", str(trusted))
+    result = run_cli("native-action-pack", "--json", str(tmp_path), "--trust-root", str(trusted))
     report = _json(result)
     assert result.returncode == 1
     claims = {claim["name"]: claim["verdict"] for claim in report["claims"]}
@@ -680,7 +682,7 @@ def test_export_raw_mode_agrees(tmp_path, run_cli):
         "--raw",
         str(tmp_path / "export.json"),
         str(tmp_path / "manifest.json"),
-        "--key-manifest",
+        "--trust-root",
         str(trusted),
     )
     assert bad.returncode == 1
@@ -753,7 +755,7 @@ def test_non_native_export_is_refused_by_the_pack_command(tmp_path, run_cli):
             ]
         },
     )
-    result = run_cli("native-action-pack", "--json", str(tmp_path), "--key-manifest", str(key_manifest))
+    result = run_cli("native-action-pack", "--json", str(tmp_path), "--trust-root", str(key_manifest))
     report = _json(result)
     assert result.returncode == 1
     assert report["error"].startswith("NATIVE_ACTION_PACK_SCHEMA")
@@ -803,7 +805,7 @@ def test_real_export_mutation_resigned(vector, tmp_path, run_cli):
     levels = [arg for level in vector["requested_levels"] for arg in ("--request-level", level)]
 
     result = run_cli(
-        "native-action-pack", "--json", str(tmp_path), "--key-manifest", str(trusted), *levels
+        "native-action-pack", "--json", str(tmp_path), "--trust-root", str(trusted), *levels
     )
     report = _json(result)
     native = report["artifact"]["native_action"]
@@ -843,7 +845,7 @@ def test_signed_decision_also_refuses_a_flipped_canonical_action(tmp_path, run_c
         location["native_action"]["canonical_action"]["canonical_input"]["draft"] = True
     trusted = _resigned_pack(tmp_path, base)
 
-    report = _json(run_cli("native-action-pack", "--json", str(tmp_path), "--key-manifest", str(trusted)))
+    report = _json(run_cli("native-action-pack", "--json", str(tmp_path), "--trust-root", str(trusted)))
     claims = {claim["name"]: claim["verdict"] for claim in report["claims"]}
 
     assert claims["permit.decision.v1"] == "disproved"
@@ -853,7 +855,7 @@ def test_signed_decision_also_refuses_a_flipped_canonical_action(tmp_path, run_c
 def test_resigned_real_export_without_mutation_is_supported(tmp_path, run_cli):
     base = json.loads((REVIEWED / "export.json").read_text("utf-8"))
     trusted = _resigned_pack(tmp_path, base)
-    result = run_cli("native-action-pack", "--json", str(tmp_path), "--key-manifest", str(trusted))
+    result = run_cli("native-action-pack", "--json", str(tmp_path), "--trust-root", str(trusted))
     assert result.returncode == 0, result.stdout + result.stderr
 
 

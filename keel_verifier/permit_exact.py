@@ -16,6 +16,7 @@ from keel_verifier.action_classification_derivation import (
 )
 from keel_verifier.canonical.permit_binding import (
     canonical_resource_attributes_payload,
+    digest_or_no_canonical_form,
 )
 
 
@@ -232,7 +233,7 @@ def verify_permit_exact_body(body: Mapping[str, Any]) -> dict[str, Any]:
             "signed permit decision resource_attributes_canonical_hash is required"
         )
     _require_equal(
-        canonical_resource_attributes_payload(decision_attrs),
+        digest_or_no_canonical_form(canonical_resource_attributes_payload, decision_attrs),
         committed_attrs_hash,
         field="signed permit decision resource attributes commitment",
     )

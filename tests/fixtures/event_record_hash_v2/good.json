@@ -1,0 +1,84 @@
+{
+  "chain_entries": [
+    {
+      "category": "permit",
+      "chain_format_version": "v2",
+      "chain_scope": "project:00000000-0000-0000-0000-000000000001",
+      "created_at": "2026-12-24T12:00:00.123456Z",
+      "decision_type": null,
+      "event_id": "evt_sample_1",
+      "event_type": "permit.challenge_approved",
+      "metadata_digest": "028ac1fc278a78f17caa625423b2db42053afd4822c09c8bcd92af275129d8b3",
+      "occurred_at": "2026-12-24T12:00:00.123456Z",
+      "outcome": "success",
+      "payload_complete": true,
+      "payload_digest": "27e8516e78813871694809d628583f8b0e286ffecd4ddee3aa50a0eb5927a977",
+      "payload_json": {
+        "amount_minor": 100,
+        "approver": "alice",
+        "note": "größe",
+        "rate": 1.5,
+        "system_revision": {
+          "chain_format": {
+            "nonce": "e9d2cafbd8a8221ca0b7e534a1298a01283ad73c1cf93bcbc1daad72f45f7fcf",
+            "org_id": "00000000-0000-0000-0000-0000000000a1",
+            "permit_id": null,
+            "project_id": "00000000-0000-0000-0000-000000000001",
+            "version": "v2"
+          }
+        }
+      },
+      "permit_id": null,
+      "policy_id": null,
+      "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "project_id": "00000000-0000-0000-0000-000000000001",
+      "provider": null,
+      "record_hash": "46480c0a1d4b615949a7d378bde3c741c28d4e5520fc5003fdabe96dca0856a8",
+      "request_id": null,
+      "resource_id": "p1",
+      "resource_type": "permit",
+      "sequence_number": 1,
+      "severity": "info"
+    },
+    {
+      "category": "permit",
+      "chain_format_version": "v2",
+      "chain_scope": "project:00000000-0000-0000-0000-000000000001",
+      "created_at": "2026-12-24T12:00:00.123456Z",
+      "decision_type": null,
+      "event_id": "evt_sample_2",
+      "event_type": "permit.challenge_approved",
+      "metadata_digest": "028ac1fc278a78f17caa625423b2db42053afd4822c09c8bcd92af275129d8b3",
+      "occurred_at": "2026-12-24T12:00:00.123456Z",
+      "outcome": "success",
+      "payload_complete": true,
+      "payload_digest": "545df9990a4eb4dff33aeec5d5c0cc34961b99b16d30157ff395956402ad756b",
+      "payload_json": {
+        "amount_minor": 200,
+        "approver": "alice",
+        "note": "größe",
+        "rate": 1.5,
+        "system_revision": {
+          "chain_format": {
+            "nonce": "1e7f34a2f1b2d24238701962bb18973f32cb526dab4a00a6e0104ce428c5477f",
+            "org_id": "00000000-0000-0000-0000-0000000000a1",
+            "permit_id": null,
+            "project_id": "00000000-0000-0000-0000-000000000001",
+            "version": "v2"
+          }
+        }
+      },
+      "permit_id": null,
+      "policy_id": null,
+      "prev_hash": "46480c0a1d4b615949a7d378bde3c741c28d4e5520fc5003fdabe96dca0856a8",
+      "project_id": "00000000-0000-0000-0000-000000000001",
+      "provider": null,
+      "record_hash": "465e04397f8698c95605979f958aeb44bc15d25bacd163fc8c6be6554e0686a5",
+      "request_id": null,
+      "resource_id": "p2",
+      "resource_type": "permit",
+      "sequence_number": 2,
+      "severity": "info"
+    }
+  ]
+}

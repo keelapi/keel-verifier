@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-from conftest import content_hash, keypair, write_json, write_signed_export
+from conftest import reseal, content_hash, keypair, write_json, write_signed_export
 
 from keel_verifier.verdicts import (
     ClaimVerdict,
@@ -76,7 +76,7 @@ def test_export_json_failure_preserves_exit_code_contract(tmp_path, run_cli):
     )
     manifest_doc = json.loads(manifest.read_text(encoding="utf-8"))
     manifest_doc["signature"] = "ed25519:" + "A" * 88
-    write_json(manifest, manifest_doc)
+    reseal(manifest, manifest_doc)
 
     result = run_cli(
         "export",
@@ -94,7 +94,7 @@ def test_export_json_failure_preserves_exit_code_contract(tmp_path, run_cli):
     assert verdicts["export.integrity.v1"] == "disproved"
 
 
-def test_allow_unsigned_json_keeps_exit_zero_but_signature_insufficient(
+def test_allow_unsigned_json_exits_two_and_signature_is_insufficient(
     tmp_path,
     run_cli,
 ):
@@ -109,7 +109,9 @@ def test_allow_unsigned_json_keeps_exit_zero_but_signature_insufficient(
     )
     payload = _json_result(result)
 
-    assert result.returncode == 0
+    assert result.returncode == 2
+    assert payload["ok"] is False
+    assert payload["exit_code"] == 2
     integrity = next(
         claim for claim in payload["claims"] if claim["name"] == "export.integrity.v1"
     )

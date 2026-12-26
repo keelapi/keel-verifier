@@ -12,6 +12,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from conftest import as_trust_root
 from keel_verifier.canonical.permit_binding import (
     canonical_resource_attributes_payload,
 )
@@ -3802,7 +3803,7 @@ def test_bounded_use_child_uses_pinned_permit_binding_authority(
         transition,
         "permit_bounded_use_signing",
         "occurred_at",
-        key_manifest_source=str(manifest),
+        key_manifest_source=as_trust_root(manifest),
     )
 
     assert verified is True
@@ -3812,7 +3813,7 @@ def test_bounded_use_child_uses_pinned_permit_binding_authority(
         transition,
         "delegate_child_linkage_signing",
         "occurred_at",
-        key_manifest_source=str(manifest),
+        key_manifest_source=as_trust_root(manifest),
     )
     assert delegate_verified is True
     assert delegate_error is None
@@ -3821,7 +3822,7 @@ def test_bounded_use_child_uses_pinned_permit_binding_authority(
         transition,
         "runtime_enforcement_signing",
         "occurred_at",
-        key_manifest_source=str(manifest),
+        key_manifest_source=as_trust_root(manifest),
     )
     assert unrelated_verified is False
     assert "runtime_enforcement_signing" in str(unrelated_error)

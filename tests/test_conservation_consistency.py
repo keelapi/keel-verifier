@@ -17,6 +17,7 @@ import grant_budget_vectors as gb
 import offline_fixtures as fx
 import test_conservation as tc
 import test_conservation_online as tco
+from conftest import as_trust_root
 from keel_verifier import conservation, inspection, online_calls
 from test_conservation import _one_id_each  # noqa: F401 - every grant has its own id, as in Keel
 
@@ -121,7 +122,7 @@ def test_a_copy_that_says_something_else_is_a_contradiction_in_any_order(change,
             edge = edges(tree)[which]
             ask = lambda: conservation.verify_conservation(  # noqa: E731
                 tree.document, reviews=[], expected_root=tree.root["edge_digest"], expected_project=fx.PROJECT,
-                expected_challenge=tc.CHALLENGE, issuer_keys=keys, key_manifest_source=str(tmp_path / "keys.json"),
+                expected_challenge=tc.CHALLENGE, issuer_keys=keys, key_manifest_source=as_trust_root(tmp_path / "keys.json"),
                 authority_keys=tco._authority_keys(), decisions=tco._pack(tree.decisions, proof=getattr(tree, "proof", ())),
             )["claims"][0]
             assert ask()["reason_code"] == "CONSERVATION_REVIEW_MISSING"  # all else holds without the change

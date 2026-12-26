@@ -37,18 +37,22 @@ from cryptography.exceptions import InvalidSignature
 
 from . import decision_mode
 from .decision_context import CONTEXT_V2, present_context_v2, valid_context_v2
-from .inspection import DECISION, digest, signed_payload
+from .inspection import digest, signed_payload
 from .offline import (
     _MALFORMED,
     MAX_SEQUENCE,
     POLICY_REASONS,
+    Finding,
     _holder_proof,
     _int,
     _issuer_key,
+    _check_schema_readable,
     _grant_tools,
     _replay,
     _text,
+    interoperable,
     repeats_an_argument,
+    signed_entry,
     verify_lease,
 )
 
@@ -238,10 +242,11 @@ def _check_lease(observation: Mapping[str, Any], bundle: Any, keys: list) -> dic
 
 def _check_entry(observation: Mapping[str, Any], lease: Mapping[str, Any], envelope: Any) -> dict[str, Any]:
     try:
-        entry = signed_payload(dict(envelope), lease["enforcer_key"], DECISION)
-    except (*_MALFORMED, InvalidSignature):
+        entry = signed_entry(envelope, lease["enforcer_key"])
+    except (*_MALFORMED, InvalidSignature, RecursionError):
         raise ObservationFinding("disproved", "OFFLINE_OBSERVATION_ENTRY_SIGNATURE_INVALID",
                        "journal entry is not signed by the lease's enforcer key") from None
+    _comparable(entry is not None)
     _require(digest(envelope) == observation["entry_digest"], "OFFLINE_OBSERVATION_ENTRY_DIGEST",
              "journal entry is not the entry the observation names")
     _require(entry.get("lease_id") == lease["id"] and entry["enforcer"] == lease["enforcer"]
@@ -289,6 +294,19 @@ def _throttle_possible(lease: Mapping[str, Any], request: Mapping[str, Any], ind
     return decision == "throttle" and rule is not None and rule.get("index") == index
 
 
+def _not_reproduced(message: str) -> ObservationFinding:
+    """A refusal gives nobody anything, so one that cannot be reproduced is not confirmed, and not disproved."""
+
+    return ObservationFinding("insufficient_evidence", "OFFLINE_OBSERVATION_REFUSAL_NOT_REPRODUCED", message)
+
+
+def _comparable(alike: bool) -> None:
+    if not alike:
+        raise ObservationFinding("insufficient_evidence", "OFFLINE_OBSERVATION_NOT_REPLAYABLE",
+                                 "the site and this verifier may read this request differently, so the decision "
+                                 "was not checked; this is not a sign of tampering")
+
+
 def _check_rules(observation: Mapping[str, Any], lease: Mapping[str, Any], edge: Any, entry: Mapping[str, Any]) -> str:
     """Replay what needs no history. Returns the message for a supported result."""
 
@@ -300,9 +318,11 @@ def _check_rules(observation: Mapping[str, Any], lease: Mapping[str, Any], edge:
         try:
             proof = _holder_proof(request, lease)
         except (*_MALFORMED, InvalidSignature):
+            _comparable(interoperable(request) or entry.get("proof_valid") is not True)
             _require(entry.get("proof_valid") is False and kind != "allow", "OFFLINE_OBSERVATION_HOLDER_PROOF",
                      "entry reports an invalid holder proof as valid")
         else:
+            _comparable(interoperable(request) or entry.get("proof_valid") is not False)
             _require(entry.get("proof_valid") is True and proof == entry.get("request_digest"),
                      "OFFLINE_OBSERVATION_HOLDER_PROOF", "entry misreports the holder proof")
     lower, upper = observation["site_time"]["lower"], observation["site_time"]["upper"]
@@ -313,7 +333,10 @@ def _check_rules(observation: Mapping[str, Any], lease: Mapping[str, Any], edge:
                  and upper < lease["expires"], "OFFLINE_OBSERVATION_TIME_OUTSIDE_LEASE",
                  "entry allows a call outside the lease's time")
         expected, rule, _ = _replay(lease, request, lower, [], tools)
-        _require(expected == "allow" and rule is not None and rule["index"] == entry.get("rule_index"),
+        given = expected == "allow" and rule is not None and rule["index"] == entry.get("rule_index")
+        if not given:
+            _check_schema_readable(lease, request, "entry")
+        _require(given,
                  "OFFLINE_OBSERVATION_DECISION_NOT_GIVEN", "entry allows a call the lease's policy does not allow")
         pins = lease["offline_policy"].get("pins")
         if pins is not None:
@@ -335,16 +358,16 @@ def _check_rules(observation: Mapping[str, Any], lease: Mapping[str, Any], edge:
             return f"refusal for {reason!r} grants nothing; it is not a policy decision and is not replayed"
         raise ObservationFinding("insufficient_evidence", "OFFLINE_OBSERVATION_NOT_REPLAYABLE",
                        f"a {kind} for {reason!r} cannot be replayed from the lease's policy")
-    _require(proof is not None and lower is not None, "OFFLINE_OBSERVATION_DECISION_NOT_GIVEN",
-             "entry refuses on policy without a checkable request")
+    if proof is None or lower is None:
+        raise _not_reproduced("entry refuses on policy without a checkable request")
     if kind == "throttle":
-        _require(reason == "rate_exceeded" and _throttle_possible(lease, request, entry.get("rule_index"), tools),
-                 "OFFLINE_OBSERVATION_DECISION_NOT_GIVEN", "no rate rule of the lease's policy can give this throttle")
+        if reason != "rate_exceeded" or not _throttle_possible(lease, request, entry.get("rule_index"), tools):
+            raise _not_reproduced("no rate rule of the lease's policy can give this throttle")
         return "a rate rule of the lease's policy can give this throttle; whether it did needs the journal's history"
     expected, rule, expected_reason = _replay(lease, request, lower, [], tools, recorded=reason)
-    _require(expected == kind and expected_reason == reason
-             and (rule is None or rule["index"] == entry.get("rule_index")),
-             "OFFLINE_OBSERVATION_DECISION_NOT_GIVEN", "entry records a refusal the lease's policy does not give")
+    if not (expected == kind and expected_reason == reason
+            and (rule is None or rule["index"] == entry.get("rule_index"))):
+        raise _not_reproduced("entry records a refusal the lease's rules do not give as this verifier reads them")
     return "the lease's rules give this refusal"
 
 
@@ -355,7 +378,7 @@ def _subject(part: str, verdict: str, code: str, message: str) -> dict[str, Any]
 def _step(subjects: list, part: str, check, *args) -> Any:
     try:
         value = check(*args)
-    except ObservationFinding as finding:
+    except (ObservationFinding, Finding) as finding:
         subjects.append(_subject(part, finding.verdict, finding.code, finding.message))
         return None
     except _MALFORMED as exc:

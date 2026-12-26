@@ -1,7 +1,7 @@
 {
   "description": "Shared vectors for Keel's receipts and the receiver's records. Pin this file's digest; it pins the others.",
   "files": {
-    "execution.json": "75304ae3c35890ea83a5b2bfdc968ef3d65ddf5cd98ce1756effe13db6bc16fc",
+    "execution.json": "b00375d9997e065a399b95c29087d42a6d5e2e36b3b0b9fe8d0ba9fce3fb85f2",
     "witness.json": "6029d8098689d2b0d07554d689cc99039607ff3a7041cd725bead00ae2043df9"
   }
 }

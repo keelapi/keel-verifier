@@ -26,7 +26,7 @@ def test_pr2_emitter_shape_fixture_adjudicates_through_verifier() -> None:
         argparse.Namespace(
             export_file=str(fixture / "pack" / "export.json"),
             manifest=str(fixture / "pack" / "manifest.json"),
-            key_manifest=str(ROOT / "trust_roots" / "step2-scope-faithfulness-trust-root.json"),
+            trust_root=str(ROOT / "trust_roots" / "step2-scope-faithfulness-trust-root.json"),
             key_manifest_url=None,
             expected_public_key=None,
             public_key=None,

@@ -2,7 +2,7 @@
   "capability_schema_version": "1.0",
   "verifier": {
     "name": "keel-verifier",
-    "version": "3.52.0",
+    "version": "3.53.0",
     "pypi": "https://pypi.org/project/keel-verifier/",
     "source": "https://github.com/keelapi/keel-verifier",
     "license": "MIT"
@@ -1306,6 +1306,12 @@
       "note": "Security-key proof for a counted review vote (scope_evidence permit.review_key_vote.v1): Keel's per-vote statement signed with the Permit-binding key at step-up redemption, the raw WebAuthn tap and the key's registration evidence. Checks the statement signature and binding (Permit, request fingerprint, eligible approver, key active, review window), the tap (digest, redemption by that vote, challenge from the commitment, clientDataJSON, rpIdHash, UP, UV, ES256/EdDSA signature, signed relying party, origin and key) and the registration attestation against the signed admission snapshot. Counts once per approver toward the credential quorum and the hardware-key assurance. Also checks the execution Permit's dispatch-time key record (permit.review_key_dispatch_check.v1). Never establishes that a human read the terms or who held the key."
     },
     {
+      "name": "review_key_vote_v2",
+      "status": "supported",
+      "permit_spec": null,
+      "note": "Security-key proof for a counted review vote whose statement says how the key was registered (scope_evidence permit.review_key_vote.v2, terms keel.step_up.review_approve.terms.v2). Every review_key_vote_v1 check applies. A key registered to the Keel account alone counts only where the Permit's signed approval requirement says auth.key_registration is account and the terms the key signed say the same; without that field the requirement needs a key registered through the company's sign-in. An account key must have a waiting period after registration, and the tap must come after it. The registration kind and times are Keel's statement. Never establishes who the person is, that a human read the terms or who held the key."
+    },
+    {
       "name": "native_action_pack_v1",
       "status": "supported",
       "permit_spec": null,
@@ -1809,5 +1815,5 @@
       "status": "allowlisted"
     }
   ],
-  "version": "3.52.0"
+  "version": "3.53.0"
 }

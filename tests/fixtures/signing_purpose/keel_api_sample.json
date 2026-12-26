@@ -1,0 +1,38 @@
+{
+  "note": "Synthetic keys only: seeds are 32 bytes of 0x11 (old) and 0x22 (new).",
+  "checkpoint": {
+    "checkpoint_id": "0123af69-d8f1-4d98-8490-ab5e25efd4de",
+    "computed_at": "2026-12-25T07:53:48.883137Z",
+    "chain_heads": {
+      "project:test": {
+        "sequence_number": 7,
+        "last_record_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    "composite_hash": "sha256:84abec0110b20535046cf1a2077d87e4c4765bd3e367aa77a1c91a39f3f5f70f",
+    "signature": "ed25519:bYhq79nDK4If/sErF2Aan+ItCnc9b19ZaWDWC0QejzilwpscLvOVCUhw6KpyX40I0DyPVhBYUjoHKQMvTnKxAw==",
+    "public_key": "ed25519:0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc=",
+    "key_id": "sha256:10ba682c8ad13513971e8b56881aab8b",
+    "keel_version": "1.16.0",
+    "tsa": null,
+    "tsa_receipts": [],
+    "tsa_attempts": [],
+    "storage_key": null,
+    "storage_bucket": null,
+    "storage_endpoint": null,
+    "identity_version": "keel.integrity_checkpoint.identity.v1",
+    "identity_signature": "ed25519:GRmrQIBIipAeXPIiIbbj9Y2jOiltoisRN4eEZaRIQ2SCCZ+H0RjexjalksyAMnsZzNeLbwxg4A+ztmRdueiJBw=="
+  },
+  "export_manifest": {
+    "content_hash": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "signature": "ed25519:KFP9sOWRsm0N6ECbmlEQkJ0kQF7V1BUpBJOnemQdwsGXYEncc8b+1AKzz96IpXQEX9pZeqVEjT1fbmNw5vAzDg==",
+    "public_key": "ed25519:0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc=",
+    "key_id": "sha256:10ba682c8ad13513971e8b56881aab8b",
+    "signed_at": "2026-12-24T00:00:00+00:00",
+    "purpose": "keel.export_envelope.v1",
+    "envelope_version": "keel.compliance_export.envelope.v1",
+    "envelope_signature": "ed25519:YmlBX6hLZKoW2abz8aPL1Hd0u6rrsls36gG3z8yJ700u0uCyKNR+CjkxVgdn+wALAk/LA7CRNOstsuGXAomIBw=="
+  },
+  "export_envelope_signed_bytes_utf8": "{\"manifest\":{\"artifact_class\":null,\"artifact_ref\":null,\"chain_integrity\":null,\"claim_set\":null,\"compressed\":null,\"content_hash\":\"sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432\",\"export_id\":null,\"export_type\":null,\"files\":null,\"filters_hash\":null,\"format\":null,\"keel_version\":null,\"key_id\":\"sha256:10ba682c8ad13513971e8b56881aab8b\",\"manifest_version\":null,\"operational_label\":null,\"project_id\":null,\"project_region_code\":null,\"proof_boundary\":null,\"public_key\":\"ed25519:0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc=\",\"record_count\":null,\"semantics_pins\":null,\"sibling_artifacts\":null,\"signed_at\":\"2026-12-24T00:00:00+00:00\"},\"purpose\":\"keel.export_envelope.v1\",\"version\":\"keel.compliance_export.envelope.v1\"}",
+  "checkpoint_identity_signed_bytes_utf8": "keel.integrity_checkpoint.identity.v1\nsha256:afda952ea9624c1a086c98d378f29096ceabc61438fe6a51f84050bf9e8c83a7"
+}

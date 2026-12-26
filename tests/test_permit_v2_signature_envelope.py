@@ -12,6 +12,7 @@ import rfc8785
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
+from conftest import as_trust_root, vouched_copy
 from keel_verifier.verifier import (
     _adjudicate_permit_audit_attestation_v1,
     _adjudicate_permit_counter_signature_v1,
@@ -162,7 +163,7 @@ def _operator_claim(
     return _adjudicate_permit_operator_approval_v1(
         export_document=permit,
         manifest=manifest,
-        key_manifest_source=str(key_manifest_path),
+        key_manifest_source=as_trust_root(key_manifest_path),
     )
 
 
@@ -186,7 +187,7 @@ def _args(record: dict) -> argparse.Namespace:
     return argparse.Namespace(
         export_file=str(_path(record, "export_file")),
         manifest=str(_path(record, "manifest")),
-        key_manifest=str(_path(record, "key_manifest")),
+        trust_root=str(_path(record, "key_manifest")),
         key_manifest_url=None,
         expected_public_key=None,
         public_key=None,
@@ -354,12 +355,12 @@ def test_direct_operator_approval_adjudicator_happy_and_failure() -> None:
     happy_claim = _adjudicate_permit_operator_approval_v1(
         export_document=_json(_path(happy, "export_file")),
         manifest=_json(_path(happy, "manifest")),
-        key_manifest_source=str(_path(happy, "key_manifest")),
+        key_manifest_source=as_trust_root(_path(happy, "key_manifest")),
     )
     failure_claim = _adjudicate_permit_operator_approval_v1(
         export_document=_json(_path(failure, "export_file")),
         manifest=_json(_path(failure, "manifest")),
-        key_manifest_source=str(_path(failure, "key_manifest")),
+        key_manifest_source=as_trust_root(_path(failure, "key_manifest")),
     )
 
     assert happy_claim.aggregate_verdict == "supported"
@@ -375,12 +376,12 @@ def test_direct_counter_signature_adjudicator_happy_and_failure() -> None:
     happy_claim = _adjudicate_permit_counter_signature_v1(
         export_document=_json(_path(happy, "export_file")),
         manifest=_json(_path(happy, "manifest")),
-        key_manifest_source=str(_path(happy, "key_manifest")),
+        key_manifest_source=as_trust_root(_path(happy, "key_manifest")),
     )
     failure_claim = _adjudicate_permit_counter_signature_v1(
         export_document=_json(_path(failure, "export_file")),
         manifest=_json(_path(failure, "manifest")),
-        key_manifest_source=str(_path(failure, "key_manifest")),
+        key_manifest_source=as_trust_root(_path(failure, "key_manifest")),
     )
 
     assert happy_claim.aggregate_verdict == "supported"
@@ -402,7 +403,7 @@ def test_direct_counter_signature_rejects_key_id_public_key_mismatch(tmp_path) -
     genuine = _adjudicate_permit_counter_signature_v1(
         export_document=export_document,
         manifest=manifest,
-        key_manifest_source=str(_path(happy, "key_manifest")),
+        key_manifest_source=as_trust_root(_path(happy, "key_manifest")),
     )
     assert genuine.aggregate_verdict == "supported"
 
@@ -420,7 +421,7 @@ def test_direct_counter_signature_rejects_key_id_public_key_mismatch(tmp_path) -
     claim = _adjudicate_permit_counter_signature_v1(
         export_document=export_document,
         manifest=manifest,
-        key_manifest_source=str(tampered_path),
+        key_manifest_source=as_trust_root(tampered_path),
     )
     assert claim.aggregate_verdict == "insufficient_evidence"
     assert claim.reason_code.endswith("KEY_NOT_TRUSTED")
@@ -432,7 +433,7 @@ def test_direct_counter_signature_execution_intent_mismatch() -> None:
     claim = _adjudicate_permit_counter_signature_v1(
         export_document=_json(_path(record, "export_file")),
         manifest=_json(_path(record, "manifest")),
-        key_manifest_source=str(_path(record, "key_manifest")),
+        key_manifest_source=as_trust_root(_path(record, "key_manifest")),
     )
 
     assert claim.aggregate_verdict == "disproved"
@@ -446,12 +447,12 @@ def test_direct_audit_attestation_adjudicator_happy_and_failure() -> None:
     happy_claim = _adjudicate_permit_audit_attestation_v1(
         export_document=_json(_path(happy, "export_file")),
         manifest=_json(_path(happy, "manifest")),
-        key_manifest_source=str(_path(happy, "key_manifest")),
+        key_manifest_source=as_trust_root(_path(happy, "key_manifest")),
     )
     failure_claim = _adjudicate_permit_audit_attestation_v1(
         export_document=_json(_path(failure, "export_file")),
         manifest=_json(_path(failure, "manifest")),
-        key_manifest_source=str(_path(failure, "key_manifest")),
+        key_manifest_source=as_trust_root(_path(failure, "key_manifest")),
     )
 
     assert happy_claim.aggregate_verdict == "supported"
@@ -471,14 +472,14 @@ def test_direct_adjudicators_report_missing_key_registry_data() -> None:
         claim = adjudicator(
             export_document=_json(_path(record, "export_file")),
             manifest=_json(_path(record, "manifest")),
-            key_manifest_source=str(_path(record, "key_manifest")),
+            key_manifest_source=as_trust_root(_path(record, "key_manifest")),
         )
 
         assert claim.aggregate_verdict == "insufficient_evidence"
         assert claim.reason_code.endswith("KEY_NOT_TRUSTED")
 
 
-def test_permit_v2_claim_cli_subcommands(run_cli) -> None:
+def test_permit_v2_claim_cli_subcommands(run_cli, tmp_path) -> None:
     cases = [
         ("operator_approval_positive_01", "permit.operator_approval.v1"),
         ("counter_signature_positive_01", "permit.counter_signature.v1"),
@@ -490,6 +491,8 @@ def test_permit_v2_claim_cli_subcommands(run_cli) -> None:
             "claim",
             command,
             str(_path(record, "export_file").parent),
+            "--trust-root",
+            str(vouched_copy(_path(record, "key_manifest"), tmp_path)),
         )
         assert result.returncode == 0, result.stderr
         payload = json.loads(result.stdout)

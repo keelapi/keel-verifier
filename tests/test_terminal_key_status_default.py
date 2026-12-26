@@ -26,6 +26,8 @@ from pathlib import Path
 
 import pytest
 from conftest import (
+    reseal,
+    as_trust_root,
     keypair,
     permit_binding_key_id,
     write_combined_key_manifest,
@@ -96,7 +98,7 @@ def _lookup(manifest: Path, *, purpose: str, key_id: str | None, signing_time: d
         purpose=purpose,
         expected_public_key=None,
         public_key_url=None,
-        key_manifest_source=str(manifest),
+        key_manifest_source=as_trust_root(manifest),
         signing_time=signing_time,
     )
 
@@ -207,7 +209,7 @@ def test_permit_key_candidates_leave_out_a_terminal_key(tmp_path: Path, fields: 
     )
 
     candidates, error = verifier._permit_binding_key_candidates(
-        key_manifest_source=str(manifest), signing_time=SIGNED_AT
+        key_manifest_source=as_trust_root(manifest), signing_time=SIGNED_AT
     )
 
     assert error is None
@@ -224,7 +226,7 @@ def test_permit_key_candidates_are_empty_when_the_only_key_is_terminal(
     )
 
     candidates, error = verifier._permit_binding_key_candidates(
-        key_manifest_source=str(manifest), signing_time=SIGNED_AT
+        key_manifest_source=as_trust_root(manifest), signing_time=SIGNED_AT
     )
 
     assert candidates == []
@@ -243,7 +245,7 @@ def test_scope_state_key_lookup_refuses_a_terminal_key(tmp_path: Path, fields: d
         key_id=key_id,
         purpose="scope_state",
         signing_time=SIGNED_AT,
-        key_manifest_source=str(manifest),
+        key_manifest_source=as_trust_root(manifest),
     )
 
     assert key is None
@@ -260,7 +262,7 @@ def test_scope_state_key_lookup_resolves_an_active_key(tmp_path: Path) -> None:
         key_id=key_id,
         purpose="scope_state",
         signing_time=SIGNED_AT,
-        key_manifest_source=str(manifest),
+        key_manifest_source=as_trust_root(manifest),
     )
 
     assert code is None
@@ -292,7 +294,7 @@ def _legacy_export(tmp_path: Path) -> tuple[Path, Path, Path]:
 def test_legacy_export_verifies_under_an_active_key(tmp_path: Path, run_cli) -> None:
     export_file, manifest, keys = _legacy_export(tmp_path)
 
-    result = run_cli("export", "--json", str(export_file), str(manifest), "--key-manifest", str(keys))
+    result = run_cli("export", "--json", str(export_file), str(manifest), "--trust-root", str(keys))
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert json.loads(result.stdout)["ok"] is True
@@ -304,10 +306,10 @@ def test_legacy_export_refuses_a_terminal_export_key(tmp_path: Path, run_cli, fi
     _mark(keys, "export_signing", **fields)
 
     report = run_cli(
-        "export", "--json", str(export_file), str(manifest), "--key-manifest", str(keys)
+        "export", "--json", str(export_file), str(manifest), "--trust-root", str(keys)
     )
-    raw = run_cli("export", "--raw", str(export_file), str(manifest), "--key-manifest", str(keys))
-    plain = run_cli("export", str(export_file), str(manifest), "--key-manifest", str(keys))
+    raw = run_cli("export", "--raw", str(export_file), str(manifest), "--trust-root", str(keys))
+    plain = run_cli("export", str(export_file), str(manifest), "--trust-root", str(keys))
 
     assert report.returncode != 0
     body = json.loads(report.stdout)
@@ -325,13 +327,13 @@ def test_legacy_export_refuses_a_terminal_export_key(tmp_path: Path, run_cli, fi
 def _bare_checkpoint(tmp_path: Path, **key_fields: object) -> tuple[Path, Path]:
     private_key, public_key, key_id = keypair()
     scope = "project:11111111-1111-4111-8111-111111111111"
-    composite = "sha256:" + hashlib.sha256(f"{scope}:1:abc".encode()).hexdigest()
+    composite = "sha256:" + hashlib.sha256((f"{scope}:1:" + "a" * 64).encode()).hexdigest()
     checkpoint = write_json(
         tmp_path / "checkpoint.json",
         {
             "checkpoint_id": "44444444-4444-4444-8444-444444444444",
             "computed_at": "2026-05-07T12:00:00Z",
-            "chain_heads": {scope: {"sequence_number": 1, "last_record_hash": "abc"}},
+            "chain_heads": {scope: {"sequence_number": 1, "last_record_hash": "a" * 64}},
             "composite_hash": composite,
             "signature": "ed25519:"
             + base64.b64encode(private_key.sign(composite.encode("utf-8"))).decode("ascii"),
@@ -351,16 +353,19 @@ def _bare_checkpoint(tmp_path: Path, **key_fields: object) -> tuple[Path, Path]:
 def test_bare_checkpoint_verifies_under_an_active_key(tmp_path: Path) -> None:
     checkpoint, keys = _bare_checkpoint(tmp_path)
 
-    result = verifier.verify_checkpoint(checkpoint, key_manifest=str(keys), check_tsa=False)
+    result = verifier.verify_checkpoint(checkpoint, trust_root=str(keys), check_tsa=False)
 
-    assert result.ok is True, result.error
+    # The signature holds; it predates the one that covers the id and time.
+    assert result.exit_code == 0, result.error
+    assert result.details_authenticated is False
+    assert {claim.aggregate_verdict for claim in result.claims} == {"supported"}
 
 
 @pytest.mark.parametrize("fields", TERMINAL)
 def test_bare_checkpoint_refuses_a_terminal_checkpoint_key(tmp_path: Path, fields: dict) -> None:
     checkpoint, keys = _bare_checkpoint(tmp_path, **fields)
 
-    result = verifier.verify_checkpoint(checkpoint, key_manifest=str(keys), check_tsa=False)
+    result = verifier.verify_checkpoint(checkpoint, trust_root=str(keys), check_tsa=False)
 
     assert result.ok is False
     assert fields["status"] in str(result.error)
@@ -399,7 +404,7 @@ def _verify_closure(run_cli, export_file: Path, manifest: Path, keys: Path):
         "export",
         str(export_file),
         str(manifest),
-        "--key-manifest",
+        "--trust-root",
         str(keys),
         "--walk-events",
         "--verify-closure",
@@ -439,7 +444,7 @@ def _verify_authority_end(run_cli, export: Path, manifest: Path, keys: Path):
         "export",
         str(export),
         str(manifest),
-        "--key-manifest",
+        "--trust-root",
         str(keys),
         "--offline",
         "--verify-closure",
@@ -483,12 +488,12 @@ def _workflow_export(tmp_path: Path, *, sibling_signer: dict | None = None):
     )
     manifest_doc = json.loads(manifest.read_text(encoding="utf-8"))
     manifest_doc["sibling_artifacts"] = {"workflow_evidence": sibling}
-    write_json(manifest, manifest_doc)
+    reseal(manifest, manifest_doc)
     return export_file, manifest, fixture["key_manifest"]
 
 
 def _verify_workflow(run_cli, export_file: Path, manifest: Path, keys: Path):
-    return run_cli("export", str(export_file), str(manifest), "--key-manifest", str(keys), "--raw")
+    return run_cli("export", str(export_file), str(manifest), "--trust-root", str(keys), "--raw")
 
 
 def test_workflow_evidence_verifies_under_active_keys(tmp_path: Path, run_cli) -> None:

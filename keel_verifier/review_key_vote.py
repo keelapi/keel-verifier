@@ -1,4 +1,4 @@
-"""Security-key proof for a counted review vote (``permit.review_key_vote.v1``).
+"""Security-key proof for a counted review vote (``permit.review_key_vote.v1`` and ``v2``).
 
 When a review rule requires a security key, Keel signs one statement per
 counted vote, at the moment the approver's WebAuthn step-up is redeemed, with
@@ -24,6 +24,19 @@ This module checks, offline:
 * hardware origin: the registration attestation (keel_verifier.step_up)
   against the AAGUID, admission snapshot and registration time Keel signed.
 
+A v2 statement also says how the key was registered, and its terms, which the
+approver's key signs, name the registration the vote needed:
+
+* ``company_identity``: through the company's sign-in, as every v1 key was;
+* ``account``: by the signed-in Keel account alone. Nobody else vouched for the
+  person, so the result says so. It counts only where the Permit's signed
+  requirement says ``auth.key_registration: "account"``; without that field a
+  requirement means company identity. The key must have a waiting period after
+  registration, and the tap must come after it.
+
+The registration story is Keel's statement: offline evidence proves the key and
+the hardware, not how the key came to the account.
+
 One approver counts once however many keys or slots they bring. A Permit whose
 rule requires a hardware key stays incomplete unless every counted approver's
 hardware origin verifies.
@@ -36,6 +49,17 @@ import hashlib
 from typing import Any, Callable
 
 SLOT_VERSION = "permit.review_key_vote.v1"
+SLOT_VERSION_V2 = "permit.review_key_vote.v2"
+_SLOT_VERSIONS = (SLOT_VERSION, SLOT_VERSION_V2)
+TERMS_VERSION_V2 = "keel.step_up.review_approve.terms.v2"
+REGISTRATION_ACCOUNT = "account"
+REGISTRATION_COMPANY = "company_identity"
+REGISTRATION_SENTENCES = {
+    REGISTRATION_ACCOUNT: (
+        "Key registered to this Keel account; Keel did not verify who the person is"
+    ),
+    REGISTRATION_COMPANY: "Key registered through the company's sign-in",
+}
 DISPATCH_VERSION = "permit.review_key_dispatch_check.v1"
 KEY_ACTIVE_AT_DISPATCH = "Security key still active at dispatch"
 _DISPATCH_FIELDS = {
@@ -55,6 +79,14 @@ _STATEMENT_FIELDS = {
     "version", "issuer_key_id", "tenant_id", "project_id", "permit_id", "vote_id",
     "approver", "eligibility", "terms", "terms_digest", "tap_digest", "credential",
     "status_at_approval", "signed_at", "provenance", "canonical_hash", "signature",
+}
+_STATEMENT_FIELDS_V2 = _STATEMENT_FIELDS | {"registration"}
+_REGISTRATION_FIELDS = {"kind", "first_use_not_before"}
+_TERMS_FIELDS_V2 = {
+    "version", "project_id", "permit_id", "decision", "request_fingerprint",
+    "exact_request_review_hash", "policy_epoch", "approval_requirement_hash",
+    "verification_require", "approver_user_id", "protection_version_id",
+    "key_registration",
 }
 _ELIGIBILITY_FIELDS = {"eligible", "principal_id", "group", "checked_at"}
 ELIGIBILITY_INDEPENDENT = "approver matched to the signed eligible principal"
@@ -159,6 +191,63 @@ def _bind_to_citation(body: dict, result: dict, parent: Any) -> None:
     )
 
 
+def _registration(statement: dict, requirement: dict) -> tuple[str, Any]:
+    """How the key was registered, once the signed rule accepts it.
+
+    Returns the kind and, for an account key, when it could first be used.
+    """
+
+    from keel_verifier.approval_evidence import instant, require
+
+    terms = statement["terms"]
+    if statement["version"] == SLOT_VERSION:
+        # Every v1 key was registered through the company's sign-in. Terms that
+        # speak of registration belong to v2, where the kind is stated.
+        require("key_registration" not in terms and terms.get("version") != TERMS_VERSION_V2,
+                "UNSUPPORTED", "KEY_VOTE_TERMS_VERSION",
+                "A v1 security-key vote carries v2 terms.")
+        return REGISTRATION_COMPANY, None
+    registration = statement["registration"]
+    require(
+        isinstance(registration, dict) and set(registration) == _REGISTRATION_FIELDS
+        and set(terms) == _TERMS_FIELDS_V2 and terms["version"] == TERMS_VERSION_V2,
+        "INCOMPLETE", "KEY_VOTE_STATEMENT_FORMAT", "Malformed security-key vote statement.",
+    )
+    kind, needed = registration["kind"], terms["key_registration"]
+    require(
+        isinstance(kind, str) and kind in REGISTRATION_SENTENCES
+        and isinstance(needed, str) and needed in REGISTRATION_SENTENCES,
+        "UNSUPPORTED", "KEY_VOTE_REGISTRATION_KIND", "Unknown security-key registration kind.",
+    )
+    auth = requirement.get("auth") if isinstance(requirement.get("auth"), dict) else {}
+    # The terms may be stricter than the rule (an organization raised its
+    # floor after the request was held), never looser.
+    require(
+        needed == REGISTRATION_COMPANY or auth.get("key_registration") == REGISTRATION_ACCOUNT,
+        "TAMPERED", "KEY_VOTE_REGISTRATION_TERMS",
+        "The vote's terms accept a key registration the Permit's signed rule does not.",
+    )
+    if kind == REGISTRATION_COMPANY:
+        require(registration["first_use_not_before"] is None, "INCOMPLETE",
+                "KEY_VOTE_STATEMENT_FORMAT", "Malformed security-key vote statement.")
+        return kind, None
+    require(
+        needed == REGISTRATION_ACCOUNT, "UNSATISFIED", "KEY_VOTE_REGISTRATION_INSUFFICIENT",
+        "The rule needs a security key registered through the company's sign-in; "
+        "this key was registered to the Keel account only.",
+    )
+    usable_from = instant(registration["first_use_not_before"])
+    require(
+        instant(statement["credential"]["registered_at"]) < usable_from,
+        "UNSATISFIED", "KEY_VOTE_WAITING_PERIOD_MISSING",
+        "The security key had no waiting period after it was registered.",
+    )
+    require(usable_from <= instant(statement["signed_at"]), "UNSATISFIED",
+            "KEY_VOTE_BEFORE_FIRST_USE",
+            "The security key was used before its waiting period ended.")
+    return kind, usable_from
+
+
 def adjudicate(body: dict, args: Any, result: dict, *, verify_signature: Callable, parent=None) -> None:
     """Count verified security-key votes into ``result``; raise on any failure."""
 
@@ -170,7 +259,7 @@ def adjudicate(body: dict, args: Any, result: dict, *, verify_signature: Callabl
 
     rows = [
         row for row in body.get("scope_evidence", [])
-        if isinstance(row, dict) and row.get("version") == SLOT_VERSION
+        if isinstance(row, dict) and row.get("version") in _SLOT_VERSIONS
     ]
     if not rows:
         return
@@ -193,9 +282,10 @@ def adjudicate(body: dict, args: Any, result: dict, *, verify_signature: Callabl
         require(set(row) == _SLOT_FIELDS, "UNSUPPORTED", "KEY_VOTE_SLOT_FORMAT",
                 "Unsupported security-key vote slot.")
         statement = row["statement"]
-        require(isinstance(statement, dict) and set(statement) == _STATEMENT_FIELDS,
+        fields = _STATEMENT_FIELDS if row["version"] == SLOT_VERSION else _STATEMENT_FIELDS_V2
+        require(isinstance(statement, dict) and set(statement) == fields,
                 "INCOMPLETE", "KEY_VOTE_STATEMENT_FORMAT", "Malformed security-key vote statement.")
-        require(statement["version"] == SLOT_VERSION, "UNSUPPORTED", "KEY_VOTE_VERSION",
+        require(statement["version"] == row["version"], "UNSUPPORTED", "KEY_VOTE_VERSION",
                 "Unknown security-key vote statement version.")
         unsigned = {k: v for k, v in statement.items() if k not in ("canonical_hash", "signature")}
         require(digest(unsigned) == statement["canonical_hash"], "TAMPERED", "KEY_VOTE_HASH",
@@ -213,6 +303,18 @@ def adjudicate(body: dict, args: Any, result: dict, *, verify_signature: Callabl
             isinstance(terms, dict) and isinstance(approver, str) and approver
             and isinstance(credential, dict) and set(credential) == _CREDENTIAL_FIELDS,
             "INCOMPLETE", "KEY_VOTE_STATEMENT_FORMAT", "Malformed security-key vote statement.",
+        )
+        kind, usable_from = _registration(statement, requirement)
+        registration_view = (
+            {} if statement["version"] == SLOT_VERSION else {
+                "registration": {
+                    "kind": kind,
+                    "statement": REGISTRATION_SENTENCES[kind],
+                    "registered_at": credential["registered_at"],
+                    "first_use_not_before": statement["registration"]["first_use_not_before"],
+                    "provenance": "Attested by Keel",
+                }
+            }
         )
         require(
             statement["permit_id"] == payload["permit_id"]
@@ -270,7 +372,7 @@ def adjudicate(body: dict, args: Any, result: dict, *, verify_signature: Callabl
                           "approval_requirement_hash": terms.get("approval_requirement_hash"),
                           "exact_request_review_hash": terms.get("exact_request_review_hash"),
                           "eligibility": basis,
-                          "status": PROOF_NOT_SUPPLIED})
+                          "status": PROOF_NOT_SUPPLIED, **registration_view})
             continue
         require(isinstance(proof, dict) and set(proof) == {"tap", "registration"},
                 "INCOMPLETE", "KEY_VOTE_PROOF_FORMAT", "Malformed security-key proof.")
@@ -314,6 +416,9 @@ def adjudicate(body: dict, args: Any, result: dict, *, verify_signature: Callabl
         tapped = instant(tap_row["verified_at"])
         require(tapped is not None and tapped <= signed_at, "UNSATISFIED", "KEY_VOTE_OUTSIDE_WINDOW",
                 "The key tap was not made before the vote counted.")
+        require(usable_from is None or usable_from <= tapped, "UNSATISFIED",
+                "KEY_VOTE_BEFORE_FIRST_USE",
+                "The security key was used before its waiting period ended.")
 
         hardware = False
         registration = proof["registration"]
@@ -346,6 +451,7 @@ def adjudicate(body: dict, args: Any, result: dict, *, verify_signature: Callabl
             "exact_request_review_hash": terms.get("exact_request_review_hash"),
             "eligibility": basis,
             "status": VERIFIED_SENTENCE if hardware else f"{SIGNATURE_VERIFIED} · {HARDWARE_UNPROVEN}",
+            **registration_view,
         })
 
     hardware_approvers = sum(1 for proven in approvers.values() if proven)
@@ -367,6 +473,15 @@ def adjudicate(body: dict, args: Any, result: dict, *, verify_signature: Callabl
         "votes": votes,
         "provenance": "Signed by security key (WebAuthn) · key-to-approver link attested by Keel",
     }
+    if any("registration" in vote for vote in votes):
+        # A v1 vote beside a v2 one was registered through the company's sign-in.
+        kinds = {
+            vote.get("registration", {}).get("kind", REGISTRATION_COMPANY) for vote in votes
+        }
+        result["review_key"]["registration"] = [
+            REGISTRATION_SENTENCES[kind] for kind in sorted(kinds)
+        ]
+        result["review_key"]["registration_provenance"] = "Attested by Keel"
     if not approvers:
         return
     credential_approval = result.setdefault(

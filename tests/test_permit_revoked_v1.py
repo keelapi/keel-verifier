@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from conftest import as_trust_root
 from step4_permit_helpers import (
     PROJECT_ID,
     keypair,
@@ -21,7 +22,7 @@ def _claim(event: dict, trust_root: Path, *, project_id: str = PROJECT_ID):
             "revocation_event": {"event": event},
         },
         manifest={},
-        key_manifest_source=str(trust_root),
+        key_manifest_source=as_trust_root(trust_root),
     )
 
 
@@ -60,7 +61,7 @@ def test_permit_revoked_nested_governance_payload_wrapper_supported(
             ]
         },
         manifest={"project_id": PROJECT_ID},
-        key_manifest_source=str(trust_root),
+        key_manifest_source=as_trust_root(trust_root),
     )
 
     assert claim.aggregate_verdict == "supported"

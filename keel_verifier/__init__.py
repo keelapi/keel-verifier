@@ -13,6 +13,7 @@ from keel_verifier.verifier import (
     verify_decision_handoff,
     verify_decision_refusal,
     verify_dispatch_attempt,
+    authenticate_claim_evidence,
     verify_delegation_denied_correctly,
     verify_export_walk_events,
 )
@@ -30,6 +31,7 @@ __all__ = [
     "VerificationReport",
     "VerdictSubject",
     "aggregate_subject_verdicts",
+    "authenticate_claim_evidence",
     "verify",
     "verify_attestation_artifact",
     "verify_checkpoint",
@@ -43,7 +45,7 @@ __all__ = [
     "__version__",
 ]
 
-_SOURCE_TREE_VERSION = "3.52.0"
+_SOURCE_TREE_VERSION = "3.53.0"
 
 try:
     __version__ = _metadata_version("keel-verifier")

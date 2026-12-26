@@ -13,6 +13,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 import pytest
 
 from conftest import (
+    reseal,
+    as_trust_root,
     keypair as export_keypair,
     write_combined_key_manifest,
     write_json,
@@ -121,7 +123,7 @@ V2_BINDING_FIELDS = {
 def _claim(evidence: dict, trust_root: Path):
     return _adjudicate_permit_decision_v1(
         export_document={"permit_decision": evidence},
-        key_manifest_source=str(trust_root),
+        key_manifest_source=as_trust_root(trust_root),
     )
 
 
@@ -211,7 +213,7 @@ def _assert_permit_v2_slot_vector(
     claim = _adjudicate_permit_operator_approval_v1(
         export_document=slot_vector["export_document"],
         manifest=slot_vector["manifest"],
-        key_manifest_source=str(key_manifest),
+        key_manifest_source=as_trust_root(key_manifest),
     )
     assert claim.aggregate_verdict == "supported"
     assert claim.reason_code == "PERMIT_OPERATOR_APPROVAL_SUPPORTED"
@@ -225,7 +227,7 @@ def _verify_export_args(
     return argparse.Namespace(
         export_file=str(export_file),
         manifest=str(manifest),
-        key_manifest=str(key_manifest),
+        trust_root=str(key_manifest),
         key_manifest_url=None,
         expected_public_key=None,
         public_key=None,
@@ -424,7 +426,7 @@ def _add_permit_decision_pins(manifest_path: Path) -> None:
             },
         ],
     }
-    write_json(manifest_path, manifest)
+    reseal(manifest_path, manifest)
 
 
 def test_golden_permit_decision_vectors_v1_to_v7_supported(tmp_path: Path) -> None:
@@ -513,7 +515,7 @@ def test_cli_verifies_v6_golden_permit_decision_offline(
         "--json",
         str(export_file),
         str(manifest),
-        "--key-manifest",
+        "--trust-root",
         str(key_manifest),
         "--offline",
     )
@@ -803,14 +805,14 @@ def test_permit_decision_wire_body_json_is_single_plain_parse(
     )
     evidence["binding_request_body_json"] = wire_body_json
     parse_kwargs: list[dict[str, Any]] = []
-    original_loads = verifier.json.loads
+    original_loads = verifier.strict_json.loads
 
     def tracking_loads(raw, *args, **kwargs):
         if raw == wire_body_json:
             parse_kwargs.append(dict(kwargs))
         return original_loads(raw, *args, **kwargs)
 
-    monkeypatch.setattr(verifier.json, "loads", tracking_loads)
+    monkeypatch.setattr(verifier.strict_json, "loads", tracking_loads)
 
     claim = _claim(evidence, trust_root)
 
@@ -1279,7 +1281,7 @@ def test_full_claim_verifies_mpp_spend_scope_binding(tmp_path: Path, run_cli) ->
         "--json",
         str(export_file),
         str(manifest),
-        "--key-manifest",
+        "--trust-root",
         str(key_manifest),
     )
     payload = json.loads(result.stdout)

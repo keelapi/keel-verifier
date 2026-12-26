@@ -1354,9 +1354,9 @@
       "evidence": {
         "artifact_type": "permit_decision_binding",
         "artifact_version": "permit.decision.v1",
-        "binding_canonical_hash": "0f93abf49c4e43de4eb7d833a843867eabdbb2c54d53b59a234b00479dbb15ae",
+        "binding_canonical_hash": "323e31b493c656643ddcd960fe22d393db7b2d968a1fcd7c7bba64e0beaa6a62",
         "binding_issued_at": "2026-11-13T10:00:00+00:00",
-        "binding_signature": "ed25519:GVU7cysnpPGHHPZZAevU71zRaw+ZstvdHZ5CF8CBLPepqbuj8mGI1uDvNPt//EKnv/TMCsyuLdrbEco3XYoDDw==",
+        "binding_signature": "ed25519:oECHnCw2xnmA6lrr0qc19nNqbRhJ/gdQCun4BWEpkiU03yq5l9+1xgdGZfzb5zP/QdGUHO5yuJ5pDsjnvhLrBA==",
         "canonical_payload": {
           "account_id": "50000000-0000-4000-8000-000000000001",
           "action_name": "identity.group_access.grant",
@@ -1366,7 +1366,7 @@
           "binding_project_anchor_hash": null,
           "binding_session_event_hash": null,
           "binding_session_id": null,
-          "binding_version": "v11",
+          "binding_version": "v99",
           "constraints": null,
           "decision": "allow",
           "decision_context": {

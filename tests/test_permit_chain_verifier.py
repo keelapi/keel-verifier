@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from conftest import write_json
+from conftest import keypair, write_json, write_signed_export
 from keel_verifier import verifier
 from keel_verifier.semantics import (
     AUTHORITY_ENVELOPE_V0_ID,
@@ -159,7 +159,7 @@ def test_record_hash_compat_adapter_reuses_public_record_hash_v1() -> None:
 
 def test_delegation_denied_correctly_verifier_supports_broadened_denial() -> None:
     result = verifier.verify_delegation_denied_correctly(
-        _evidence(_broadened_payload())
+        _evidence(_broadened_payload()), evidence_authenticated=True
     )
 
     assert result["status"] == "supported"
@@ -197,7 +197,8 @@ def test_delegation_denied_correctly_verifier_supports_parent_missing_denial() -
                 "child_requested_authority_envelope": _child_envelope(),
                 "failed_fields": ["authority_envelope"],
             }
-        )
+        ),
+        evidence_authenticated=True,
     )
 
     assert result["status"] == "supported"
@@ -214,7 +215,9 @@ def test_delegation_denied_correctly_verifier_requires_payload_integrity() -> No
 
 
 def test_delegation_denied_correctly_verifier_rejects_tampered_payload() -> None:
-    evidence = _evidence(_broadened_payload())
+    # Read with recipe v1, which counts a field the record leaves out as null.
+    # Without a pin, this record cannot show whether its hash was made with v2.
+    evidence = _with_claim_pins(_evidence(_broadened_payload()))
     evidence["events"][0]["payload_json"]["child_requested_authority_envelope"][
         "providers"
     ] = ["openai"]
@@ -426,21 +429,60 @@ def test_pinned_claim_rejects_unknown_integrity_digest_pin() -> None:
     assert result["reason_code"] == "SEMANTIC_PIN_NOT_ALLOWLISTED"
 
 
-def test_delegation_denied_correctly_cli_claim_command(tmp_path, run_cli) -> None:
-    evidence_file = write_json(tmp_path / "evidence.json", _evidence(_broadened_payload()))
+def _claim(run_cli, *args: str) -> tuple[int, dict[str, Any]]:
+    result = run_cli("claim", "delegation_denied_correctly", *args)
+    return result.returncode, json.loads(result.stdout)
 
-    result = run_cli(
-        "claim",
-        "delegation_denied_correctly",
-        "--evidence-file",
-        str(evidence_file),
-        "--json",
+
+def _signed(tmp_path, evidence: dict[str, Any]) -> tuple[list[str], str]:
+    private, public, key_id = keypair()
+    export, manifest = write_signed_export(
+        tmp_path,
+        evidence,
+        export_private_key=private,
+        export_public_key=public,
+        export_key_id=key_id,
     )
-    payload = json.loads(result.stdout)
+    return ["--evidence-file", str(export), "--manifest", str(manifest)], public
 
-    assert result.returncode == 0, result.stderr
+
+def test_delegation_denied_correctly_cli_claim_command(tmp_path, run_cli) -> None:
+    files, public_key = _signed(tmp_path, _evidence(_broadened_payload()))
+    code, payload = _claim(run_cli, *files, "--expected-public-key", public_key, "--json")
+
+    assert code == 0, payload
     assert payload["status"] == "supported"
     assert payload["semantics"]["mode"] == "legacy_unpinned"
+
+
+def test_invented_unsigned_events_never_support_the_claim(tmp_path, run_cli) -> None:
+    evidence = _evidence(_broadened_payload())
+    result = verifier.verify_delegation_denied_correctly(evidence)
+    assert result["status"] == "insufficient_evidence"
+
+    evidence_file = write_json(tmp_path / "evidence.json", evidence)
+    code, payload = _claim(run_cli, "--evidence-file", str(evidence_file))
+    assert code == 1
+    assert payload["status"] == "insufficient_evidence"
+    assert payload["reason_code"] == "EVIDENCE_NOT_AUTHENTICATED"
+    assert payload["internal_consistency"] == "supported"
+
+
+def test_events_signed_by_an_untrusted_key_never_support_the_claim(tmp_path, run_cli) -> None:
+    files, _public_key = _signed(tmp_path, _evidence(_broadened_payload()))
+    _, other_key, _ = keypair()
+    for trust in ([], ["--expected-public-key", other_key]):
+        code, payload = _claim(run_cli, *files, *trust)
+        assert code == 1
+        assert payload["reason_code"] == "EVIDENCE_NOT_AUTHENTICATED"
+
+
+def test_events_changed_after_signing_never_support_the_claim(tmp_path, run_cli) -> None:
+    files, public_key = _signed(tmp_path, {"events": []})
+    write_json(tmp_path / "export.json", _evidence(_broadened_payload()))
+    code, payload = _claim(run_cli, *files, "--expected-public-key", public_key)
+    assert code == 1
+    assert payload["reason_code"] == "EVIDENCE_NOT_AUTHENTICATED"
 
 
 def test_delegation_denied_correctly_cli_returns_failure_for_disproved(

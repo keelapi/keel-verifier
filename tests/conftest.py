@@ -18,7 +18,7 @@ if str(REPO_ROOT) not in sys.path:
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from keel_verifier import verifier
+from keel_verifier import signed_details, verifier
 
 
 @pytest.fixture
@@ -31,6 +31,42 @@ def run_cli():
             capture_output=True,
             check=False,
         )
+    return _run
+
+
+@pytest.fixture(autouse=True)
+def _forget_trust_roots():
+    """A key list that one test trusts is not trusted by the next one."""
+    token = verifier._SIGNED_KEY_MANIFEST_TRUST_ROOT.set(None)
+    yield
+    verifier._SIGNED_KEY_MANIFEST_TRUST_ROOT.reset(token)
+
+
+def as_trust_root(path: str | Path) -> str:
+    """Trust ``path`` for the rest of this test, as ``--trust-root`` would.
+
+    An unsigned key list is refused unless the caller vouches for it. Tests
+    that call the verifier's functions directly say so with this.
+    """
+    verifier._SIGNED_KEY_MANIFEST_TRUST_ROOT.set(str(path))
+    return str(path)
+
+
+@pytest.fixture
+def cli_main(capsys):
+    """Run the CLI in this process: the same entry point as ``run_cli``, without a new interpreter."""
+
+    def _run(*args: str) -> subprocess.CompletedProcess[str]:
+        from keel_verifier.cli import main
+
+        capsys.readouterr()
+        try:
+            code = main([str(arg) for arg in args])
+        except SystemExit as exc:
+            code = exc.code if isinstance(exc.code, int) else 1
+        output = capsys.readouterr()
+        return subprocess.CompletedProcess(args, code, output.out, output.err)
+
     return _run
 
 
@@ -57,6 +93,46 @@ def write_json(path: Path, value: dict[str, Any]) -> Path:
     return path
 
 
+def vouched_copy(key_list: Path, tmp_path: Path) -> Path:
+    """The same keys as a list the caller obtained apart from the pack.
+
+    A pack's own unsigned ``key_manifest.json`` is refused, also as ``--trust-root``.
+    """
+    listed = json.loads(key_list.read_text(encoding="utf-8"))
+    return write_json(
+        tmp_path / "obtained-separately.json", {**listed, "note": "obtained separately"}
+    )
+
+
+def add_envelope(
+    manifest: dict[str, Any], private_key: Ed25519PrivateKey, *, purpose: bool = True
+) -> dict[str, Any]:
+    """Sign the manifest the way keel-api does. ``purpose=False``: the older form, with no purpose."""
+    signed = {key: value for key, value in manifest.items() if not key.startswith("envelope_")}
+    if purpose:
+        signed["purpose"] = signed_details.EXPORT_ENVELOPE_PURPOSE
+    signed["envelope_version"] = signed_details.EXPORT_ENVELOPE_VERSION
+    message = signed_details.export_envelope_message(signed)
+    signature = base64.b64encode(private_key.sign(message)).decode("ascii")
+    return {
+        **signed,
+        "envelope_signature": f"ed25519:{signature}",
+    }
+
+
+_EXPORT_KEYS: dict[str, Ed25519PrivateKey] = {}
+
+
+def reseal(manifest_path: Path, manifest: dict[str, Any]) -> Path:
+    """Write an edited manifest and sign its envelope again, as Keel would have.
+
+    For a test whose subject is something other than the manifest's signature.
+    """
+    return write_json(
+        manifest_path, add_envelope(manifest, _EXPORT_KEYS[manifest["public_key"]])
+    )
+
+
 def write_signed_export(
     tmp_path: Path,
     bundle: dict[str, Any],
@@ -76,7 +152,8 @@ def write_signed_export(
         "key_id": export_key_id,
         "signed_at": "2026-05-07T12:00:00Z",
     }
-    manifest_path = write_json(tmp_path / "manifest.json", manifest)
+    _EXPORT_KEYS[export_public_key] = export_private_key
+    manifest_path = reseal(tmp_path / "manifest.json", manifest)
     return export_path, manifest_path
 
 
@@ -102,7 +179,8 @@ def write_signed_payload(
         "signed_at": "2026-05-07T12:00:00Z",
         **(manifest_extra or {}),
     }
-    manifest_path = write_json(tmp_path / "manifest.json", manifest)
+    _EXPORT_KEYS[export_public_key] = export_private_key
+    manifest_path = reseal(tmp_path / "manifest.json", manifest)
     return export_path, manifest_path
 
 

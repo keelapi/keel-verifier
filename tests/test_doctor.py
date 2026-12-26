@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import hashlib
 import importlib.metadata
 import json
 import sys
@@ -27,8 +29,8 @@ class FakeDistribution:
     def read_text(self, name: str) -> str | None:
         return self._texts.get(name)
 
-    def locate_file(self, path: PurePosixPath) -> Path:
-        return self._root.joinpath(*path.parts)
+    def locate_file(self, path: PurePosixPath | str) -> Path:
+        return self._root.joinpath(path)
 
 
 @pytest.fixture(autouse=True)
@@ -278,3 +280,47 @@ def test_doctor_json_output_schema(monkeypatch, capsys) -> None:
             "value": "wheel",
         }
     ]
+
+
+class _Recorded(PurePosixPath):
+    """A path from the install record, with the hash pip wrote for it."""
+
+
+def _recorded(name: str, content: bytes) -> PurePosixPath:
+    path = _Recorded(name)
+    value = base64.urlsafe_b64encode(hashlib.sha256(content).digest()).rstrip(b"=").decode()
+    path.hash = SimpleNamespace(mode="sha256", value=value)
+    return path
+
+
+@pytest.mark.parametrize("change", ["none", "edited", "added", "removed"])
+def test_doctor_compares_installed_files_with_the_install_record(
+    monkeypatch, tmp_path: Path, change: str
+) -> None:
+    dist = _fake_wheel_install(monkeypatch, tmp_path)
+    package = Path(dist.locate_file(PurePosixPath("keel_verifier/__init__.py"))).parent
+    content = (package / "__init__.py").read_bytes()
+    (package / "verifier.py").write_bytes(b"def check(): ...\n")
+    dist.files = [
+        _recorded("keel_verifier/__init__.py", content),
+        _recorded("keel_verifier/verifier.py", b"def check(): ...\n"),
+    ]
+    if change == "edited":
+        (package / "verifier.py").write_bytes(b"def check(): return True\n")
+    elif change == "added":
+        (package / "extra.py").write_bytes(b"")
+    elif change == "removed":
+        (package / "verifier.py").unlink()
+
+    result = doctor.run_doctor(_args())
+    checks = _by_name(result)
+    assert checks["installed_files"].status == ("ok" if change == "none" else "problem")
+    assert result.any_problems is (change != "none")
+    assert checks["self_check_preview"].status == ("ok" if change == "none" else "problem")
+
+
+def test_doctor_says_when_file_integrity_was_not_checked(monkeypatch, tmp_path: Path) -> None:
+    _fake_wheel_install(monkeypatch, tmp_path)  # this record has no hashes
+    check = _by_name(doctor.run_doctor(_args()))["installed_files"]
+    assert check.status == "info"
+    assert "not checked" in check.message

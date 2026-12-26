@@ -18,6 +18,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 import standing_approval_vectors as sav
+from conftest import as_trust_root
 from step4_permit_helpers import write_permit_trust_root
 from keel_verifier import verifier
 from keel_verifier.canonical import permit_binding
@@ -47,7 +48,7 @@ def trust_root(tmp_path: Path) -> Path:
 def _claim(doc: dict[str, Any], trust_root: Path) -> ClaimVerdict:
     return verifier._adjudicate_permit_decision_v1(
         export_document=doc,
-        key_manifest_source=str(trust_root),
+        key_manifest_source=as_trust_root(trust_root),
     )
 
 

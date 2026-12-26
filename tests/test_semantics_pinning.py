@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from conftest import keypair, write_json, write_signed_export
+from conftest import reseal, keypair, write_json, write_signed_export
 from keel_verifier.semantics import (
     AUTHORITY_ENVELOPE_V0_HASH,
     AUTHORITY_ENVELOPE_V0_ID,
@@ -32,6 +32,7 @@ from keel_verifier.semantics import (
     GOVERNANCE_RECORD_HASH_HASH,
     GOVERNANCE_RECORD_HASH_ID,
     LEGACY_PROFILE_ID,
+    SEMANTIC_SUCCESSORS,
     RELEASED_ARTIFACT_HASHES,
     RELEASED_ARTIFACT_PATHS,
     SCOPE_STATE_MERKLE_ID,
@@ -108,7 +109,7 @@ def _add_pins(
         "mode": "pinned",
         "artifacts": artifacts,
     }
-    write_json(manifest_path, manifest)
+    reseal(manifest_path, manifest)
 
 
 def _add_checkpoint_pins(
@@ -450,6 +451,7 @@ def test_claim_semantics_and_permanent_allowlist_are_closed():
         CLAIM_REGISTRY_V2_ID,
         LEGACY_PROFILE_ID,
         *referenced_semantics,
+        *(item for items in SEMANTIC_SUCCESSORS.values() for item in items),
     }
     allowlist_hashes: dict[str, set[str]] = {}
     for artifact_id, artifact_hash in PERMANENT_ALLOWLIST:

@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 import rfc8785
 
+from conftest import as_trust_root
 from keel_verifier import verifier
 from keel_verifier.permit_exact import verify_permit_exact_body
 from keel_verifier.canonical.permit_binding import (
@@ -319,7 +320,7 @@ def _exact_export_args(export_path: Path, trust_root: Path) -> argparse.Namespac
         as_json=True,
         as_raw=False,
         expected_public_key=None,
-        key_manifest=str(trust_root),
+        trust_root=str(trust_root),
         key_manifest_url=None,
         public_key=None,
         self_attested=False,
@@ -478,14 +479,14 @@ def test_signed_human_review_transition_is_independently_adjudicated(
 
     supported = _adjudicate_permit_review_transition_v1(
         export_document=body,
-        key_manifest_source=str(manifest),
+        key_manifest_source=as_trust_root(manifest),
     )
     assert supported.aggregate_verdict == "supported"
 
     signed_event["signature"] = base64.b64encode(b"x" * 64).decode("ascii")
     disproved = _adjudicate_permit_review_transition_v1(
         export_document=body,
-        key_manifest_source=str(manifest),
+        key_manifest_source=as_trust_root(manifest),
     )
     assert disproved.aggregate_verdict == "disproved"
     assert disproved.reason_code == "PERMIT_REVIEW_TRANSITION_SIGNATURE_INVALID"

@@ -30,7 +30,7 @@ def test_verify_export_unsigned_manifest_fails_by_default(tmp_path, run_cli):
     )
 
 
-def test_verify_export_unsigned_with_allow_unsigned_passes_with_warning(
+def test_verify_export_unsigned_with_allow_unsigned_is_incomplete(
     tmp_path,
     run_cli,
 ):
@@ -44,7 +44,9 @@ def test_verify_export_unsigned_with_allow_unsigned_passes_with_warning(
         "--raw",
     )
 
-    assert result.returncode == 0
+    assert result.returncode == 2
+    assert "INCOMPLETE: MANIFEST_SIGNATURE_MISSING" in result.stderr
+    assert "VERIFIED" not in result.stdout.replace("NOT VERIFIED", "")
     assert (
         "WARNING: Export manifest is unsigned (no signature in manifest)."
         in result.stderr
