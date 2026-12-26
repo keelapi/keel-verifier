@@ -998,6 +998,13 @@ Some things stay outside this check, and the result says which:
 - A slice used only online is checked when the export or the decision records carry its chain
   of grants. Without it the result is `insufficient_evidence`.
 - Calls by the root agent itself are `unverifiable_scope`.
+- A ledger row for a request Keel refused moves nothing. One kind is read and counted in
+  `refused_requests`: a request for a slice that asked for more calls, and no money, than its
+  parent slice had left. The row must name the grant that opened its slice and state a balance
+  the ledger showed for that slice earlier. Keel writes the row after the refused request has
+  ended, so it does not show the balance at the moment of the refusal, and nothing shows that
+  Keel recorded every request it refused. Any other refusal row is `unverifiable_scope`
+  (`CONSERVATION_REFUSAL_UNEXPLAINED`).
 - A helper that was given no budget of its own leaves no row in the ledger. The result's
   `helper_count` is `not_recorded` unless Keel signed that the ledger shows every helper, and
   then only the number of helpers each grant allows is confirmed, never how many tasks they had.
