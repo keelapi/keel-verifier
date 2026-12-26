@@ -60,6 +60,21 @@ def test_a_refused_request_moves_nothing_and_is_counted(tmp_path, capsys):
     assert all(detail[name] == plain[4][name] for name in ("given", "charged", "left"))
 
 
+@pytest.mark.parametrize("evaluator", ["1", "2"])
+def test_both_evaluators_keel_has_released_are_read(evaluator, tmp_path, capsys):
+    assert c.REFUSAL_EVALUATORS == ("1", "2")
+    code, verdict, reason, _, detail = run(tmp_path, capsys, refusal(part={"evaluator_version": evaluator}))
+    assert (code, verdict, reason, detail["refused_requests"]) == (0, "supported", "AUTHORITY_CONSERVED", 1)
+
+
+@pytest.mark.parametrize("evaluator", ["1", "2"])
+def test_every_other_check_holds_under_either_evaluator(evaluator, tmp_path, capsys):
+    for row in (refusal(asked=95), refusal(limit=94, asked=95), refusal(part={"parent_edge_digest": "f" * 64}),
+                refusal(part={"kind": "child_grant_helper_limit"}), refusal(amount=1)):
+        row = {**row, "conservation": {**row["conservation"], "evaluator_version": evaluator}}
+        assert run(tmp_path, capsys, row)[:3] == NO_RULE
+
+
 def test_a_refusal_may_state_any_balance_the_ledger_showed_before_it(tmp_path, capsys):
     # Keel writes the row after the refused request has ended. Here the slice returned 3 calls in between.
     for limit in (100, 95, 98):
@@ -92,8 +107,12 @@ OTHER = {
     "the signed remainder": refusal(part={"kind": "child_allocation_signed_remaining"}),
     "the envelope total": refusal(part={"kind": "child_allocation_envelope_total"}),
     "another reason": refusal(part={"reason_code": "agent_child_allocation_exceeds_envelope"}),
-    "another evaluator": refusal(part={"evaluator_version": "2"}),
-    "an evaluator that is a number": refusal(part={"evaluator_version": 1}),
+    "a later evaluator": refusal(part={"evaluator_version": "3"}),
+    "an evaluator before the first": refusal(part={"evaluator_version": "0"}),
+    "an evaluator written another way": refusal(part={"evaluator_version": "2.0"}),
+    "an evaluator that is a number": refusal(part={"evaluator_version": 2}),
+    "a list of evaluators": refusal(part={"evaluator_version": ["1", "2"]}),
+    "no evaluator": refusal(part={"evaluator_version": None}),
     "a field too many": refusal(part={"note": "ignore this row"}),
     "a field too few": refusal(without=["used"]),
     "an amount": refusal(amount=1),

@@ -78,6 +78,10 @@ REFUSAL = "keel.budget_request_refusal.v1"
 REFUSAL_TRANSITION = "request_refused"
 REFUSAL_KIND = "child_allocation_parent_remaining"
 REFUSAL_REASON = "agent_child_allocation_exceeds_parent_remaining"
+# Keel's evaluator versions under which this kind of refusal is read. Version 2 changed how a policy rule treats
+# a value Keel cannot read; the comparison of a request with what its parent slice has left is the same in both.
+# A later version is not read until it is listed here.
+REFUSAL_EVALUATORS = ("1", "2")
 REFUSAL_FIELDS = {"version", "kind", "reason_code", "evaluator_version", "limit", "used", "requested",
                   "parent_edge_digest"}
 FACTS_V2 = "keel.delegate_exact_facts.v2"
@@ -604,7 +608,8 @@ def _refused(row: Mapping[str, Any], grant: str, held: list[tuple[int, int, int]
         raise no_rule("it is not a request_refused row in format keel.budget_request_refusal.v1")
     if set(part) != REFUSAL_FIELDS:
         raise no_rule("its fields are not those of the format")
-    if (part["kind"], part["reason_code"], part["evaluator_version"]) != (REFUSAL_KIND, REFUSAL_REASON, "1"):
+    if (part["kind"], part["reason_code"]) != (REFUSAL_KIND, REFUSAL_REASON) \
+            or not isinstance(part["evaluator_version"], str) or part["evaluator_version"] not in REFUSAL_EVALUATORS:
         raise no_rule(f"kind {part['kind']!r}, reason {part['reason_code']!r} or evaluator "
                       f"{part['evaluator_version']!r} is not read")
     if any(row.get(field) is not None for field in ("permit_id", "reservation_id", "is_active")) \
