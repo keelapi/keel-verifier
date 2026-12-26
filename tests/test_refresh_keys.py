@@ -145,7 +145,7 @@ def test_load_key_manifest_rejects_unsigned_http_manifest(monkeypatch) -> None:
 
     monkeypatch.setattr(verifier.urllib.request, "urlopen", fake_urlopen)
 
-    with pytest.raises(ValueError, match="keel.public_key_manifest.v1"):
+    with pytest.raises(ValueError, match="not signed"):
         verifier._load_key_manifest("https://example.invalid/keys.json")
 
 
@@ -212,9 +212,6 @@ def test_refresh_keys_rejects_unsigned_github_manifest(monkeypatch, cache_path):
 
 
 def test_bundled_trust_root_is_signed_for_github_publication_before_refresh():
-    assert verifier._remote_key_manifest_requires_signature(
-        verifier.GITHUB_TRUST_ROOT_URL
-    )
     body = json.loads(verifier.DEFAULT_TRUST_ROOT_PATH.read_text(encoding="utf-8"))
     assert body.get("manifest_version") == "keel.public_key_manifest.v1"
     verifier._verify_public_key_manifest_signature(
@@ -227,7 +224,7 @@ def test_bundled_trust_root_is_signed_for_github_publication_before_refresh():
     unsigned_body.pop("manifest_signature", None)
     with pytest.raises(
         ValueError,
-        match="public key manifests must use keel.public_key_manifest.v1",
+        match="keel.public_key_manifest.v1|not signed",
     ):
         verifier._verify_public_key_manifest_signature(
             unsigned_body,

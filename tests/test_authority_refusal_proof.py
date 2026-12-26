@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import as_trust_root
 from keel_verifier.authority_proof import (
     COMPOSITE_REFUSAL_CLAIM,
     adjudicate_authority_chain_proof_document,
@@ -32,7 +33,7 @@ def _composite(pack: dict, *, authority_keys: dict | None = None) -> dict:
     result = adjudicate_authority_chain_proof_document(
         {"schema": "keel.authority_inventory_chain_proof_export/v1",
          "authority_chain_proofs": [pack]},
-        key_manifest_source=str(FIXTURE / "instance-key-pin.json"),
+        key_manifest_source=as_trust_root(FIXTURE / "instance-key-pin.json"),
         authority_trust_root=authority_keys or _load("authority-keys.json"),
     )
     (packed,) = result["packs"]

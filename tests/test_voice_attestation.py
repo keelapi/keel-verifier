@@ -159,7 +159,7 @@ def test_manifest_key_lifecycle_uses_signed_issued_at(
         "status": status, "valid_from": valid_from, "valid_to": valid_to,
     }]})
     result = verifier.verify_attestation_artifact(
-        artifact, key_manifest=str(manifest), check_tsa=False,
+        artifact, trust_root=str(manifest), check_tsa=False,
     )
     assert (result["verdict"] == "pass") is accepted
 

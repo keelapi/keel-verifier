@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 from zipfile import ZipFile
 
-from conftest import keypair, write_combined_key_manifest, write_json, write_signed_export
+from conftest import reseal, keypair, write_combined_key_manifest, write_signed_export
 from keel_verifier import verifier
 from keel_verifier.semantics import (
     AUTHORITY_ENVELOPE_V0_HASH,
@@ -229,7 +229,7 @@ def _add_permit_decision_pins(manifest_path: Path) -> None:
             _path_ref(PERMIT_DECISION_ID, PERMIT_DECISION_HASH),
         ],
     }
-    write_json(manifest_path, manifest)
+    reseal(manifest_path, manifest)
 
 
 def test_installed_wheel_resolves_path_only_semantic_pins(
@@ -414,9 +414,13 @@ def test_installed_wheel_resolves_path_only_semantic_pins(
     run_dir.mkdir()
     evidence_dir = tmp_path / "evidence"
     evidence_dir.mkdir()
-    evidence_file = write_json(
-        evidence_dir / "path_only_delegation_denied.json",
+    claim_private, claim_public, claim_key_id = keypair()
+    evidence_file, evidence_manifest = write_signed_export(
+        evidence_dir,
         _path_only_delegation_denied_evidence(),
+        export_private_key=claim_private,
+        export_public_key=claim_public,
+        export_key_id=claim_key_id,
     )
 
     probe = _run(
@@ -447,6 +451,10 @@ def test_installed_wheel_resolves_path_only_semantic_pins(
             "delegation_denied_correctly",
             "--evidence-file",
             str(evidence_file),
+            "--manifest",
+            str(evidence_manifest),
+            "--expected-public-key",
+            claim_public,
         ],
         cwd=run_dir,
         env=_clean_env(),
@@ -491,7 +499,7 @@ def test_installed_wheel_resolves_path_only_semantic_pins(
             "--json",
             str(export_file),
             str(manifest),
-            "--key-manifest",
+            "--trust-root",
             str(key_manifest),
             "--offline",
         ],

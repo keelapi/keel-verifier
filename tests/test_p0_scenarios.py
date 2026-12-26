@@ -22,7 +22,7 @@ PTX = TESTS.parent / "keel_verifier/data/permit_to_x"
 
 def verify(capsys, directory, verdict="VERIFIED", *options, manifest=None):
     trust = manifest or directory / "key_manifest.json"
-    args = ["export", str(directory / "permit.json"), "--key-manifest", str(trust), *options]
+    args = ["export", str(directory / "permit.json"), "--trust-root", str(trust), *options]
     status = main([*args, "--json"])
     report = json.loads(capsys.readouterr().out)
     assert (status, report["verdict"]) == (0 if verdict == "VERIFIED" else 1, verdict), report.get(

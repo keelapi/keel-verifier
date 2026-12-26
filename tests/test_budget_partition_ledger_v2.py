@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 import rfc8785
 import pytest
 
+from conftest import as_trust_root
 from keel_verifier import verifier
 
 
@@ -283,7 +284,7 @@ def _claim(
     adjudicate = getattr(verifier, "_adjudicate_budget_partition_ledger_v2")
     claims = adjudicate(
         document,
-        key_manifest_source=str(trust_root),
+        key_manifest_source=as_trust_root(trust_root),
         expected_freshness_challenge=expected_freshness_challenge,
         minimum_last_sequence=minimum_last_sequence,
     )
@@ -807,7 +808,7 @@ def test_export_cli_requested_ledger(tmp_path, capsys, case):
     _write(trust, manifest)
     flags = ["--ledger-minimum-last-sequence", "4"] if case == "floor" else [
         "--ledger-freshness-challenge", "y" * 16 if case == "mismatch" else challenge]
-    code = main(["export", str(path), "--key-manifest", str(trust), *flags])
+    code = main(["export", str(path), "--trust-root", str(trust), *flags])
     output = capsys.readouterr()
     assert code == (0 if case == "pass" else 1), output
     if case != "pass":

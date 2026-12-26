@@ -130,7 +130,7 @@ def _manifest(tmp_path: Path, *entries: tuple[str, str, str]) -> Path:
 def _args(
     path: Path,
     *,
-    key_manifest: Path | None = None,
+    trust_root: Path | None = None,
     self_attested: bool = False,
     as_json: bool = True,
     as_raw: bool = False,
@@ -141,7 +141,7 @@ def _args(
         as_json=as_json,
         as_raw=as_raw,
         expected_public_key=None,
-        key_manifest=str(key_manifest) if key_manifest is not None else None,
+        trust_root=str(trust_root) if trust_root is not None else None,
         key_manifest_url=None,
         self_attested=self_attested,
         allow_unsigned=False,
@@ -211,7 +211,7 @@ def test_fabricated_compliance_export_fails_under_explicit_manifest(
 ) -> None:
     path = _write(tmp_path, "fabricated.json", _resign_with_fresh_key(_compliance_export()))
 
-    report = verifier.verify_export_structured(_args(path, key_manifest=JOURNEY_KEYS))
+    report = verifier.verify_export_structured(_args(path, trust_root=JOURNEY_KEYS))
 
     _assert_untrusted(report)
 
@@ -336,12 +336,12 @@ def test_trusted_key_under_unknown_key_id_fails(tmp_path: Path) -> None:
     manifest = _manifest(tmp_path, ("export_signing", key_id, public_key))
     bundle = _sign(_compliance_export(), private_key, public_key, key_id)
     genuine = _write(tmp_path, "genuine.json", bundle)
-    assert verifier.verify_export_structured(_args(genuine, key_manifest=manifest)).ok
+    assert verifier.verify_export_structured(_args(genuine, trust_root=manifest)).ok
 
     bundle["signature_envelope"]["public_key_id"] = "sha256:" + "0" * 32
     path = _write(tmp_path, "unknown-key-id.json", bundle)
 
-    _assert_untrusted(verifier.verify_export_structured(_args(path, key_manifest=manifest)))
+    _assert_untrusted(verifier.verify_export_structured(_args(path, trust_root=manifest)))
 
 
 # ── a trusted key the manifest marks revoked or compromised ────────────────
@@ -386,7 +386,7 @@ def test_bundle_signer_key_status_is_enforced(
         tmp_path, "export.json", _sign(_compliance_export(), private_key, public_key, key_id)
     )
 
-    report = verifier.verify_export_structured(_args(path, key_manifest=manifest))
+    report = verifier.verify_export_structured(_args(path, trust_root=manifest))
 
     if ok:
         assert report.ok is True, report.to_dict().get("error")
@@ -422,7 +422,7 @@ def _journey_manifest_with(tmp_path: Path, public_key: str, key_id: str) -> Path
 def test_untampered_journey_resigned_by_attacker_fails(tmp_path: Path) -> None:
     path = _write(tmp_path, "journey.json", _resign_with_fresh_key(_journey()))
 
-    _assert_untrusted(verifier.verify_export_structured(_args(path, key_manifest=JOURNEY_KEYS)))
+    _assert_untrusted(verifier.verify_export_structured(_args(path, trust_root=JOURNEY_KEYS)))
 
 
 @pytest.mark.parametrize("mutation", ["strip_does_not_establish", "backdate_generated_at"])
@@ -435,7 +435,7 @@ def test_mutated_journey_resigned_by_attacker_fails(tmp_path: Path, mutation: st
     _refresh_artifact_ref(bundle["body"])
     path = _write(tmp_path, f"journey-{mutation}.json", _resign_with_fresh_key(bundle))
 
-    _assert_untrusted(verifier.verify_export_structured(_args(path, key_manifest=JOURNEY_KEYS)))
+    _assert_untrusted(verifier.verify_export_structured(_args(path, trust_root=JOURNEY_KEYS)))
 
 
 def test_journey_outer_signed_by_second_trusted_key_verifies(tmp_path: Path) -> None:
@@ -443,7 +443,7 @@ def test_journey_outer_signed_by_second_trusted_key_verifies(tmp_path: Path) -> 
     manifest = _journey_manifest_with(tmp_path, public_key, key_id)
     path = _write(tmp_path, "journey.json", _sign(_journey(), private_key, public_key, key_id))
 
-    report = verifier.verify_export_structured(_args(path, key_manifest=manifest))
+    report = verifier.verify_export_structured(_args(path, trust_root=manifest))
 
     assert report.ok is True, report.to_dict().get("error")
 
@@ -456,7 +456,7 @@ def test_journey_nested_bundle_resigned_by_attacker_fails(tmp_path: Path) -> Non
     _refresh_artifact_ref(bundle["body"])
     path = _write(tmp_path, "journey.json", _sign(bundle, private_key, public_key, key_id))
 
-    report = verifier.verify_export_structured(_args(path, key_manifest=manifest))
+    report = verifier.verify_export_structured(_args(path, trust_root=manifest))
 
     assert report.ok is False
     assert report.exit_code == 1
@@ -478,11 +478,11 @@ def _checkpoint_bundle(
 ) -> Path:
     checkpoint_private, checkpoint_public, checkpoint_key_id = checkpoint_key
     scope = "project:11111111-1111-4111-8111-111111111111"
-    composite = "sha256:" + hashlib.sha256(f"{scope}:1:abc".encode("utf-8")).hexdigest()
+    composite = "sha256:" + hashlib.sha256((f"{scope}:1:" + "a" * 64).encode("utf-8")).hexdigest()
     checkpoint = {
         "checkpoint_id": "44444444-4444-4444-8444-444444444444",
         "computed_at": "2026-10-30T12:00:00Z",
-        "chain_heads": {scope: {"sequence_number": 1, "last_record_hash": "abc"}},
+        "chain_heads": {scope: {"sequence_number": 1, "last_record_hash": "a" * 64}},
         "composite_hash": composite,
         "signature": "ed25519:"
         + base64.b64encode(checkpoint_private.sign(composite.encode("utf-8"))).decode(
@@ -509,7 +509,7 @@ def test_checkpoint_wrapper_signed_by_untrusted_key_fails(tmp_path: Path) -> Non
     )
     path = _checkpoint_bundle(tmp_path, wrapper_key=_keypair(), checkpoint_key=checkpoint_key)
 
-    result = verifier.verify_checkpoint(path, key_manifest=str(manifest), check_tsa=False)
+    result = verifier.verify_checkpoint(path, trust_root=str(manifest), check_tsa=False)
 
     assert result.ok is False
     assert {claim.reason_code for claim in result.claims} == {"BUNDLE_SIGNER_UNTRUSTED"}
@@ -526,7 +526,7 @@ def test_checkpoint_wrapper_signed_by_trusted_key_verifies(tmp_path: Path) -> No
     )
     path = _checkpoint_bundle(tmp_path, wrapper_key=key, checkpoint_key=key)
 
-    result = verifier.verify_checkpoint(path, key_manifest=str(manifest), check_tsa=False)
+    result = verifier.verify_checkpoint(path, trust_root=str(manifest), check_tsa=False)
 
     assert result.ok is True, result.error
     assert "EVIDENCE_BUNDLE_SUPPORTED" in {claim.reason_code for claim in result.claims}
@@ -539,8 +539,9 @@ def test_checkpoint_pin_does_not_pin_the_wrapper_signer(
     _, checkpoint_public, _ = checkpoint_key
     wrapper_key = _keypair()
     _, wrapper_public, wrapper_key_id = wrapper_key
-    cached = _manifest(tmp_path, ("export_signing", wrapper_key_id, wrapper_public))
-    monkeypatch.setattr(verifier, "CACHED_TRUST_ROOT_PATH", cached)
+    root = _manifest(tmp_path, ("export_signing", wrapper_key_id, wrapper_public))
+    monkeypatch.setattr(verifier, "DEFAULT_TRUST_ROOT_PATH", root)
+    monkeypatch.setattr(verifier, "CACHED_TRUST_ROOT_PATH", tmp_path / "no-cache.json")
     path = _checkpoint_bundle(tmp_path, wrapper_key=wrapper_key, checkpoint_key=checkpoint_key)
 
     result = verifier.verify_checkpoint(

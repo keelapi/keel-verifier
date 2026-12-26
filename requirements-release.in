@@ -1,0 +1,10 @@
+# Everything the release workflow installs. requirements-release.txt locks it:
+#   uv pip compile requirements-release.in --generate-hashes --python-version 3.12 \
+#     --python-platform x86_64-manylinux_2_28 -o requirements-release.txt
+-r requirements.txt
+build
+cyclonedx-bom
+pytest
+setuptools
+twine
+wheel

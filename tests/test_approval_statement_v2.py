@@ -24,7 +24,8 @@ def keys(tmp_path):
         {
             "keys": [
                 fixtures.key_row(binding, "permit_binding_signing"),
-                fixtures.key_row(outer, "export_signing"),
+                # The journey fixture was generated in September.
+                {**fixtures.key_row(outer, "export_signing"), "valid_from": "2026-01-01T00:00:00Z"},
             ]
         },
     )
@@ -61,7 +62,7 @@ def check_bundle(tmp_path, capsys, bundle, manifest, expected, *, modes):
     path = tmp_path / "permit.json"
     fixtures.write(path, bundle)
     for mode in modes:
-        args = [str(path), "--key-manifest", str(manifest), "--offline", *mode]
+        args = [str(path), "--trust-root", str(manifest), "--offline", *mode]
         status = main([*args, "--json"])
         result = json.loads(capsys.readouterr().out)
         actual = (result["verdict"], result["artifact"].get("reason_code"), status)
@@ -317,6 +318,8 @@ def test_nonce_across_the_two_signed_permits_in_a_journey(tmp_path, capsys, keys
         else:
             inner["permit_receipt"]["result_digests"] = {}
         body[name] = fixtures.export(inner, outer)
+    # The journey is signed again here, by a key that is valid from later on.
+    body["generated_at"] = fixtures.REVIEWED
     ref = body.pop("artifact_ref")
     ref["digest"] = fixtures._artifact_ref_digest_for_body(body)
     body["artifact_ref"] = ref
@@ -328,6 +331,10 @@ def test_nonce_across_the_two_signed_permits_in_a_journey(tmp_path, capsys, keys
         public_key=key["public_key"].removeprefix("ed25519:"),
         signature=fixtures.b64(outer.sign(h.encode())),
     )
+    # The journey fixture was exported before the keys above came into use.
+    trust = json.loads(Path(manifest).read_text())
+    trust["keys"][1]["valid_from"] = "2026-01-01T00:00:00Z"
+    fixtures.write(manifest, trust)
     expected = ("UNSATISFIED", "APPROVAL_NONCE_REUSED", 1) if reuse else ("VERIFIED", None, 0)
     for artifact, text in check_bundle(tmp_path, capsys, journey, manifest, expected, modes=[[]]):
         if not reuse:

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -17,7 +18,7 @@ import rfc8785
 import grant_budget_vectors as gb
 import offline_fixtures as fx
 import test_conservation as tc
-from keel_verifier import inspection, online_calls
+from keel_verifier import inspection, online_calls, verifier
 from keel_verifier.canonical.permit_binding import compute_canonical_binding_hash
 from keel_verifier.verifier import _authority_chain_payload_for_edges
 
@@ -527,7 +528,10 @@ CASES = _cases()
 
 
 @pytest.mark.parametrize("name", CASES)
-def test_an_online_gap_or_contradiction_is_never_supported(name, tmp_path, capsys):
+def test_an_online_gap_or_contradiction_is_never_supported(name, tmp_path, capsys, monkeypatch):
+    # "after the grant ended" is a call in 2027. Read it as a verifier would then;
+    # until then a Permit from the future is not accepted as signed evidence.
+    monkeypatch.setattr(verifier, "_SIGNING_TIME_SKEW", timedelta(days=3650))
     build, expected, reason = CASES[name]
     tree, options = build()
     exit_code, verdict, code, message, _ = _run(tree, tmp_path, capsys, **options)

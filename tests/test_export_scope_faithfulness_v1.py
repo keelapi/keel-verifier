@@ -11,6 +11,7 @@ from scope_faithfulness_public import (
     PUBLIC_CORPUS_ROOT,
     PUBLIC_CORPUS_SKIP_REASON,
 )
+from conftest import as_trust_root
 from keel_verifier.verifier import (
     _adjudicate_export_scope_faithfulness_v1,
     _legacy_dispatch,
@@ -32,7 +33,7 @@ def _report(fixture_id: str):
         argparse.Namespace(
             export_file=str(pack / "export.json"),
             manifest=str(pack / "manifest.json"),
-            key_manifest=str(ROOT / "trust_roots" / "step2-scope-faithfulness-trust-root.json"),
+            trust_root=str(ROOT / "trust_roots" / "step2-scope-faithfulness-trust-root.json"),
             key_manifest_url=None,
             expected_public_key=None,
             public_key=None,
@@ -120,7 +121,7 @@ def test_manifest_auto_require_only_when_scope_block_present(tmp_path: Path) -> 
         argparse.Namespace(
             export_file=str(export_path),
             manifest=str(manifest_path),
-            key_manifest=str(ROOT / "trust_roots" / "step2-scope-faithfulness-trust-root.json"),
+            trust_root=str(ROOT / "trust_roots" / "step2-scope-faithfulness-trust-root.json"),
             key_manifest_url=None,
             expected_public_key=None,
             public_key=None,
@@ -134,7 +135,7 @@ def test_manifest_auto_require_only_when_scope_block_present(tmp_path: Path) -> 
     )
     claim_names = {claim.name for claim in report.claims}
     assert "export.scope_faithfulness.v1" not in claim_names
-    assert report.ok is True
+    assert report.exit_code == 2  # unsigned: every check ran, nothing shows who made it
 
 
 def test_export_scope_reserved_predicate_kind_is_unverifiable_scope() -> None:
@@ -151,7 +152,7 @@ def test_export_scope_reserved_predicate_kind_is_unverifiable_scope() -> None:
         export_data=json.dumps(export_payload, sort_keys=True).encode("utf-8"),
         manifest=json.loads((pack / "manifest.json").read_text(encoding="utf-8")),
         manifest_path=pack / "manifest.json",
-        key_manifest_source=str(ROOT / "trust_roots" / "step2-scope-faithfulness-trust-root.json"),
+        key_manifest_source=as_trust_root(ROOT / "trust_roots" / "step2-scope-faithfulness-trust-root.json"),
         semantics_dispatch=_legacy_dispatch(),
     )
     claim = next(claim for claim in claims if claim.name == "export.scope_faithfulness.v1")

@@ -23,7 +23,7 @@ from typing import Any
 
 import pytest
 
-from conftest import write_json
+from conftest import as_trust_root, write_json
 from keel_verifier.canonical import permit_binding
 from keel_verifier.verifier import (
     _adjudicate_permit_decision_v1,
@@ -134,7 +134,7 @@ def _build(record: dict[str, Any]) -> dict[str, Any]:
 def test_decision_binding_hostile_vector(record: dict[str, Any], tmp_path: Path) -> None:
     claim = _adjudicate_permit_decision_v1(
         export_document={"permit_decision": _build(record)},
-        key_manifest_source=_trust_root(tmp_path, record["trust_root"]),
+        key_manifest_source=as_trust_root(_trust_root(tmp_path, record["trust_root"])),
     )
     assert claim.aggregate_verdict == record["expected_verdict"], record["note"]
     assert claim.reason_code == record["expected_code"], record["note"]
@@ -171,11 +171,11 @@ def test_cannot_decide_is_not_reported_as_tampering(tmp_path: Path) -> None:
 
     no_trust = _adjudicate_permit_decision_v1(
         export_document={"permit_decision": intact},
-        key_manifest_source=_trust_root(tmp_path, "absent"),
+        key_manifest_source=as_trust_root(_trust_root(tmp_path, "absent")),
     )
     tampered = _adjudicate_permit_decision_v1(
         export_document={"permit_decision": forged},
-        key_manifest_source=_trust_root(tmp_path, "all_published_keys"),
+        key_manifest_source=as_trust_root(_trust_root(tmp_path, "all_published_keys")),
     )
 
     assert no_trust.aggregate_verdict == "insufficient_evidence"

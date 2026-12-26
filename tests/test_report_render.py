@@ -471,7 +471,9 @@ def test_verified_allow_self_attested() -> None:
     assert "Evidence:  VERIFIED" in out
     assert "Self-attested (embedded key only)" in out
     assert "Does not prove Keel signed this artifact." in out
-    assert "Finding:   Permit decision ALLOW. Recorded action matched the permit." in out
+    assert (
+        "Finding:   Permit decision ALLOW. The closure names the same request as the permit." in out
+    )
     assert "✓ Permit decision signed by the issuing key (issuance-time)" in out
     # Next step is mechanical and points at the trust mode.
     assert "Re-run without --self-attested" in out
@@ -495,8 +497,8 @@ def test_tampered_decision_is_tampered_not_invalid() -> None:
 def test_authentic_evidence_of_violation() -> None:
     """Authenticity passes, but a violation claim is disproved.
 
-    Evidence must stay VERIFIED (the report is trustworthy) while the Finding
-    surfaces the violation. This is the case a naive authenticity->green hides.
+    The Evidence line must not say VERIFIED over a disproved claim, nor call
+    genuine evidence TAMPERED. The Finding says what happened.
     """
     report = _report(
         [
@@ -508,7 +510,8 @@ def test_authentic_evidence_of_violation() -> None:
         artifact={"kind": "export", "trust_source": "bundled Keel production trust root (test fixture)"},
     )
     out = render_human(report)
-    assert "Evidence:  VERIFIED" in out
+    assert "Evidence:  VIOLATION FOUND" in out
+    assert "VERIFIED" not in out
     assert "Finding:   ⚠ VIOLATION — dispatch occurred after the permit was revoked" in out
     assert "✗ VIOLATION: dispatch occurred AFTER revocation" in out
 
@@ -522,7 +525,7 @@ def test_partial_coverage_warns_and_suggests_upgrade() -> None:
         artifact={"kind": "export", "trust_source": "bundled Keel production trust root (test fixture)"},
     )
     out = render_human(report)
-    assert "Evidence:  VERIFIED — partial coverage ⚠" in out
+    assert "Evidence:  INCOMPLETE — partial coverage ⚠" in out
     assert "Upgrade keel-verifier" in out
 
 

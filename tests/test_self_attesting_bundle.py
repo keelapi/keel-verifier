@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 import keel_verifier.verifier as verifier_module
+from conftest import add_envelope
 from keel_verifier.verifier import (
     _bundle_canonical_json_bytes,
     _canonical_json_bytes,
@@ -438,7 +439,8 @@ def test_quota_reservation_linkage_signed_unsigned_conflict_is_disproved(
     report = verify_export_structured(_export_args(path, trusted_key=bundle_public_key))
     claim = _claim(report, "quota.reservation_linkage.v1")
 
-    assert report.ok is True
+    # The pack does not require the claim, but the evidence contradicts itself.
+    assert (report.ok, report.exit_code) == (False, 1)
     assert claim["verdict"] == "disproved"
     assert claim["reason_code"] == "RESERVATION_LINKAGE_SIGNED_UNSIGNED_CONFLICT"
 
@@ -532,7 +534,8 @@ def test_budget_partition_ledger_negative_cap_is_disproved(tmp_path: Path) -> No
     report = verify_export_structured(_export_args(path, trusted_key=public_key))
     claim = _claim(report, "budget.partition_ledger.v1")
 
-    assert report.ok is True
+    # The pack does not require the claim, but the evidence contradicts itself.
+    assert (report.ok, report.exit_code) == (False, 1)
     assert claim["verdict"] == "disproved"
     assert claim["reason_code"] == "BUDGET_PARTITION_LEDGER_CAP_EVENT_INVALID"
 
@@ -643,11 +646,11 @@ def test_checkpoint_command_verifies_self_attesting_checkpoint_bundle(tmp_path: 
     chain_heads = {
         "project:11111111-1111-4111-8111-111111111111": {
             "sequence_number": 1,
-            "last_record_hash": "abc",
+            "last_record_hash": "a" * 64,
         }
     }
     composite = "sha256:" + hashlib.sha256(
-        b"project:11111111-1111-4111-8111-111111111111:1:abc"
+        b"project:11111111-1111-4111-8111-111111111111:1:" + b"a" * 64
     ).hexdigest()
     checkpoint = {
         "checkpoint_id": "44444444-4444-4444-8444-444444444444",
@@ -707,8 +710,13 @@ def test_legacy_split_file_export_still_verifies_with_warning(
     args.manifest = str(manifest_path)
     args.expected_public_key = "ed25519:" + public_key
 
+    # From before envelopes: good, but nothing signs what the manifest says.
     assert cmd_export(args) == 0
-
     captured = capsys.readouterr()
     assert "legacy split-file export input is deprecated" in captured.err
-    assert "VERIFIED" in captured.out
+    assert "contents only; manifest details not authenticated" in captured.out
+
+    _write(manifest_path, add_envelope(manifest, private_key))
+    assert cmd_export(args) == 0
+    signed = capsys.readouterr().out
+    assert "VERIFIED" in signed and "not authenticated" not in signed

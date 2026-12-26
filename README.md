@@ -70,7 +70,7 @@ the embedded key to equal it. A bundle signed by any other key exits non-zero:
 `BUNDLE_SIGNER_UNTRUSTED` when the trust root has no matching key, and
 `BUNDLE_SIGNER_KEY_MISMATCH` when the key id names a trusted key but the
 embedded key differs. Bundles from a non-production Keel instance need
-`--key-manifest` or `--trust-root`; `--self-attested` checks internal
+`--trust-root`; `--self-attested` checks internal
 consistency only and reports itself as such.
 
 ```bash
@@ -125,7 +125,7 @@ remain advanced representations; they are not the default customer view.
 | Verify closure records | `keel-verify export export.json manifest.json --walk-events --verify-closure` |
 | Verify a checkpoint | `keel-verify checkpoint checkpoint.json` |
 | Verify a voice-session attestation artifact | `python -m keel_verifier voice_session_export.json` |
-| Verify a registered claim | `keel-verify claim delegation_denied_correctly --evidence-file evidence.json` |
+| Verify a registered claim | `keel-verify claim delegation_denied_correctly --evidence-file export.json --manifest manifest.json` |
 | Refresh cached trust roots | `keel-verify refresh-keys` |
 | Verify the installed wheel | `keel-verify self-check` |
 | Diagnose the local installation | `keel-verify doctor` |
@@ -136,32 +136,69 @@ remain advanced representations; they are not the default customer view.
 
 `keel-verify doctor` checks the installed package, Python runtime, local trust material,
 and required tools without verification or network access. Add `--check-network` to opt
-in to endpoint reachability checks, and use `--json` for automation.
+in to endpoint reachability checks, and use `--json` for automation. For a wheel
+install it also compares every installed file of the package with the hash recorded at
+install time, and reports a changed, missing or added file as a problem. That finds
+accidental damage and simple edits. It cannot vouch for the tool against someone who
+can rewrite both the package and its record: to check that, compare the wheel with the
+signed release.
 
 `keel-verify monitor` fetches the public checkpoint-consistency surface once by default
 and records state in `~/.keel-verifier/checkpoint-monitor-state.json`. Use `--pin-file`
 to compare against a customer-pinned checkpoint root, `--require-rekor` to require Rekor
 material, or `--cycles` and `--interval` for repeated checks. This command uses the
-network; normal artifact verification does not.
+network; normal artifact verification does not. It reads the log page by page to its end
+at one tree size. Exit `0` means the whole log was read and is consistent, `1` means it
+is not consistent or is empty, and `2` (`NOT CHECKED`) means the log could not be read,
+which says nothing about the log itself.
 
 `keel-verify render` accepts a `verifier_output.v3.0` JSON document and renders `json`,
 `tree`, `graph`, or `html`. Rendering does not re-verify the evidence; verify first and
 render the resulting structured output.
 
-Every command provides command-specific usage with `--help`. Exit code `0` means the
-requested verification or diagnostic completed successfully, `1` means verification or
-a requested fail-closed diagnostic failed, and `2` means invalid CLI usage.
+Every command provides command-specific usage with `--help`. See
+[Exit codes](#exit-codes) for what `0`, `1` and `2` mean.
 
 ## What It Verifies
 
 `keel-verify export` verifies a signed compliance export in four layers:
 
 1. The export bytes match the signed manifest `content_hash`.
-2. The manifest Ed25519 signature verifies against a trusted key.
+2. The manifest's Ed25519 signatures verify against a trusted key. `signature` covers the
+   `content_hash`, so the export's bytes. When the manifest carries `envelope_signature`,
+   that signature covers the manifest's other fields (project, export id, record count,
+   dates, labels, list of claims) and must verify too, and so must the `purpose` it states.
 3. Workflow evidence siblings and incident bundle workflow files are verified when present.
-4. Optional chain-walking checks verify bundled chain entries and closure records.
+4. Optional chain-walking checks verify bundled chain entries and closure records, in
+   single-file bundles as well as split exports.
 
-`keel-verify checkpoint` verifies integrity checkpoint JSON artifacts: the `chain_heads` composite hash, the Ed25519 checkpoint signature, and an embedded RFC 3161 timestamp MessageImprint when present.
+An older export whose manifest has no `envelope_signature` is still read. The report says
+that the manifest's own fields are not signed, the project in it counts only if the signed
+export names the same one, and evidence in the signed export is checked even when the
+manifest does not list it. `--require-signed-details` refuses such an export.
+
+A manifest, checkpoint, key list, single-file bundle, scope-state file, workflow evidence
+or step-up list with `signature_message: "dsse-digest-v1"` is signed over DSSE framing that
+names the kind of document, so its signature cannot be used for another kind. Without the
+field the older message applies. Any other value is refused.
+
+Two formats of that signature are read. `keel.compliance_export.envelope.v1` covers a fixed
+list of fields. `keel.export_manifest.envelope.v2`, used by Permit proof packs and native
+action evidence, covers every field, so nothing can be added either. A JSON export can also
+carry a `manifest_commitment`: a statement, inside the signed export, that its manifest is
+signed, in which format, and which export it describes. When it is there, a manifest that is
+unsigned, signed in another format or about another export fails
+(`MANIFEST_COMMITMENT_MISMATCH`), with `--allow-unsigned` too. CSV, JSON Lines and ZIP
+exports have no place for that statement; use `--require-signed-details` for them. A format
+this version does not read is reported as not checked, never as tampering.
+
+`VERIFIED` and exit code `0` mean the same in the report, `--json` and `--raw`: no claim
+was disproved, every check you asked for ran, and the signing key is not one Keel
+withdrew. A check that does not apply to the input fails the command instead of being
+skipped. JSON in which an object repeats a member name is refused, because two readers can
+take different values from it.
+
+`keel-verify checkpoint` verifies integrity checkpoint JSON artifacts: the `chain_heads` composite hash, the Ed25519 checkpoint signature, and an embedded RFC 3161 timestamp when present. The signature of a bare checkpoint covers its composite hash only, so its id, dates and timestamp request details are printed as `(not signed)`. A timestamp whose certificate chain fails against its named authority, or against your `--tsa-ca-bundle`, fails the checkpoint. A chain that could not be judged, for example because the bundled revocation lists are too old, is shown as `NOT VALIDATED` and does not.
 
 `keel-verify claim` adjudicates pack-pinned evidence packs against the verifier's claim registry — see [Claim Verification](#claim-verification-pack-pinned-semantics) below.
 
@@ -286,6 +323,9 @@ keel-verify export export.json manifest.json \
   --key-manifest key_manifest.json --offline --walk-events --verify-closure
 ```
 
+`key_manifest.json` comes with the evidence, so it is used only if a key in the
+built-in trust root signed it. An unsigned list is refused.
+
 The explicit flag form is also supported:
 
 ```bash
@@ -293,31 +333,71 @@ keel-verify export --export-file export.json --manifest manifest.json \
   --key-manifest key_manifest.json --offline --walk-events --verify-closure
 ```
 
-The signed key manifest must authenticate under the bundled or independently
-pinned trust root. For a non-production instance, add
-`--trust-root instance-root.json`, where the local JSON key manifest pins the
-instance's export-signing public key obtained out of band. Do not create a trusted
-root from the evidence pack itself. A per-Permit `permit_audit_bundle` verifies
+For a non-production instance, add `--trust-root instance-root.json`: a local key
+list with the instance's export-signing public key, obtained out of band. It is
+used as given, so never pass a file from the evidence pack as `--trust-root`. A per-Permit `permit_audit_bundle` verifies
 its declared signature/decision claims; it is not a full audit export for chain
 or closure walking. Verification proves the supported signed evidence claims,
 not an external effect.
 
-Export manifests must be signed by default. Legacy unsigned manifests fail closed
-after the content-hash check. Use `--allow-unsigned` only for archaeology or
-local fixtures where content-hash consistency is useful but issuer authenticity
-is intentionally out of scope:
+The manifest carries two signatures. `signature` covers the bytes of `export.json`.
+`envelope_signature` covers the claim list, export id, project, time and record count.
+The verifier checks both:
+
+| `envelope_signature` | Result |
+| --- | --- |
+| Verifies | The claim list and identity are the ones Keel signed. |
+| Does not verify | Exit 1. A claim or identity field was added, removed or changed. |
+| Absent, and the signed export says it is a compliance export generated on or after 2026-12-25, or carries `manifest_commitment` | Exit 1. Keel signs the manifest of every such export, so the signature was removed. |
+| Absent (exports from before Keel signed it, and single-Permit and native action packs) | Exit 0 if the other checks pass. The output reads `VERIFIED (contents only; manifest details not authenticated)`, and JSON has `artifact.manifest_details.status: unauthenticated` and a line in `diagnostics`. Someone could have removed a claim from such a manifest to hide a failure. |
+
+Add `--require-signed-details` to refuse an export without that signature.
+
+The records are signed in every case. If they show a dispatch at or after a verified
+revocation of the same Permit, verification fails, whether or not the claim list asks for
+that check. This also holds for single-file bundles, which carry no claim list.
+
+Unsigned export manifests are refused by default. `--allow-unsigned` still checks
+the content hash, and the result is `INCOMPLETE` (exit 2), because nothing shows who
+made the export:
 
 ```bash
 keel-verify export export.json manifest.json --allow-unsigned
 ```
 
+A manifest carries two signatures. The first covers the export's contents. The second, `envelope_signature`, covers the
+manifest itself: project, export id, record count, times, filters and the list of required checks. It must verify when
+it is present. Older exports do not have it, and an export it was removed from looks the same, so without it the result
+says that only the contents were verified. Add `--require-signed-details` to fail instead. A bare checkpoint works the
+same way with `identity_signature`, which covers its id and times; a checkpoint bundle signs all of them.
+
 ## Chain Walking
 
 `--walk-events` parses `audit_export_bundle` files with `schema_version=2` and `include_chain_entries=true`.
 
-It groups entries by `chain_scope`, sorts by `sequence_number`, recomputes every `record_hash`, verifies `prev_hash` continuity inside the export window, and fails closed on unknown `chain_format_version` values.
+It groups entries by `chain_scope`, sorts by `sequence_number`, recomputes every `record_hash`, verifies `prev_hash` continuity inside the export window, and fails closed on unknown `chain_format_version` values. An entry that states no version is `v1`.
+
+Two record-hash versions are read, also in one chain where `v1` entries are followed by `v2` entries:
+
+- `v1` covers an event's selectors: ids, type, resource, outcome, severity, time and position. It does not cover the payload.
+- `v2` also covers the chain scope, the whole payload (`payload_digest`) and the other recorded columns (`metadata_digest`). When the entry says `payload_complete: true`, its payload must match the digest and name the same version, project and Permit. When it says `false`, the payload is partly shown or was erased: the chain is still checked, and the output counts those contents as not checked (`contents_not_checked`). Most of the other columns are not exported, so the digest shows that they were fixed, not what they are.
 
 It also walks `keel.governance_events/v1` exports. A filtered governance-events export discloses only the events that match its filter, so its records are not contiguous. When the signed payload carries a `scope_faithfulness` block, the walk also reads that block's `proof_bridge_records`. For each event the filter left out between two disclosed records, a bridge record carries the chain-hash preimage as selector metadata only: event id and type, resource type and id, outcome, severity, timestamp, sequence number, and previous and record hashes. The v1 record hash covers no payload content, so no payload is needed. Every bridge's hash is recomputed and every link is checked across records and bridges together, so an altered, missing, reordered, or forged bridge fails the walk. Bridges are reported as `proof_bridge_entries` and never count as disclosed records. An unbridged gap is still `WALK_PREV_HASH_DISCONTINUITY`.
+
+The walk does not see two things, and its output says so:
+
+- A changed event payload. The chain hashes cover each event's id, type, resource, outcome, severity, time and position. Payloads are covered only by the signature on the export.
+- Events missing from the end. An export that stops early still walks cleanly.
+
+To check the end, give an integrity checkpoint with `--checkpoint`. The checkpoint itself must verify under the same keys. The command exits 1 if the export stops before the checkpoint's last event, holds a different event at that position (`WALK_CHECKPOINT_MISMATCH`), or cannot be compared with it (`WALK_END_NOT_CONFIRMED`). Events added after the checkpoint was made are reported as newer than it.
+
+```bash
+keel-verify export export.json manifest.json --walk-events --checkpoint checkpoint.json
+```
+
+An export with a signed `scope_faithfulness` block states where it ends and is checked against its own checkpoint, so for it only a contradiction with the checkpoint fails the walk.
+
+`--walk-events` and `--verify-closure` work on a single-file evidence bundle as well as on an export with a manifest. If the file has no chain entries for the check, the command exits 1 and says that the check does not apply.
 
 Schema version 1 exports remain backward compatible. They can still be verified at the export-signature layer, but they do not contain chain entries to walk.
 
@@ -329,7 +409,7 @@ For `closure_v1`, it verifies the closure Ed25519 signature and cross-references
 
 For `closure_v2`, it also verifies `dispatch_request_digest_v1` against the permit's `binding_request_hash`, verifying that the dispatch-time request body is the one covered by the closure record.
 
-Closure verification uses public keys with purpose `permit_binding_signing`. Pass a manifest explicitly when needed:
+Closure verification uses public keys with purpose `permit_binding_signing`. Pass a signed manifest explicitly when needed:
 
 ```bash
 keel-verify export export.json manifest.json \
@@ -371,7 +451,7 @@ stable machine verdict; presentation labels never alter claims or exit status.
 An approved Work root keeps its original signed REVIEW decision. Verification requires the separately signed approval transition for that same root, project, request-bound Permit and designated approver; an unsigned `allow` projection cannot establish approval. Typed organization-role, team and approver-group eligibility is Keel’s signed authorization attestation for the immutable root requirement; the pack does not independently prove directory membership or the underlying approval quorum. Exact user and service-principal selectors also require the signed actor to match that user or dedicated approval credential. In ordinary audit exports, a signed Work authority-end event is checked as authority lifecycle evidence. It is counted separately from execution closures and never establishes provider execution or business completion. An export containing only authority-end events cannot satisfy a requested execution-closure claim.
 
 When a pack does not embed its signed public-key manifest, provide one with
-`--trust-root` (or the compatibility alias `--key-manifest`). Work evidence is
+`--key-manifest`, or pin a list you obtained from Keel yourself with `--trust-root`. Work evidence is
 scope-faithful through its declared cutoff. It does not claim to record every
 real-world event or prove payment settlement without the required evidence.
 
@@ -414,6 +494,14 @@ keel-verify step-up-evidence step-up-evidence.json
 keel-verify step-up-evidence step-up-evidence.json --require-attestation
 ```
 
+An export with a `step_up_export_statement` carries Keel's signed list of its step-ups: their ids,
+order and count. A missing, extra or reordered step-up then fails, and so does an export
+that lost the statement, because the signed credential status manifest (v2) says it is due.
+
+In an older export Keel did not sign the list. A step-up that the signed manifest names must
+be in the file, but the first line of the output says the list may be incomplete and JSON has
+`completeness.verdict: not_established`. The same step-up listed twice fails.
+
 Per step-up the verifier reports `step_up.assertion.v1` (the signature over
 the exact terms), `step_up.credential_status.v1` (Keel's signed record of whose
 key it is and that it was active) and `step_up.credential_attestation.v1`
@@ -439,16 +527,41 @@ v2.0.0 adds **pack-pinned semantic verification**: an evidence pack can declare 
 For `closure.dispatch_binding.v1`, streaming dispatch paths emit separate `provider.response.received` and `client.response.delivered` events as digest carriers; non-streaming dispatch paths emit `execution.completed` as the accepted digest carrier. Both shapes carry `provider_response_digest_v1` and `client_response_digest_v1` and are equivalently adjudicated by the verifier.
 
 ```bash
-keel-verify claim delegation_denied_correctly --evidence-file evidence.json
+keel-verify claim delegation_denied_correctly --evidence-file bundle.json
+keel-verify claim delegation_denied_correctly --evidence-file export.json --manifest manifest.json
 keel-verify claim permit.operator_approval.v1 path/to/pack/
 keel-verify claim permit.counter_signature.v1 path/to/pack/
 keel-verify claim permit.audit_attestation.v1 path/to/pack/
 ```
 
+`delegation_denied_correctly` recomputes the denial from the events in the file. Event
+hashes can be recomputed by anyone, so it is `supported` only for a signed evidence bundle
+or a signed export with its manifest. A bare file of events that agree with each other is
+`insufficient_evidence` (`EVIDENCE_NOT_AUTHENTICATED`, exit code `1`), and
+`internal_consistency` says whether they agree.
+
+Each event's contents are checked against the stored event hash. Two recipes are published
+for that hash, and the hash does not say which one made it. Since 2026-05-23 Keel also hashes
+`session_id` and `caller_event_id` (recipe `keel.governance_event.integrity_digest.v2`).
+Evidence that pins a recipe is read with that one, other evidence with both.
+`integrity_digest_recipe` names the one that matched. It is `null` for events with record hash
+v2, whose payload is checked under the record hash. `fields_not_covered` lists the two fields when
+the event states them and nothing checked covers them. If the record leaves out a hashed field,
+the answer is `insufficient_evidence` with the field names, not `disproved`.
+
 Claim output is JSON by default. `--json` is accepted for consistency with the
 export and checkpoint commands. Permit v2 slot-claim packs may be passed as a
 directory containing `export.json`, `manifest.json`, and `key_manifest.json`, or
 with explicit `--export-file`, `--manifest`, and `--key-manifest` flags.
+
+A pack's own `key_manifest.json` is used only when its signature verifies under the
+bundled trust root, or under the root you pin with `--trust-root`. An unsigned list
+inside a pack is left out, the output says so, and the keys come from the trust root.
+To use an unsigned list you obtained separately, name it with `--trust-root`.
+
+Naming the pack's own unsigned list with `--trust-root` is refused, also when the file
+was copied or renamed. For debugging, `--unauthenticated-key-list` reads any list and
+never exits 0.
 
 A pack carries two manifest blocks:
 
@@ -480,6 +593,15 @@ For a pinned pack, every claim the `claim_set` marks `required` must receive `su
 
 Checkpoint verification checks embedded RFC 3161 timestamp receipts by confirming
 the TSA MessageImprint matches the checkpoint `composite_hash`.
+
+Naming the right hash does not show who issued the token or when. Unless the token's
+signature, certificate chain and revocation status also validate against the bundled
+trust material, the output says `time not verified` and gives the token's own time only
+as a claim. In JSON, `tsa.imprint_verified` and `tsa.time_verified` report the two checks
+apart, also per entry of `tsa_receipts`; `verified` is true only when both hold.
+
+A checkpoint's `signature` covers `composite_hash`. Its `checkpoint_id` and `computed_at` are
+signed only when it also has an `identity_signature`; otherwise they are marked `(not signed)`.
 
 For strict TSA chain gating, require the bundled DigiCert/GlobalSign trust
 bundle to validate the receipt at its RFC 3161 `genTime`:
@@ -537,25 +659,33 @@ Trust sources, strongest first:
 | Mode | Flags | Notes |
 | --- | --- | --- |
 | Pinned key | `--expected-public-key ed25519:...` or `--public-key ed25519:...` | Strongest when obtained out-of-band. |
-| Key manifest | `--key-manifest keys.json` | Supports key rotation and active windows. |
-| Key manifest URL | `--key-manifest-url URL` | Explicit network fetch. |
+| Your own trust root | `--trust-root root.json` | Replaces the built-in trust root for this run. Used as given: obtain it from Keel, never from the evidence. |
+| Signed key manifest | `--key-manifest keys.json` | Must be signed by a key the trust root holds. May come with the evidence. |
+| Signed key manifest URL | `--key-manifest-url URL` | Same rule. Explicit network fetch. |
 | Cached manifest | none (set up via `keel-verify refresh-keys`) | Default once cache exists. Lives at `~/.keel-verifier/trust-root.json`. |
 | Bundled trust root | none | Always-present floor. No phone-home. |
 | Self-attested | `--self-attested` | Development/sample mode only. Does not prove Keel signed the artifact. |
+| Unauthenticated key list | `--unauthenticated-key-list keys.json` | Debugging only. Nothing vouches for the list, so the result is never `VERIFIED` and the exit code is never 0. |
 
 `--public-key-url` is also supported for checkpoint verification against the single live checkpoint public-key endpoint.
 
-When no flag is passed, the verifier resolves the trust root in this order: explicit `--key-manifest[-url]` → cached `~/.keel-verifier/trust-root.json` (if present) → wheel-bundled `data/trust_root.json`.
+When no flag is passed, the verifier resolves the trust root in this order: cached `~/.keel-verifier/trust-root.json` (if present) → wheel-bundled `data/trust_root.json`.
 
-A key the manifest marks `revoked` or `compromised` is refused for every artifact type. A Permit signing key still verifies what it signed inside its validity window before that time. An export, checkpoint or scope-state key is refused once it is marked, whatever time the artifact claims. A key given directly with `--public-key` or `--expected-public-key` has no manifest entry, so no status is checked for it.
+A key the manifest marks `revoked` or `compromised` is refused for every artifact type. An export, checkpoint or scope-state key is refused once it is marked, whatever time the artifact claims: whoever holds a stolen key can write any date. A date or reason of compromise counts even where `status` says something else, and so does a revocation whose reason is compromise. A Permit signing key still verifies what it signed inside its validity window before a revocation.
+
+Every key is also refused outside its `valid_from`/`valid_to` window, when it is `retired` with no end date, when the manifest gives it a status the verifier does not know, and when a date cannot be read or the signing time is in the future. A record signed while its key was valid still verifies after the key is retired. Offline collection receipts carry no time, so only a revoked or compromised key is refused for them.
+
+The withdrawals in the bundled trust root also apply to a manifest you supply and to a key given with `--public-key` or `--expected-public-key`, so an older copy of the key list does not bring a withdrawn key back. A cached trust root older than the bundled one is not used.
 
 ### Refreshing trust roots after key rotation
 
-The wheel ships a snapshot of the trust root from build time. After a key rotation, a wheel published before the rotation will not verify post-rotation artifacts out of the box. Three resolutions:
+The wheel ships a snapshot of the trust root from build time. After a key rotation, a wheel published before the rotation will not verify post-rotation artifacts out of the box. Two resolutions:
 
-1. `pip install --upgrade keel-verifier` — pulls the latest bundled snapshot.
-2. `keel-verify refresh-keys` — fetches a fresh manifest from any trust-root channel and caches it at `~/.keel-verifier/trust-root.json`. The verifier prefers the cache over the bundled snapshot on subsequent runs.
-3. Pin a manifest at audit time: download the manifest alongside the artifact, pass it explicitly with `--key-manifest <archived-file>`.
+1. `pip install --upgrade keel-verifier` — installs the release that carries the new keys.
+2. `keel-verify refresh-keys` — fetches a manifest from any trust-root channel and caches it at `~/.keel-verifier/trust-root.json`. The verifier prefers the cache over the bundled snapshot, unless the cached manifest is the older of the two.
+3. Pin a manifest at audit time: download it from Keel, archive it, and pass it with `--trust-root <archived-file>`.
+
+After a rotation Keel signs the list with both the previous and the current key. A verifier that knows either one accepts it, as long as that key is not revoked or compromised. A list signed only by a key your release does not know is refused, with a message to install the new release. So is a manifest older than the one already held. A refused list leaves the cache unchanged.
 
 `refresh-keys` flags:
 
@@ -571,17 +701,34 @@ keel-verify refresh-keys --source github  # only try the GitHub mirror
 keel-verify export export.json manifest.json
 keel-verify export export.json manifest.json --walk-events
 keel-verify export export.json manifest.json --walk-events --verify-closure
+keel-verify export export.json manifest.json --walk-events --checkpoint checkpoint.json
 keel-verify export export.json manifest.json --allow-unsigned
 keel-verify checkpoint checkpoint.json
-keel-verify claim delegation_denied_correctly --evidence-file evidence.json
-keel-verify claim delegation_denied_correctly --evidence-file evidence.json --json
+keel-verify claim delegation_denied_correctly --evidence-file export.json --manifest manifest.json
+keel-verify claim delegation_denied_correctly --evidence-file evidence_bundle.json --json
+keel-verify export export.json manifest.json --require-signed-details
 keel-verify refresh-keys
 keel-verify refresh-keys --source github
 python -m keel_verifier sample/export.json --self-attested
 python -m keel_verifier sample/export.json --json --self-attested
 ```
 
-Exit code `0` means verified. Exit code `1` means verification failed. Exit code `2` means bad usage.
+### Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Verified. Where part of an older artifact is not signed, the headline names that part. |
+| `1` | Refused: a check failed, or evidence that a required check needs is missing. |
+| `2` | `INCOMPLETE`: nothing was found false, but something is not proven. Also used for invalid command-line usage. |
+
+Exit `2` from `export` or `checkpoint` names its reason:
+
+- `MANIFEST_SIGNATURE_MISSING`: the manifest is unsigned and `--allow-unsigned` was given.
+- `KEY_LIST_UNAUTHENTICATED`: `--unauthenticated-key-list` was given.
+
+`--raw`, `--json` and the normal output always give the same exit code. A script that treats
+any non-zero code as a failure stays safe. `--self-attested` still exits `0`: it checks only
+that the file agrees with itself, and the output says so.
 
 ## Network Behavior
 
@@ -597,10 +744,8 @@ There is no telemetry.
 ## Library Use
 
 ```python
-import json
-from pathlib import Path
-
 from keel_verifier import (
+    authenticate_claim_evidence,
     verify,
     verify_delegation_denied_correctly,
 )
@@ -609,8 +754,12 @@ result = verify("sample/export.json", self_attested=True)
 if not result.ok:
     raise SystemExit(result.error)
 
-evidence = json.loads(Path("evidence.json").read_text())
-claim = verify_delegation_denied_correctly(evidence, include_semantics=True)
+evidence, error = authenticate_claim_evidence("export.json", manifest="manifest.json")
+if error:
+    raise SystemExit(error)
+claim = verify_delegation_denied_correctly(
+    evidence, include_semantics=True, evidence_authenticated=True
+)
 if claim["status"] != "supported":
     raise SystemExit(claim)
 ```
@@ -907,3 +1056,7 @@ payload. It must be online, for authorization, and name the Permit's own binding
 as its authority. The verified Permit view shows it under the Mode line. A binding
 from v1 to v9 has no block, and its view says "Online binding verified. Decision
 context was not recorded."; nothing is inferred.
+
+Binding v11 has the same fields and may set `decision_context` to null, which gives the
+same view as no block. It adds `replay_receipt_due`, always `true`: Keel signs that it
+recorded the decision with a replay receipt. The verifier does not look for the receipt.

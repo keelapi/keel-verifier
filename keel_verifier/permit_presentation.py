@@ -593,7 +593,7 @@ def render_evidence_contract(
     verdict = artifact["evidence_verdict"]
     lines = [
         f"{presentation.get('acronym', 'AI-P')} · {presentation['customer_title']}",
-        f"{verdict} · {artifact['evidence_trust']}",
+        f"{verdict} · {artifact.get('evidence_trust') or 'trust not established'}",
     ]
     decision = result.get("decision") or {}
     facts = summary.get("authorization_facts") or {}
@@ -769,6 +769,10 @@ def render_evidence_contract(
                 # own result sentence; it is not a transaction-bound review-sheet signature.
                 lines.append(
                     f"  {review_key['status']} · {review_key['provenance']} · {key_votes} approver(s)"
+                )
+                lines.extend(
+                    f"  {sentence} · Attested by Keel"
+                    for sentence in review_key.get("registration", [])
                 )
             other_signatures = credential.get("signatures", 0) - key_votes
             if not key_votes or other_signatures > 0:
@@ -1154,11 +1158,16 @@ def _plain_verification(verification: Any) -> list[str]:
     out = []
     if "security_key" in checks:
         key = verification.get("security_key")
-        if not isinstance(key, Mapping) or set(key) - {"authenticator_class"} or key.get(
+        if not isinstance(key, Mapping) or set(key) - {"authenticator_class", "registration"} or key.get(
             "authenticator_class", "hardware_attested"
         ) != "hardware_attested":
             raise _Untranslatable
-        out.append("hardware security key")
+        if "registration" not in key:
+            out.append("hardware security key")
+        elif key["registration"] == "account":
+            out.append("hardware security key registered to the Keel account or through the company's sign-in")
+        else:
+            raise _Untranslatable
     if "idp_level" in checks:
         level = verification.get("idp_level")
         acr = level.get("accepted_acr") if isinstance(level, Mapping) else None

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import json
 import re
 from dataclasses import dataclass
 from typing import Any, Mapping
@@ -18,6 +17,8 @@ from typing import Any, Mapping
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519
+
+from keel_verifier import strict_json
 
 
 CO_SIGNATURE_VERIFIED = "CO_SIGNATURE_VERIFIED"
@@ -301,7 +302,7 @@ def verify_protocol(
 
     try:
         client_data_bytes = _decode_base64url(assertion.get("client_data_json"))
-        client_data = json.loads(client_data_bytes.decode("utf-8", errors="strict"))
+        client_data = strict_json.loads(client_data_bytes.decode("utf-8", errors="strict"))
         if (
             not isinstance(client_data, dict)
             or not isinstance(client_data.get("type"), str)

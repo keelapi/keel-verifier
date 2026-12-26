@@ -30,7 +30,9 @@ Pre-flight:
   `permit.operator_approval.v1`, `permit.counter_signature.v1`, and
   `permit.audit_attestation.v1` semantics hashes still match keel-api main,
   and run the permit v2 slot-signature corpus before tagging.
-- Confirm CI is green on `main`.
+- Confirm CI is green on `main`. The tagged commit must be on `main`: the release
+  workflow refuses any other commit, and runs Ruff and the full test suite itself
+  before the job that can sign and publish starts.
 - Run
   `python scripts/check_historical_compatibility_corpus.py --run`; the release
   workflow repeats this gate and fails if a required artifact or executable
@@ -50,6 +52,8 @@ keyless signing via GitHub Actions OIDC, with Rekor transparency-log inclusion.
 The tag push triggers `.github/workflows/release.yml` automatically for tags matching
 `v*.*.*`. The workflow:
 
+0. Stops unless the tagged commit is on `main` and Ruff and the full test suite pass.
+   Merge first, then tag.
 1. Generates `keel_verifier/_release_manifest.json`.
 2. Builds the wheel and source distribution.
 3. Generates `sbom.cyclonedx.json` from the release Python environment.
@@ -57,8 +61,15 @@ The tag push triggers `.github/workflows/release.yml` automatically for tags mat
    signing.
 5. Attests the CycloneDX SBOM against the wheel.
 6. Uploads all release artifacts to the GitHub Release.
-7. Downloads the GitHub Release wheel and source distribution and publishes those exact
-   files to PyPI through Trusted Publishing.
+7. Downloads the GitHub Release wheel and source distribution with their Sigstore
+   bundles, checks them against the digests of the build, checks that this repository's
+   release workflow signed each one for this tag, and publishes only the files that pass
+   to PyPI through Trusted Publishing.
+
+The steps run in separate jobs. The jobs that install Python packages can neither sign
+nor publish. The jobs that sign install only cosign, whose installer checks its own
+download. Each job reports the SHA-256 digests of its files as an output, and every
+later job checks the files it receives against them.
 
 PyPI Trusted Publishing must be configured for this repository and workflow on
 `pypi.org` before step 7 can succeed. Until that PyPI-side setup is active, the
@@ -69,8 +80,14 @@ Fallback PyPI publication, only until Trusted Publishing is active, must upload 
 artifacts already built by GitHub Actions:
 
 ```bash
-gh release download v<VERSION> --pattern '*.whl' --pattern '*.tar.gz' -D dist/
-python -m twine upload dist/*
+gh release download v<VERSION> --pattern '*.whl' --pattern '*.tar.gz' --pattern '*.sigstore' -D downloaded/
+cd downloaded
+for FILE in *.whl *.tar.gz; do
+  cosign verify-blob --bundle "$FILE.sigstore" \
+    --certificate-identity "https://github.com/keelapi/keel-verifier/.github/workflows/release.yml@refs/tags/v<VERSION>" \
+    --certificate-oidc-issuer "https://token.actions.githubusercontent.com" "$FILE" || exit 1
+done
+python -m twine upload *.whl *.tar.gz
 ```
 
 Do not run `python -m build` for fallback publication. Rebuilding locally can publish
@@ -88,8 +105,14 @@ builds:
   `ece7cb06caefa5fff74198d8649806c4678c61a1`
 - Release Python: `3.12`
 - Build backend: `setuptools.build_meta` from `pyproject.toml`
-- Build backend requirement: `setuptools>=68`
-- Release tools installed in CI: `build`, `twine`, `cyclonedx-bom`
+- Build backend requirement: `setuptools>=68`; the release uses the locked version,
+  without build isolation
+- Python packages installed in CI: exactly those in `requirements-release.txt`, by hash.
+  After changing `requirements.txt` or `requirements-release.in`, regenerate it with the
+  command at the top of `requirements-release.in`, and review the difference
+- Artifact actions: `actions/upload-artifact` v7.0.1, pinned to commit
+  `043fb46d1a93c77aae656e7c1c64a875d1fc6a0a`, and `actions/download-artifact` v8.0.1,
+  pinned to commit `3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c`
 - Cosign installer: `sigstore/cosign-installer` v3, pinned to commit
   `398d4b0eeef1380460a10c8013a76f728fb906ac`
 - Release upload: `softprops/action-gh-release` v2, pinned to commit
@@ -108,6 +131,38 @@ review; a commit cannot. To update an action pinned from a tag, resolve the tag 
 `pypa/gh-action-pypi-publish@release/v1`, use
 `gh api repos/<owner>/<repo>/git/ref/heads/<branch>` and take `object.sha`. Then
 replace both the SHA and the comment.
+
+## Repository settings
+
+The workflow file comes from the tagged commit. Its checks stop mistakes, not someone who
+can push a commit and a tag: they can change the file. These settings are the control, and
+only a repository administrator can make them.
+
+1. GitHub, Settings, Rules, Rulesets, New tag ruleset. Name `release tags`, enforcement
+   Active, target tags matching `v*`. Turn on Restrict creations, Restrict updates and
+   Restrict deletions. In the bypass list put only the person who releases, with no GitHub
+   App, deploy key or role.
+2. GitHub, Settings, Environments, `pypi`. Add a required reviewer. Turn off "Allow
+   administrators to bypass configured protection rules". Under Deployment branches and
+   tags choose Selected branches and tags and add one tag rule, `v*`. Leave "Prevent
+   self-review" off while one person both tags and approves, or nobody can approve.
+3. PyPI, project keel-verifier, Settings, Publishing. The trusted publisher must name owner
+   `keelapi`, repository `keel-verifier`, workflow `release.yml` and environment `pypi`.
+   Remove a publisher that names no environment: it would accept a job that skips step 2.
+   Remove API tokens that are no longer used.
+
+Check the GitHub part, without changing anything:
+
+```bash
+gh api repos/keelapi/keel-verifier/rulesets --jq '.[] | [.name, .target, .enforcement]'
+```
+
+```bash
+gh api repos/keelapi/keel-verifier/environments/pypi --jq '.protection_rules, .deployment_branch_policy'
+```
+
+The first must list an active tag ruleset, the second a `required_reviewers` rule and a
+branch policy. The release workflow prints a warning while no ruleset covers the tag.
 
 ## Verifying a Keel verifier release
 

@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import as_trust_root
 from keel_verifier import verifier
 from keel_verifier.permit_exact_v2 import adjudicate_permit_exact_v2_body
 from test_bundle_outer_signer_pinning import _args
@@ -244,11 +245,11 @@ def test_review_denial_never_reads_as_dispatch_authority(event_type, status):
 def _verify_fixture(name: str):
     path = FIXTURES / f"{name}.v4.json"
     trust = FIXTURES / "trust_keys.json"
-    report = verifier.verify_export_structured(_args(path, key_manifest=trust))
+    report = verifier.verify_export_structured(_args(path, trust_root=trust))
     body = json.loads(path.read_text())["body"]
     decision_claim = next(c for c in report.claims if c.name == "permit.decision.v1")
     _, summary = verifier._adjudicate_permit_exact_v2(
-        body=body, decision_claim=decision_claim, key_manifest_source=str(trust),
+        body=body, decision_claim=decision_claim, key_manifest_source=as_trust_root(trust),
     )
     return body, report, summary
 

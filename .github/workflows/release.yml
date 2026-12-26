@@ -5,19 +5,82 @@ on:
     tags:
       - "v*.*.*"
 
+# Each job asks for what it needs. A job that can sign (id-token) installs
+# nothing but cosign, and a job that installs packages can neither sign nor
+# publish. Files pass between jobs as artifacts, and every job checks them
+# against the digests the producing job reported as an output.
 permissions:
-  id-token: write
-  contents: write
-  attestations: write
+  contents: read
 
 jobs:
+  verify:
+    name: Tagged commit is on main and passes the tests
+    runs-on: ubuntu-latest
+    # Nothing here can publish: the release job holds the write permissions.
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: keel-verifier
+    env:
+      KEEL_TSA_REQUIRE_OPENSSL3: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: keel-verifier
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require the tagged commit to be on main
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          COMMIT="$(git rev-parse "HEAD^{commit}")"
+          if ! git merge-base --is-ancestor "${COMMIT}" refs/remotes/origin/main; then
+            echo "${GITHUB_REF_NAME} points at ${COMMIT}, which is not on main" >&2
+            exit 1
+          fi
+          if [ "${GITHUB_REF_PROTECTED}" != "true" ]; then
+            echo "::warning::No ruleset protects this tag. See RELEASING.md, Repository settings."
+          fi
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: keelapi/keel-permit
+          path: keel-permit
+          persist-credentials: false
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install -e ".[dev]"
+          echo "KEEL_OPENSSL_BIN=$(command -v openssl)" >> "${GITHUB_ENV}"
+
+      - name: Run Ruff
+        run: ruff check .
+
+      - name: Run pytest
+        run: pytest -q
+
   release:
+    needs: verify
     name: Build and sign release artifacts
     runs-on: ubuntu-latest
+    # This job builds; the sign job below signs.
+    permissions:
+      contents: read
+    outputs:
+      digests: ${{ steps.collect.outputs.digests }}
+      python-version: ${{ steps.collect.outputs.python-version }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Validate release tag metadata
         run: >-
@@ -33,6 +96,7 @@ jobs:
           repository: keelapi/keel-permit
           path: keel-permit
           ref: v1.24.0
+          persist-credentials: false
 
       - name: Verify released Permit commit
         run: >-
@@ -70,14 +134,12 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
-          cache: pip
-          cache-dependency-path: requirements.txt
 
+      # Exact versions and hashes; no cache, which other workflows can write.
       - name: Install release dependencies
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install --upgrade build twine cyclonedx-bom
-          python -m pip install -e ".[dev]"
+          python -m pip install --require-hashes --only-binary=:all: -r requirements-release.txt
+          python -m pip install --no-deps --no-build-isolation -e .
 
       - name: Gate GitHub trust-root publication
         run: python scripts/check_release_trust_root.py --source github
@@ -98,7 +160,7 @@ jobs:
         run: python scripts/generate_release_manifest.py embedded --tag "${GITHUB_REF_NAME}"
 
       - name: Build wheel and source distribution
-        run: python -m build
+        run: python -m build --no-isolation
 
       - name: Check distributions
         run: python -m twine check dist/*
@@ -106,14 +168,53 @@ jobs:
       - name: Generate CycloneDX SBOM
         run: cyclonedx-py environment --output-format JSON --output-file sbom.cyclonedx.json
 
+      - name: Collect the build and its digests
+        id: collect
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p build/dist
+          cp "dist/keel_verifier-${VERSION}-py3-none-any.whl" "dist/keel_verifier-${VERSION}.tar.gz" build/dist/
+          cp sbom.cyclonedx.json keel_verifier/_release_manifest.json build/
+          DIGESTS="$(cd build && find . -type f -print0 | sort -z | xargs -0 sha256sum | base64 | tr -d '\n')"
+          echo "digests=${DIGESTS}" >> "${GITHUB_OUTPUT}"
+          echo "python-version=$(python -c 'import platform; print(platform.python_version())')" >> "${GITHUB_OUTPUT}"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: build
+          path: build/
+          if-no-files-found: error
+
+  sign:
+    name: Sign the distributions
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    outputs:
+      digests: ${{ steps.collect.outputs.digests }}
+      cosign-version: ${{ steps.collect.outputs.cosign-version }}
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: build
+          path: build
+
+      - name: Check the build files against the digests of the release job
+        env:
+          DIGESTS: ${{ needs.release.outputs.digests }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${DIGESTS}" | base64 -d > build.sha256
+          cd build
+          sha256sum --check --strict ../build.sha256
+          diff <(find . -type f | sort) <(cut -c67- ../build.sha256 | sort)
+
       - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
 
-      - name: Capture cosign version
-        run: |
-          COSIGN_VERSION="$(
-            cosign version --json | python -c 'import json, sys; data = json.load(sys.stdin); print(data.get("gitVersion") or data.get("GitVersion") or data.get("version") or "unknown")'
-          )"
-          echo "COSIGN_VERSION=${COSIGN_VERSION}" >> "${GITHUB_ENV}"
+      - name: Create the signatures directory
+        run: mkdir signatures
 
       - name: Sign wheel and source distribution
         run: |
@@ -125,8 +226,8 @@ jobs:
           # flag, cosign emits the legacy bundle format (base64Signature +
           # cert + rekorBundle) that sigstore-python cannot parse, breaking
           # `keel-verify self-check` against released artifacts.
-          cosign sign-blob --yes --new-bundle-format --bundle "dist/${WHEEL}.sigstore" "dist/${WHEEL}"
-          cosign sign-blob --yes --new-bundle-format --bundle "dist/${SDIST}.sigstore" "dist/${SDIST}"
+          cosign sign-blob --yes --new-bundle-format --bundle "signatures/${WHEEL}.sigstore" "build/dist/${WHEEL}"
+          cosign sign-blob --yes --new-bundle-format --bundle "signatures/${SDIST}.sigstore" "build/dist/${SDIST}"
 
       - name: Attest CycloneDX SBOM against wheel
         run: |
@@ -134,23 +235,224 @@ jobs:
           WHEEL="keel_verifier-${VERSION}-py3-none-any.whl"
           cosign attest-blob \
             --yes \
-            --predicate sbom.cyclonedx.json \
+            --predicate build/sbom.cyclonedx.json \
             --type cyclonedx \
-            --bundle "dist/keel_verifier-${VERSION}-sbom.intoto.jsonl" \
-            "dist/${WHEEL}"
+            --bundle "signatures/keel_verifier-${VERSION}-sbom.intoto.jsonl" \
+            "build/dist/${WHEEL}"
+
+      - name: Collect the signatures and their digests
+        id: collect
+        run: |
+          set -euo pipefail
+          DIGESTS="$(cd signatures && find . -type f -print0 | sort -z | xargs -0 sha256sum | base64 | tr -d '\n')"
+          echo "digests=${DIGESTS}" >> "${GITHUB_OUTPUT}"
+          echo "cosign-version=$(cosign version --json | jq -er '.gitVersion')" >> "${GITHUB_OUTPUT}"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: signatures
+          path: signatures/
+          if-no-files-found: error
+
+  manifest:
+    name: Generate and timestamp the release manifest
+    needs: [release, sign]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      digests: ${{ steps.collect.outputs.digests }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+
+      - name: Install release dependencies
+        run: >-
+          python -m pip install --require-hashes --only-binary=:all: -r requirements-release.txt
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: build
+          path: build
+
+      - name: Check the build files against the digests of the release job
+        env:
+          DIGESTS: ${{ needs.release.outputs.digests }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${DIGESTS}" | base64 -d > build.sha256
+          cd build
+          sha256sum --check --strict ../build.sha256
+          diff <(find . -type f | sort) <(cut -c67- ../build.sha256 | sort)
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: signatures
+          path: signatures
+
+      - name: Check the signatures files against the digests of the sign job
+        env:
+          DIGESTS: ${{ needs.sign.outputs.digests }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${DIGESTS}" | base64 -d > signatures.sha256
+          cd signatures
+          sha256sum --check --strict ../signatures.sha256
+          diff <(find . -type f | sort) <(cut -c67- ../signatures.sha256 | sort)
 
       - name: Generate release manifest
+        env:
+          PYTHON_VERSION: ${{ needs.release.outputs.python-version }}
+          COSIGN_VERSION: ${{ needs.sign.outputs.cosign-version }}
         run: |
+          set -euo pipefail
+          mkdir -p dist manifest
+          cp build/dist/* signatures/* dist/
+          cp build/sbom.cyclonedx.json .
+          cp build/_release_manifest.json keel_verifier/_release_manifest.json
           python scripts/generate_release_manifest.py release \
             --tag "${GITHUB_REF_NAME}" \
-            --python-version "$(python -c 'import platform; print(platform.python_version())')" \
-            --cosign-version "${COSIGN_VERSION}"
-
-      - name: Sign release manifest
-        run: cosign sign-blob --yes --new-bundle-format --bundle manifest.json.sigstore manifest.json
+            --python-version "${PYTHON_VERSION}" \
+            --cosign-version "${COSIGN_VERSION}" \
+            --output manifest/manifest.json
 
       - name: Timestamp release manifest with DigiCert and GlobalSign
-        run: python scripts/generate_tsa_witness.py --manifest manifest.json --output manifest.json.tsa.json
+        run: python scripts/generate_tsa_witness.py --manifest manifest/manifest.json --output manifest/manifest.json.tsa.json
+
+      - name: Collect the manifest and its digests
+        id: collect
+        run: |
+          set -euo pipefail
+          DIGESTS="$(cd manifest && find . -type f -print0 | sort -z | xargs -0 sha256sum | base64 | tr -d '\n')"
+          echo "digests=${DIGESTS}" >> "${GITHUB_OUTPUT}"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: manifest
+          path: manifest/
+          if-no-files-found: error
+
+  sign-manifest:
+    name: Sign the release manifest
+    needs: [release, manifest]
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    outputs:
+      digests: ${{ steps.collect.outputs.digests }}
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: manifest
+          path: manifest
+
+      - name: Check the manifest files against the digests of the manifest job
+        env:
+          DIGESTS: ${{ needs.manifest.outputs.digests }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${DIGESTS}" | base64 -d > manifest.sha256
+          cd manifest
+          sha256sum --check --strict ../manifest.sha256
+          diff <(find . -type f | sort) <(cut -c67- ../manifest.sha256 | sort)
+
+      - name: Require the manifest to name the files that were built
+        env:
+          DIGESTS: ${{ needs.release.outputs.digests }}
+        run: |
+          set -euo pipefail
+          diff \
+            <(printf '%s' "${DIGESTS}" | base64 -d | grep -v '/_release_manifest\.json$' | sed 's#  \./\(dist/\)\{0,1\}#  #' | sort) \
+            <(jq -er '(.artifacts[], .sbom) | .sha256 + "  " + .filename' manifest/manifest.json | sort)
+
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
+
+      - name: Sign release manifest
+        id: collect
+        run: |
+          set -euo pipefail
+          mkdir manifest-signature
+          cosign sign-blob --yes --new-bundle-format --bundle manifest-signature/manifest.json.sigstore manifest/manifest.json
+          DIGESTS="$(cd manifest-signature && find . -type f -print0 | sort -z | xargs -0 sha256sum | base64 | tr -d '\n')"
+          echo "digests=${DIGESTS}" >> "${GITHUB_OUTPUT}"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: manifest-signature
+          path: manifest-signature/
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish the GitHub release
+    needs: [release, sign, manifest, sign-manifest]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: build
+          path: build
+
+      - name: Check the build files against the digests of the release job
+        env:
+          DIGESTS: ${{ needs.release.outputs.digests }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${DIGESTS}" | base64 -d > build.sha256
+          cd build
+          sha256sum --check --strict ../build.sha256
+          diff <(find . -type f | sort) <(cut -c67- ../build.sha256 | sort)
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: signatures
+          path: signatures
+
+      - name: Check the signatures files against the digests of the sign job
+        env:
+          DIGESTS: ${{ needs.sign.outputs.digests }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${DIGESTS}" | base64 -d > signatures.sha256
+          cd signatures
+          sha256sum --check --strict ../signatures.sha256
+          diff <(find . -type f | sort) <(cut -c67- ../signatures.sha256 | sort)
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: manifest
+          path: manifest
+
+      - name: Check the manifest files against the digests of the manifest job
+        env:
+          DIGESTS: ${{ needs.manifest.outputs.digests }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${DIGESTS}" | base64 -d > manifest.sha256
+          cd manifest
+          sha256sum --check --strict ../manifest.sha256
+          diff <(find . -type f | sort) <(cut -c67- ../manifest.sha256 | sort)
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: manifest-signature
+          path: manifest-signature
+
+      - name: Check the manifest-signature files against the digests of the sign-manifest job
+        env:
+          DIGESTS: ${{ needs.sign-manifest.outputs.digests }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${DIGESTS}" | base64 -d > manifest-signature.sha256
+          cd manifest-signature
+          sha256sum --check --strict ../manifest-signature.sha256
+          diff <(find . -type f | sort) <(cut -c67- ../manifest-signature.sha256 | sort)
 
       - name: Upload release artifacts
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
@@ -158,18 +460,18 @@ jobs:
           fail_on_unmatched_files: true
           generate_release_notes: true
           files: |
-            dist/*.whl
-            dist/*.tar.gz
-            dist/*.sigstore
-            dist/*.intoto.jsonl
-            sbom.cyclonedx.json
-            manifest.json
-            manifest.json.sigstore
-            manifest.json.tsa.json
+            build/dist/*.whl
+            build/dist/*.tar.gz
+            build/sbom.cyclonedx.json
+            signatures/*.sigstore
+            signatures/*.intoto.jsonl
+            manifest/manifest.json
+            manifest/manifest.json.tsa.json
+            manifest-signature/manifest.json.sigstore
 
   publish-to-pypi:
     name: Publish release distributions to PyPI
-    needs: release
+    needs: [release, publish-release]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -187,7 +489,38 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --pattern "*.whl" \
             --pattern "*.tar.gz" \
-            --dir dist
+            --pattern "*.whl.sigstore" \
+            --pattern "*.tar.gz.sigstore" \
+            --dir downloaded
+
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
+
+      # A release asset can be replaced after it was signed. Publish only the two
+      # files this workflow signed for this tag.
+      - name: Verify release signatures before publishing
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          IDENTITY="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${GITHUB_REF_NAME}"
+          mkdir -p dist
+          for FILE in "keel_verifier-${VERSION}-py3-none-any.whl" "keel_verifier-${VERSION}.tar.gz"; do
+            cosign verify-blob \
+              --new-bundle-format \
+              --bundle "downloaded/${FILE}.sigstore" \
+              --certificate-identity "${IDENTITY}" \
+              --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+              "downloaded/${FILE}"
+            cp "downloaded/${FILE}" dist/
+          done
+
+      - name: Check the distributions against the digests of the release job
+        env:
+          DIGESTS: ${{ needs.release.outputs.digests }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${DIGESTS}" | base64 -d | grep '  \./dist/' > dist.sha256
+          sha256sum --check --strict dist.sha256
+          diff <(find ./dist -type f | sort) <(cut -c67- dist.sha256 | sort)
 
       - name: Publish distributions to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1 (branch head, = v1.14.3)

@@ -22,12 +22,14 @@ from referencing import Registry, Resource
 import rfc8785
 
 from keel_verifier import action_mapping_evidence
+from keel_verifier import strict_json
 from keel_verifier.action_classification_derivation import (
     default_trust_config,
     derive,
 )
 from keel_verifier.canonical.permit_binding import (
     canonical_resource_attributes_payload,
+    digest_or_no_canonical_form,
 )
 
 
@@ -1723,7 +1725,7 @@ def _decode_pin(
             f"{label} contract is not allowlisted by this verifier release",
         )
     try:
-        payload = json.loads(raw)
+        payload = strict_json.loads(raw)
     except Exception as exc:
         raise _AdjudicationError(
             "disproved",
@@ -3220,7 +3222,7 @@ def adjudicate_permit_exact_v2_body(
             )
         )
     commitment = canonical_payload.get("resource_attributes_canonical_hash")
-    if canonical_resource_attributes_payload(decision_attrs) != commitment:
+    if digest_or_no_canonical_form(canonical_resource_attributes_payload, decision_attrs) != commitment:
         return fail_all(
             _AdjudicationError(
                 "disproved",

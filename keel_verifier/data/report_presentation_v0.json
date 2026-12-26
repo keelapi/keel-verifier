@@ -76,6 +76,8 @@
   "trust_modes": [
     {"id": "keel_root", "label": "Keel production trust root", "trusted": true, "trust_source_strings": ["bundled Keel production trust root"]},
     {"id": "pinned", "label": "Pinned key", "trusted": true, "trust_source_strings": ["user-supplied", "fetched from", "key manifest", "pinned expected public key", "embedded signed key manifest anchored to pinned trust root"]},
+    {"id": "user_trust_root", "label": "Trust root you supplied (not Keel's built-in one)", "trusted": true, "trust_source_strings": ["trust root you supplied"]},
+    {"id": "unauthenticated_key_list", "label": "UNAUTHENTICATED KEY LIST", "trusted": false, "trust_source_strings": ["UNAUTHENTICATED KEY LIST"], "warning": "Nothing vouches for this key list and anyone can make one. This does not show that Keel signed anything."},
     {"id": "self_attested", "label": "Self-attested (embedded key only)", "trusted": false, "trust_source_strings": ["self-attested (embedded public_key)", "embedded"], "warning": "Proves internal consistency only. Does not prove Keel signed this artifact."},
     {"id": "untrusted_signer", "label": "Untrusted signer", "trusted": false, "trust_source_strings": ["untrusted signer"], "warning": "Signature math is valid, but the signing key is not anchored to any accepted trust root."}
   ],
@@ -107,9 +109,10 @@
     "evidence_line": {
       "precedence": [
         {"when": "any REQUIRED claim verdict == disproved (authenticity/integrity family)", "state": "TAMPERED", "stop": true},
-        {"when": "any other REQUIRED non-violation claim verdict == disproved", "state": "INVALID", "stop": true},
+        {"when": "any other non-violation claim verdict == disproved, required or not", "state": "INVALID", "stop": true},
         {"when": "trust_mode in [untrusted_signer]", "state": "UNTRUSTED SIGNER", "stop": true},
-        {"when": "report.error is present and claims[] is empty", "state": "INCOMPLETE", "stop": true},
+        {"when": "any violation claim verdict == disproved", "state": "VIOLATION FOUND", "stop": true},
+        {"when": "report.error is present, or report.ok is false", "state": "INCOMPLETE", "stop": true},
         {"when": "any REQUIRED claim verdict == insufficient_evidence", "state": "INCOMPLETE"},
         {"when": "any claim verdict == unverifiable_scope", "state": "VERIFIED — partial coverage", "qualifier": "warn"},
         {"when": "otherwise", "state": "VERIFIED"}
@@ -196,10 +199,10 @@
       "provenance": "DERIVED_VERIFICATION_RESULT",
       "optional_assurance": true,
       "labels": {
-        "supported": "Trusted timestamp matches the checkpoint",
-        "disproved": "Trusted timestamp does NOT match the checkpoint",
-        "insufficient_evidence": "Trusted timestamp: not provided",
-        "unverifiable_scope": "Trusted timestamp: not checkable by this verifier version"
+        "supported": "Timestamp token names this checkpoint (its time is a separate check)",
+        "disproved": "Timestamp token does NOT match the checkpoint",
+        "insufficient_evidence": "Timestamp token: not provided",
+        "unverifiable_scope": "Timestamp token: not checkable by this verifier version"
       },
       "forbidden_wording": ["proves the time", "wall-clock", "timestamp failed"]
     },
@@ -378,7 +381,7 @@
       "provenance": "DERIVED_VERIFICATION_RESULT",
       "violation_on_disproved": true,
       "labels": {
-        "supported": "Dispatch matched the permit",
+        "supported": "Dispatch digest is the one the permit names",
         "disproved": "Dispatch did NOT match the permit",
         "insufficient_evidence": "Dispatch binding: insufficient evidence",
         "unverifiable_scope": "Dispatch binding: not checkable by this verifier version"

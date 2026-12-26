@@ -9,6 +9,7 @@ import zipfile
 import pytest
 
 from conftest import (
+    reseal,
     content_hash,
     keypair,
     signed_workflow_amendment,
@@ -16,7 +17,6 @@ from conftest import (
     workflow_effective_intent_hash,
     workflow_evidence_document,
     write_combined_key_manifest,
-    write_json,
     write_signed_export,
     write_signed_payload,
 )
@@ -131,13 +131,13 @@ def test_vanta_workflow_sibling_and_permit_snapshot_verify_clean(tmp_path, run_c
     )
     manifest_doc = json.loads(manifest.read_text(encoding="utf-8"))
     manifest_doc["sibling_artifacts"] = {"workflow_evidence": sibling}
-    write_json(manifest, manifest_doc)
+    reseal(manifest, manifest_doc)
 
     result = run_cli(
         "export",
         str(export_file),
         str(manifest),
-        "--key-manifest",
+        "--trust-root",
         str(fixture["key_manifest"]),
         "--raw",
     )
@@ -181,13 +181,13 @@ def test_workflow_schema_names_transition_verify(
     )
     manifest_doc = json.loads(manifest.read_text(encoding="utf-8"))
     manifest_doc["sibling_artifacts"] = {"workflow_evidence": sibling}
-    write_json(manifest, manifest_doc)
+    reseal(manifest, manifest_doc)
 
     result = run_cli(
         "export",
         str(export_file),
         str(manifest),
-        "--key-manifest",
+        "--trust-root",
         str(fixture["key_manifest"]),
         "--raw",
     )
@@ -215,7 +215,7 @@ def test_workflow_declaration_signature_tamper_fails(tmp_path, run_cli):
         "export",
         str(export_file),
         str(manifest),
-        "--key-manifest",
+        "--trust-root",
         str(fixture["key_manifest"]),
         "--raw",
     )
@@ -260,7 +260,7 @@ def test_workflow_amendment_order_tamper_fails(tmp_path, run_cli):
         "export",
         str(export_file),
         str(manifest),
-        "--key-manifest",
+        "--trust-root",
         str(fixture["key_manifest"]),
         "--raw",
     )
@@ -284,7 +284,7 @@ def test_workflow_amendment_signature_tamper_fails(tmp_path, run_cli):
         "export",
         str(export_file),
         str(manifest),
-        "--key-manifest",
+        "--trust-root",
         str(fixture["key_manifest"]),
         "--raw",
     )
@@ -328,13 +328,13 @@ def test_permit_effective_intent_hash_mismatch_fails(tmp_path, run_cli):
     )
     manifest_doc = json.loads(manifest.read_text(encoding="utf-8"))
     manifest_doc["sibling_artifacts"] = {"workflow_evidence": sibling}
-    write_json(manifest, manifest_doc)
+    reseal(manifest, manifest_doc)
 
     result = run_cli(
         "export",
         str(export_file),
         str(manifest),
-        "--key-manifest",
+        "--trust-root",
         str(fixture["key_manifest"]),
         "--raw",
     )
@@ -441,7 +441,7 @@ def test_incident_manifest_v2_with_workflows_verifies(tmp_path, run_cli):
         "export",
         str(export_file),
         str(manifest),
-        "--key-manifest",
+        "--trust-root",
         str(fixture["key_manifest"]),
         "--raw",
     )
@@ -489,7 +489,7 @@ def test_incident_manifest_v2_missing_auxiliary_files_fails(tmp_path, run_cli):
         "export",
         str(export_file),
         str(manifest),
-        "--key-manifest",
+        "--trust-root",
         str(fixture["key_manifest"]),
         "--raw",
     )
@@ -528,7 +528,7 @@ def test_incident_manifest_v1_without_workflows_still_verifies(tmp_path, run_cli
         "export",
         str(export_file),
         str(manifest),
-        "--key-manifest",
+        "--trust-root",
         str(fixture["key_manifest"]),
     )
 
@@ -560,7 +560,7 @@ def test_incident_unknown_manifest_version_fails_gracefully(tmp_path, run_cli):
         "export",
         str(export_file),
         str(manifest),
-        "--key-manifest",
+        "--trust-root",
         str(fixture["key_manifest"]),
         "--raw",
     )

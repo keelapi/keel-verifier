@@ -9,14 +9,14 @@ Three modes:
 
   1. Compliance export (manifest + payload):
        keel_verify.py export --export-file export.jsonl.gz --manifest manifest.json \\
-           [--key-manifest keys.json]
+           [--key-manifest signed-keys.json] [--trust-root root.json]
            [--key-manifest-url https://api.keelapi.com/v1/compliance/keys]
            [--expected-public-key ed25519:...]
 
   2. Integrity checkpoint (raw JSON downloaded from external anchor):
        keel_verify.py checkpoint \\
            --checkpoint-file checkpoint.json \\
-           [--key-manifest keys.json]
+           [--key-manifest signed-keys.json] [--trust-root root.json]
            [--key-manifest-url https://api.keelapi.com/v1/compliance/keys]
            [--expected-public-key ed25519:...] \\
            [--public-key-url https://api.keelapi.com/v1/integrity/checkpoint-public-key]
@@ -37,10 +37,15 @@ Key resolution order (when verifying signatures):
 
   1. ``--expected-public-key`` (explicit pin) — highest priority.
   2. ``--public-key-url`` (single-key fetch, checkpoint mode only).
-  3. ``--key-manifest`` / ``--key-manifest-url`` resolved by ``key_id``.
-  4. Cached ``~/.keel-verifier/trust-root.json`` when available.
-  5. Bundled ``keel_verifier/data/trust_root.json``.
-  6. Embedded ``public_key`` in the artifact only in explicit self-attested mode.
+  3. ``--key-manifest`` / ``--key-manifest-url`` resolved by ``key_id``. The list
+     must be signed by a key that the trust root pins.
+  4. ``--trust-root``, which replaces the bundled trust root for the run.
+  5. Cached ``~/.keel-verifier/trust-root.json`` when available.
+  6. Bundled ``keel_verifier/data/trust_root.json``.
+  7. Embedded ``public_key`` in the artifact only in explicit self-attested mode.
+
+``--unauthenticated-key-list`` checks against a list nothing vouches for. Such a
+run never reports VERIFIED and never exits 0.
 
 If the artifact carries a ``key_id`` and a key manifest is supplied, the
 verifier requires the manifest to contain a matching entry with the correct
@@ -48,7 +53,12 @@ purpose. If the artifact has no ``key_id`` (legacy artifact), the manifest
 must contain a single matching legacy public key for the relevant purpose;
 otherwise verification fails with a clear message.
 
-Exit codes: 0 = verified, 1 = failed, 2 = bad usage.
+Exit codes:
+  0  verified. Where part of an older artifact is not signed, the headline says so.
+  1  refused: a check failed, or evidence a required check needs is missing.
+  2  the signatures that are present are good, but something is not proven (an
+     unsigned manifest, an unauthenticated key list), or
+     the command line is not valid.
 """
 
 from __future__ import annotations
@@ -69,7 +79,7 @@ import tempfile
 import urllib.request
 import uuid
 import zipfile
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from datetime import datetime, timedelta, timezone
 from dataclasses import dataclass, field as dataclass_field, replace
 from importlib import resources
@@ -80,6 +90,7 @@ import rfc8785
 
 from keel_verifier.canonical.permit_binding import (
     CLOSURE_RFC8785_BINDING_VERSION,
+    FIXED_FIELD_BINDING_VERSIONS,
     RFC8785_BINDING_REQUEST_CANONICAL_VERSION,
     RFC8785_BINDING_VERSIONS as RFC8785_PERMIT_BINDING_VERSIONS,
     SUPPORTED_BINDING_VERSIONS as SUPPORTED_PERMIT_BINDING_VERSIONS,
@@ -87,6 +98,7 @@ from keel_verifier.canonical.permit_binding import (
     binding_request_canonical_versions_for_binding,
     canonical_delegation_policy_payload,
     canonical_provider_wire_body_hash,
+    digest_or_no_canonical_form,
     canonical_resource_attributes_payload,
     canonical_spend_scope_payload,
     compute_canonical_binding_hash as _canonical_permit_binding_hash,
@@ -94,6 +106,18 @@ from keel_verifier.canonical.permit_binding import (
     nested_request_keys_outside_binding,
 )
 from keel_verifier import standing_approval as _standing_approval
+from keel_verifier import strict_json
+from keel_verifier import signature_message as _signature_message
+from keel_verifier.signature_message import SignatureProblem
+from keel_verifier.signed_details import (
+    EXPORT_ENVELOPE_VERSION,
+    EXPORT_UNAUTHENTICATED,
+    WHOLE_MANIFEST_ENVELOPE_VERSION,
+    SignedDetails,
+    check_checkpoint_identity,
+    check_export_envelope,
+    signed_manifest_view,
+)
 from keel_verifier import classification_basis as _classification_basis
 from keel_verifier.verdicts import (
     ClaimVerdict,
@@ -110,6 +134,8 @@ from keel_verifier.inspection import six_digit_fraction
 from keel_verifier.semantics import (
     CLAIM_SEMANTICS,
     CLOSURE_FORMAT_V2_ID,
+    GOVERNANCE_EVENT_INTEGRITY_DIGEST_ID,
+    GOVERNANCE_EVENT_INTEGRITY_DIGEST_V2_ID,
     PERMIT_DECISION_ID,
     PERMIT_REVIEW_TRANSITION_ID,
     RELEASED_ARTIFACT_HASHES,
@@ -143,25 +169,64 @@ except ImportError:
 
 DEFAULT_TRUST_ROOT_PATH = Path(__file__).resolve().parent / "data" / "trust_root.json"
 CACHED_TRUST_ROOT_PATH = Path.home() / ".keel-verifier" / "trust-root.json"
-# A caller-supplied trust root (``export --trust-root``) that pins the signer of
-# a signed public-key manifest instead of the bundled Keel trust root, so a
-# proof pack from a non-production Keel instance can be verified with its own
-# complete key manifest.
+# A caller-supplied trust root (``--trust-root``) that replaces the bundled Keel
+# trust root for this run: it pins the signer of a signed key list and is itself
+# the key source when no key list is given.
 _SIGNED_KEY_MANIFEST_TRUST_ROOT: contextvars.ContextVar[str | None] = (
     contextvars.ContextVar("signed_key_manifest_trust_root", default=None)
 )
+# Key material this process already authenticated and wrote to a temporary file.
+_AUTHENTICATED_KEY_SNAPSHOT: contextvars.ContextVar[str | None] = (
+    contextvars.ContextVar("authenticated_key_snapshot", default=None)
+)
+# ``--unauthenticated-key-list``: the caller asked to check against a list that
+# nothing vouches for. No result of such a run is ever reported as verified.
+_UNAUTHENTICATED_KEY_LIST: contextvars.ContextVar[str | None] = (
+    contextvars.ContextVar("unauthenticated_key_list", default=None)
+)
+UNAUTHENTICATED_KEY_LIST_TRUST_SOURCE = "UNAUTHENTICATED KEY LIST"
+UNAUTHENTICATED_KEY_LIST_WARNING = (
+    "nothing vouches for the key list given with --unauthenticated-key-list, and "
+    "anyone can make one: this does not show that Keel signed anything"
+)
+USER_TRUST_ROOT_TRUST_SOURCE = "trust root you supplied"
 
 
 @contextlib.contextmanager
-def _signed_key_manifest_trust_root(source: str | None):
+def _key_source_context(var: contextvars.ContextVar[str | None], source: str | Path | None):
     if not source:
         yield
         return
-    token = _SIGNED_KEY_MANIFEST_TRUST_ROOT.set(str(source))
+    token = var.set(str(source))
     try:
         yield
     finally:
-        _SIGNED_KEY_MANIFEST_TRUST_ROOT.reset(token)
+        var.reset(token)
+
+
+def _signed_key_manifest_trust_root(source: str | Path | None):
+    return _key_source_context(_SIGNED_KEY_MANIFEST_TRUST_ROOT, source)
+
+
+def _authenticated_key_snapshot(source: str | Path | None):
+    return _key_source_context(_AUTHENTICATED_KEY_SNAPSHOT, source)
+
+
+def _unauthenticated_key_list(source: str | Path | None):
+    return _key_source_context(_UNAUTHENTICATED_KEY_LIST, source)
+
+
+@contextlib.contextmanager
+def _key_source_options(args: argparse.Namespace):
+    """Apply ``--trust-root`` and ``--unauthenticated-key-list`` to one run."""
+
+    with (
+        _signed_key_manifest_trust_root(getattr(args, "trust_root", None)),
+        _unauthenticated_key_list(getattr(args, "unauthenticated_key_list", None)),
+    ):
+        yield
+
+
 VOICE_ATTESTATION_ARTIFACT_SCHEMA = "keel.voice.attestation.phase_a"
 VOICE_ATTESTATION_ARTIFACT_VERSION_BY_SCHEMA = {
     1: "1.0.0",
@@ -646,6 +711,17 @@ WALK_CLOSURE_DIGEST_MISSING = "WALK_CLOSURE_DIGEST_MISSING"
 WALK_CLOSURE_DISPATCH_DIGEST_MISMATCH = "WALK_CLOSURE_DISPATCH_DIGEST_MISMATCH"
 WALK_UNKNOWN_CLOSURE_FORMAT = "WALK_UNKNOWN_CLOSURE_FORMAT"
 WALK_NO_CHAIN_ENTRIES = "WALK_NO_CHAIN_ENTRIES"
+WALK_CHECKPOINT_MISMATCH = "WALK_CHECKPOINT_MISMATCH"
+WALK_CHECKPOINT_INVALID = "WALK_CHECKPOINT_INVALID"
+WALK_END_NOT_CONFIRMED = "WALK_END_NOT_CONFIRMED"
+WALK_LIMIT_PAYLOADS = (
+    "that event payloads are unchanged: the chain hashes cover each event's id, type, resource, "
+    "outcome, severity, time and position, not its payload"
+)
+WALK_LIMIT_END = (
+    "that no later events are missing: the walk cannot see where the chain really ends. Give a "
+    "checkpoint with --checkpoint to compare the end"
+)
 CLOSURE_NO_CHAIN_ENTRIES = "CLOSURE_NO_CHAIN_ENTRIES"
 _NO_CHAIN_ENTRIES_MARKER = "bundle has no chain entries"
 WORKFLOW_EVIDENCE_SCHEMA_INVALID = "WORKFLOW_EVIDENCE_SCHEMA_INVALID"
@@ -999,6 +1075,15 @@ _PERMIT_DECISION_CANONICAL_FIELDS_BY_VERSION = {
         "terms_digest",
         "decision_context",
     ),
+    # v11: every v10 field, and that Keel recorded the decision with a replay receipt.
+    "v11": (
+        *_PERMIT_DECISION_V7_CANONICAL_FIELDS,
+        "exact_action",
+        "standing_approval_version_id",
+        "terms_digest",
+        "decision_context",
+        "replay_receipt_due",
+    ),
 }
 _PERMIT_REVOKED_REQUIRED_FIELDS = (
     "permit_id",
@@ -1183,13 +1268,37 @@ PERMIT_V2_SLOT_V2_SPECS = {
 
 def _verify_ed25519(pub_b64: str, signed_message: bytes, sig_b64: str) -> bool:
     try:
-        pub_bytes = base64.b64decode(pub_b64.removeprefix("ed25519:"))
-        sig_bytes = base64.b64decode(sig_b64.removeprefix("ed25519:"))
+        pub_bytes = base64.b64decode(pub_b64.removeprefix("ed25519:"), validate=True)
+        sig_bytes = base64.b64decode(sig_b64.removeprefix("ed25519:"), validate=True)
         pub_key = Ed25519PublicKey.from_public_bytes(pub_bytes)
         pub_key.verify(sig_bytes, signed_message)
         return True
     except Exception:
         return False
+
+
+def _digest_signature_problem(
+    holder: Mapping[str, Any],
+    *,
+    name: str,
+    digest: str,
+    public_key: str,
+    signature: Any,
+    signed_at: datetime | None = None,
+    old_message: bytes | None = None,
+) -> SignatureProblem | None:
+    """Check a signature over a digest for the document type the caller expects."""
+
+    return _signature_message.check_digest_signature(
+        holder,
+        name=name,
+        digest=digest,
+        public_key=public_key,
+        signature=signature,
+        verify=_verify_ed25519,
+        signed_at=signed_at,
+        old_message=old_message,
+    )
 
 
 def _public_key_fingerprint(pub_b64: str) -> str:
@@ -1237,6 +1346,122 @@ def _compute_record_hash_v1(
         ]
     )
     return hashlib.sha256(parts.encode("utf-8")).hexdigest()
+
+
+_RECORD_HASH_V2 = "v2"
+_RECORD_HASH_V2_TIMESTAMP = re.compile(
+    r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)?"
+)
+_LOWER_SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+def _chain_format_version(entry: Mapping[str, Any]) -> Any:
+    """The record-hash version an entry states. An entry that states none is v1."""
+    version = entry.get("chain_format_version")
+    return "v1" if version is None else version
+
+
+def _record_hash_v2_timestamp(value: Any) -> str:
+    text = value.strip() if isinstance(value, str) else ""
+    if _RECORD_HASH_V2_TIMESTAMP.fullmatch(text) is None:
+        raise ValueError(f"unreadable event time {value!r}")
+    parsed = _parse_record_hash_timestamp(text)
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(timezone.utc)
+    return parsed.strftime("%Y-%m-%dT%H:%M:%S.%f") + "Z"
+
+
+def _chain_format_marker(payload: Any) -> Any:
+    """What an event's payload says about its own record-hash version, or None."""
+    parent = payload.get("system_revision") if isinstance(payload, Mapping) else None
+    return parent.get("chain_format") if isinstance(parent, Mapping) else None
+
+
+def _compute_record_hash_v2(entry: Mapping[str, Any]) -> str:
+    """Recompute the v2 record hash, which covers an event's full contents.
+
+    The hash covers the selectors, the chain scope and two digests: one of the
+    payload, one of the other recorded columns. When the entry discloses the
+    whole payload, the payload must have the digest and must name this version,
+    project and Permit. Raises ``ValueError`` when the entry contradicts itself.
+    """
+    for name in ("payload_digest", "metadata_digest"):
+        value = entry.get(name)
+        if not isinstance(value, str) or _LOWER_SHA256.fullmatch(value) is None:
+            raise ValueError(f"{name} is missing or is not a SHA-256 digest")
+    complete = entry.get("payload_complete")
+    if not isinstance(complete, bool):
+        raise ValueError("payload_complete is missing or is not true or false")
+    occurred_at = _record_hash_v2_timestamp(entry.get("created_at") or entry.get("occurred_at"))
+    if (
+        entry.get("occurred_at") is not None
+        and _record_hash_v2_timestamp(entry["occurred_at"]) != occurred_at
+    ):
+        raise ValueError("created_at and occurred_at differ")
+    if complete:
+        payload = entry.get("payload_json")
+        if payload is None:
+            payload = entry.get("payload")
+        elif entry.get("payload") not in (None, payload):
+            raise ValueError("payload and payload_json differ")
+        digest = hashlib.sha256(_bundle_canonical_json_bytes(payload)).hexdigest()
+        if digest != entry["payload_digest"]:
+            raise ValueError("the payload does not match payload_digest")
+        marker = _chain_format_marker(payload)
+        if not isinstance(marker, Mapping) or marker.get("version") != _RECORD_HASH_V2:
+            raise ValueError("the payload does not name record hash version v2")
+        for name in ("project_id", "permit_id"):
+            if entry.get(name) is not None and entry[name] != marker.get(name):
+                raise ValueError(f"{name} differs from the one recorded in the payload")
+    material = {
+        "chain_format_version": _RECORD_HASH_V2,
+        "chain_scope": _required_str(entry, "chain_scope"),
+        "event_id": _required_str(entry, "event_id"),
+        "event_type": _required_str(entry, "event_type"),
+        "resource_type": _optional_str(entry, "resource_type"),
+        "resource_id": _optional_str(entry, "resource_id"),
+        "outcome": _optional_str(entry, "outcome"),
+        "severity": _required_str(entry, "severity"),
+        "occurred_at": occurred_at,
+        "prev_hash": _required_str(entry, "prev_hash"),
+        "sequence_number": _required_int(entry, "sequence_number"),
+        "payload_digest": entry["payload_digest"],
+        "metadata_digest": entry["metadata_digest"],
+    }
+    return hashlib.sha256(_bundle_canonical_json_bytes(material)).hexdigest()
+
+
+def _early_record_hash_v2_problem(entry: Mapping[str, Any]) -> str | None:
+    """Why a v2 entry with a verified hash has the shape v2 had before its release.
+
+    A released v2 event covers a random value and names its organization. Only a
+    whole payload can be judged: a part of one, or an erased one, shows neither.
+    """
+    if entry.get("payload_complete") is not True:
+        return None
+    payload = entry.get("payload_json")
+    marker = _chain_format_marker(entry.get("payload") if payload is None else payload)
+    nonce = marker.get("nonce")
+    if not isinstance(nonce, str) or _LOWER_SHA256.fullmatch(nonce) is None:
+        missing = "nonce"
+    elif "org_id" not in marker or not isinstance(marker["org_id"], (str, type(None))):
+        missing = "org_id"
+    else:
+        return None
+    return (
+        "this event has an early form of record hash v2, which Keel never released: "
+        f"its payload has no valid {missing} in system_revision.chain_format"
+    )
+
+
+def _refuse_restated_v1(entry: Mapping[str, Any]) -> None:
+    """An entry given as v1 must not carry a payload that names another version."""
+    for name in ("payload_json", "payload"):
+        marker = _chain_format_marker(entry.get(name))
+        if marker is not None and (
+            not isinstance(marker, Mapping) or marker.get("version") != "v1"
+        ):
+            raise ValueError("the entry is given as v1 but its payload names another version")
 
 
 _GENESIS_HASH = hashlib.sha256(b"keel-audit-chain-genesis-v1").hexdigest()
@@ -1493,6 +1718,26 @@ def _verify_self_attesting_bundle_payload(
             diagnostics,
             None,
         )
+    try:
+        _bundle_canonical_json_bytes(body)
+    except (ValueError, RecursionError) as exc:
+        message = f"bundle body has no canonical JSON form: {exc}"
+        return (
+            False,
+            message,
+            body,
+            [
+                _self_attesting_bundle_claim(
+                    subject_type="bundle_shape",
+                    subject_id=artifact_id,
+                    verdict="disproved",
+                    reason_code="BUNDLE_SHAPE_INVALID",
+                    message=message,
+                )
+            ],
+            diagnostics,
+            None,
+        )
     expected_artifact_digest = artifact_ref.get("digest")
     actual_artifact_digest = _artifact_ref_digest_for_body(_bundle_artifact_ref_material(body))
     if expected_artifact_digest != actual_artifact_digest:
@@ -1560,8 +1805,16 @@ def _verify_self_attesting_bundle_payload(
             diagnostics,
             None,
         )
-    if not _verify_ed25519(public_key, actual_content_hash.encode("utf-8"), signature):
-        message = "bundle signature verification failed"
+    problem = _digest_signature_problem(
+        envelope,
+        name=_signature_message.EVIDENCE_BUNDLE,
+        digest=actual_content_hash,
+        public_key=public_key,
+        signature=signature,
+        signed_at=_parse_iso_or_none(body.get("generated_at") or body.get("computed_at")),
+    )
+    if problem is not None:
+        message = problem.text("bundle signature verification failed")
         return (
             False,
             message,
@@ -1570,8 +1823,8 @@ def _verify_self_attesting_bundle_payload(
                 _self_attesting_bundle_claim(
                     subject_type="signature_envelope",
                     subject_id=str(envelope.get("public_key_id") or artifact_id or ""),
-                    verdict="disproved",
-                    reason_code="BUNDLE_SIGNATURE_INVALID",
+                    verdict=problem.verdict,
+                    reason_code=problem.code("BUNDLE_SIGNATURE_INVALID"),
                     message=message,
                 )
             ],
@@ -1707,6 +1960,10 @@ def _verify_self_attesting_bundle_payload(
         tsa_imprint_status = "skipped_no_anchor"
     elif check_tsa:
         tsa_imprint_status = "verified"
+        diagnostics.append(
+            "INFO: TSA receipts match the anchor hash; their certificate chain was not "
+            "validated, so their time is not verified"
+        )
     else:
         tsa_imprint_status = "not_checked"
     bundle_context = BundleTrustContext(
@@ -2726,6 +2983,53 @@ def _compute_governance_event_integrity_hash(event: dict[str, Any]) -> str:
     ).hexdigest()
 
 
+# Recipe v2 also hashes these two. Keel has done so since 2026-05-23.
+_INTEGRITY_DIGEST_V2_FIELDS = ("session_id", "caller_event_id")
+
+
+def _governance_event_integrity_material_v2(event: dict[str, Any]) -> dict[str, Any]:
+    material = _governance_event_integrity_material(event)
+    return {**material, **{name: event.get(name) for name in _INTEGRITY_DIGEST_V2_FIELDS}}
+
+
+def _compute_governance_event_integrity_hash_v2(event: dict[str, Any]) -> str:
+    return hashlib.sha256(
+        _canonical_json_bytes(_governance_event_integrity_material_v2(event))
+    ).hexdigest()
+
+
+_EVENT_INTEGRITY_HASHERS: dict[str, Callable[[dict[str, Any]], str]] = {
+    GOVERNANCE_EVENT_INTEGRITY_DIGEST_ID: _compute_governance_event_integrity_hash,
+    GOVERNANCE_EVENT_INTEGRITY_DIGEST_V2_ID: _compute_governance_event_integrity_hash_v2,
+}
+
+
+def _unstated_integrity_fields(event: dict[str, Any]) -> list[str]:
+    """Hashed fields this record leaves out. One stated as null is not left out."""
+    return [
+        name
+        for name in _governance_event_integrity_material_v2({})
+        if name not in event and not (name == "payload_json" and "payload" in event)
+    ]
+
+
+def _judge_event_integrity_hash(
+    event: dict[str, Any], stated: str, hashers: Mapping[str, Callable[[dict[str, Any]], str]]
+) -> tuple[str, str | None, str | None]:
+    """Compare a stored event hash with the recipes to check: status, detail, recipe."""
+    for recipe in reversed(_EVENT_INTEGRITY_HASHERS):
+        if recipe in hashers and hashers[recipe](event) == stated:
+            return "supported", None, recipe
+    for recipe, hasher in _EVENT_INTEGRITY_HASHERS.items():
+        if recipe not in hashers and hasher(event) == stated:
+            # The event is what Keel recorded. The evidence names the wrong recipe.
+            return "insufficient_evidence", "payload_integrity_recipe_mismatch", recipe
+    unstated = _unstated_integrity_fields(event)
+    if unstated and GOVERNANCE_EVENT_INTEGRITY_DIGEST_V2_ID in hashers:
+        return "insufficient_evidence", f"payload_integrity_fields:{','.join(unstated)}", None
+    return "disproved", "payload_integrity_mismatch", None
+
+
 def _compute_integrity_batch_hash(covered_events: list[dict[str, str]]) -> str:
     return hashlib.sha256(_canonical_json_bytes(covered_events)).hexdigest()
 
@@ -2874,6 +3178,8 @@ def _json_result(
     result = {
         "claim_type": "delegation_denied_correctly",
         "status": status,
+        # Set by ``verify_delegation_denied_correctly`` once a signature was checked.
+        "authenticated": False,
         "supported_checks": supported_checks or [],
         "missing_requirements": missing_requirements or [],
         "errors": errors or [],
@@ -2886,7 +3192,7 @@ def _json_result(
 
 
 def _load_json_evidence(path: str) -> Any:
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+    return strict_json.loads(Path(path).read_text(encoding="utf-8"))
 
 
 def _extract_events(evidence: Any) -> list[dict[str, Any]]:
@@ -2899,7 +3205,12 @@ def _extract_events(evidence: Any) -> list[dict[str, Any]]:
     for key in ("events", "records", "governance_events", "chain_entries"):
         value = evidence.get(key)
         if isinstance(value, list):
-            return [item for item in value if isinstance(item, dict)]
+            scope = _derived_chain_scope(evidence)
+            return [
+                _governance_record_as_chain_entry(item, derived_chain_scope=scope)
+                for item in value
+                if isinstance(item, dict)
+            ]
     event = evidence.get("event")
     if isinstance(event, dict):
         return [event]
@@ -2946,6 +3257,24 @@ def _verify_supplied_chain(
                 return "insufficient_evidence", "contiguous_chain_prefix"
             if event.get("prev_hash") != expected_prev:
                 return "disproved", "prev_hash_mismatch"
+            version = _chain_format_version(event)
+            if version not in ("v1", _RECORD_HASH_V2):
+                return "insufficient_evidence", "chain_format_version"
+            try:
+                if version == _RECORD_HASH_V2:
+                    recomputed = _compute_record_hash_v2(event)
+                else:
+                    _refuse_restated_v1(event)
+            except (TypeError, ValueError, RecursionError):
+                return "disproved", "record_hash_mismatch"
+            if version == _RECORD_HASH_V2:
+                if event.get("record_hash") != recomputed:
+                    return "disproved", "record_hash_mismatch"
+                if _early_record_hash_v2_problem(event) is not None:
+                    return "insufficient_evidence", "released_record_hash_v2"
+                expected_prev = str(event["record_hash"])
+                expected_sequence += 1
+                continue
             recomputed = record_hash_v1(
                 event_id=str(event["event_id"]),
                 event_type=str(event["event_type"]),
@@ -2964,22 +3293,48 @@ def _verify_supplied_chain(
     return "supported", None
 
 
+def _event_integrity_message(detail: str | None, recipe: str | None) -> dict[str, Any]:
+    """Words for the outcomes in which the event is not shown to be altered."""
+    if detail == "payload_integrity_recipe_mismatch":
+        return {
+            "integrity_digest_recipe": recipe,
+            "message": (
+                f"the evidence pins the wrong integrity-digest recipe: the event matches {recipe}"
+            ),
+        }
+    prefix, _, fields = (detail or "").partition(":")
+    if prefix == "payload_integrity_fields":
+        return {
+            "message": (
+                "the event hash cannot be recomputed, because the event record leaves out "
+                f"{fields.replace(',', ', ')}; this does not show that the event was altered"
+            )
+        }
+    return {}
+
+
 def _verify_target_payload_integrity(
     events: list[dict[str, Any]],
     target: dict[str, Any],
     semantics_dispatch: SemanticsDispatch,
-) -> tuple[str, str | None]:
+    hashers: Mapping[str, Callable[[dict[str, Any]], str]],
+) -> tuple[str, str | None, str | None]:
+    """Check the target against the digest event that covers it: status, detail, recipe."""
     target_event_id = str(target.get("event_id") or "").strip()
     target_event_type = str(target.get("event_type") or "").strip()
     if not target_event_id or not target_event_type:
-        return "insufficient_evidence", "payload_integrity_target"
+        return "insufficient_evidence", "payload_integrity_target", None
+    if _chain_format_version(target) == _RECORD_HASH_V2 and target["payload_complete"] is not True:
+        return "insufficient_evidence", "complete_payload", None
 
-    event_integrity_hash = semantics_dispatch.governance_event_integrity_hash
     integrity_batch_hash = semantics_dispatch.integrity_batch_hash
-    if event_integrity_hash is None or integrity_batch_hash is None:
-        return "insufficient_evidence", "governance_event_integrity_digest_semantics"
+    if not hashers or integrity_batch_hash is None:
+        return "insufficient_evidence", "governance_event_integrity_digest_semantics", None
 
-    target_integrity_hash = event_integrity_hash(target)
+    # A v2 event covers a random value that Keel never exports, so nobody else
+    # can recompute event_hash. The chain check has already compared the whole
+    # payload with the digest under its record hash.
+    hidden_value = _chain_format_version(target) == _RECORD_HASH_V2
     for event in events:
         if event.get("event_type") != "audit.integrity_digest":
             continue
@@ -2993,12 +3348,12 @@ def _verify_target_payload_integrity(
         matching: list[dict[str, str]] = []
         for covered in covered_raw:
             if not isinstance(covered, dict):
-                return "insufficient_evidence", "integrity_digest_payload"
+                return "insufficient_evidence", "integrity_digest_payload", None
             event_id = str(covered.get("event_id") or "").strip()
             event_type = str(covered.get("event_type") or "").strip()
             event_hash = str(covered.get("event_hash") or "").strip()
             if not event_id or not event_type or not event_hash:
-                return "insufficient_evidence", "integrity_digest_payload"
+                return "insufficient_evidence", "integrity_digest_payload", None
             entry = {
                 "event_id": event_id,
                 "event_type": event_type,
@@ -3014,27 +3369,32 @@ def _verify_target_payload_integrity(
         expected_batch_hash = integrity_batch_hash(covered_events)
         actual_batch_hash = str(payload.get("batch_hash") or "").strip()
         if actual_batch_hash != expected_batch_hash:
-            return "disproved", "integrity_digest_batch_hash_mismatch"
+            return "disproved", "integrity_digest_batch_hash_mismatch", None
         resource_id = str(event.get("resource_id") or "").strip()
         if resource_id and resource_id != expected_batch_hash[:32]:
-            return "disproved", "integrity_digest_resource_mismatch"
+            return "disproved", "integrity_digest_resource_mismatch", None
         covered_event_count = payload.get("covered_event_count")
         if covered_event_count is not None:
             try:
                 count = int(covered_event_count)
             except (TypeError, ValueError):
-                return "insufficient_evidence", "integrity_digest_payload"
+                return "insufficient_evidence", "integrity_digest_payload", None
             if count != len(covered_events):
-                return "disproved", "integrity_digest_count_mismatch"
+                return "disproved", "integrity_digest_count_mismatch", None
 
+        recipe: str | None = None
         for entry in matching:
             if entry["event_type"] != target_event_type:
-                return "disproved", "payload_integrity_event_type_mismatch"
-            if entry["event_hash"] != target_integrity_hash:
-                return "disproved", "payload_integrity_mismatch"
-        return "supported", None
+                return "disproved", "payload_integrity_event_type_mismatch", None
+            if not hidden_value:
+                status, detail, recipe = _judge_event_integrity_hash(
+                    target, entry["event_hash"], hashers
+                )
+                if status != "supported":
+                    return status, detail, recipe
+        return "supported", None, recipe
 
-    return "insufficient_evidence", "payload_integrity_digest"
+    return "insufficient_evidence", "payload_integrity_digest", None
 
 
 def _resolve_delegation_denied_semantics(
@@ -3071,7 +3431,91 @@ def _semantic_failure_json_result(
     )
 
 
+EVIDENCE_NOT_AUTHENTICATED = "EVIDENCE_NOT_AUTHENTICATED"
+
+
 def verify_delegation_denied_correctly(
+    evidence: Any,
+    *,
+    event_id: str | None = None,
+    pack_root: Path | None = None,
+    include_semantics: bool = False,
+    evidence_authenticated: bool = False,
+) -> dict[str, Any]:
+    """Check that a ``permit.delegated_denied`` event was a correct denial.
+
+    Hash chains and digests carry no key, so anyone can compute them for events
+    that never happened. They show only that the events agree with each other.
+    Pass ``evidence_authenticated=True`` only after checking Keel's signature
+    over this evidence, for example with ``authenticate_claim_evidence``.
+    Otherwise the result is never ``supported``.
+    """
+    result = _adjudicate_delegation_denied_correctly(
+        evidence,
+        event_id=event_id,
+        pack_root=pack_root,
+        include_semantics=include_semantics,
+    )
+    result["authenticated"] = evidence_authenticated
+    if evidence_authenticated or result["status"] != "supported":
+        return result
+    return {
+        **result,
+        "status": "insufficient_evidence",
+        "reason_code": EVIDENCE_NOT_AUTHENTICATED,
+        "message": (
+            "the events agree with each other, but nothing shows that Keel recorded them: "
+            "give the signed export or evidence bundle they come from"
+        ),
+        "missing_requirements": ["signed_evidence"],
+        "internal_consistency": "supported",
+    }
+
+
+def authenticate_claim_evidence(
+    evidence_file: str | Path,
+    *,
+    manifest: str | Path | None = None,
+    expected_public_key: str | None = None,
+    key_manifest: str | None = None,
+    key_manifest_url: str | None = None,
+    trust_root: str | None = None,
+) -> tuple[Any, str | None]:
+    """Read claim evidence and check Keel's signature over it.
+
+    Returns the evidence and an error, which is None only when the signature
+    verified against a trusted key: the ``manifest`` of a signed export, or the
+    envelope of a single-file ``keel.evidence_bundle/v1``, whose signed body is
+    then the evidence. A file with neither is returned with an error.
+    """
+    document = _load_json_evidence(str(evidence_file))
+    is_bundle = manifest is None and _is_self_attesting_bundle(document)
+    evidence = document.get("body") if is_bundle else document
+    if manifest is None and not is_bundle:
+        return evidence, "the evidence file is unsigned and no manifest was given"
+    report = verify_export_structured(
+        argparse.Namespace(
+            export_file=str(evidence_file),
+            manifest=str(manifest) if manifest is not None else None,
+            expected_public_key=expected_public_key,
+            key_manifest=key_manifest,
+            key_manifest_url=key_manifest_url,
+            trust_root=trust_root,
+            self_attested=False,
+            walk_events=False,
+            verify_closure=False,
+        )
+    )
+    if is_bundle:
+        return evidence, None if report.ok else (report.error or "the bundle does not verify")
+    # Other claims the pack declares do not matter here, only who signed these bytes.
+    integrity = [claim for claim in report.claims if claim.name == "export.integrity.v1"]
+    if integrity and all(c.aggregate_verdict == verdict_value("supported") for c in integrity):
+        return evidence, None
+    return evidence, report.error or "the export's signature does not verify"
+
+
+def _adjudicate_delegation_denied_correctly(
     evidence: Any,
     *,
     event_id: str | None = None,
@@ -3128,10 +3572,18 @@ def verify_delegation_denied_correctly(
             errors=errors,
         )
 
-    integrity_status, integrity_detail = _verify_target_payload_integrity(
+    # A stored event hash does not say which recipe made it. Evidence that pins
+    # one is read with that one; evidence without pins is read with both.
+    hashers = (
+        _EVENT_INTEGRITY_HASHERS
+        if semantics.mode == "legacy_unpinned"
+        else semantics_dispatch.event_integrity_hashers
+    )
+    integrity_status, integrity_detail, recipe = _verify_target_payload_integrity(
         events,
         target,
         semantics_dispatch,
+        hashers,
     )
     if integrity_status != "supported":
         missing = [integrity_detail] if integrity_status == "insufficient_evidence" else []
@@ -3141,7 +3593,23 @@ def verify_delegation_denied_correctly(
             supported_checks=["hash_chain_integrity"],
             missing_requirements=missing,
             errors=errors,
+            **_event_integrity_message(integrity_detail, recipe),
         )
+    covers_added_fields = recipe == GOVERNANCE_EVENT_INTEGRITY_DIGEST_V2_ID
+    recipe_facts = {
+        # None: the event hash also covers a value Keel does not export, so the
+        # payload was checked under the record hash instead.
+        "integrity_digest_recipe": recipe,
+        "fields_not_covered": [
+            name
+            for name in _INTEGRITY_DIGEST_V2_FIELDS
+            if target.get(name) is not None and not covers_added_fields
+        ],
+    }
+    plain_result = result
+
+    def result(**kwargs: Any) -> dict[str, Any]:
+        return plain_result(**recipe_facts, **kwargs)
 
     payload = _event_payload(target)
     version = payload.get("authority_envelope_version")
@@ -3280,7 +3748,7 @@ def verify_delegation_denied_correctly(
 
 
 def _compute_canonical_binding_hash(payload: dict[str, Any]) -> str:
-    return _canonical_permit_binding_hash(payload)
+    return str(digest_or_no_canonical_form(_canonical_permit_binding_hash, payload))
 
 
 def _binding_key_id_from_public_key(public_key: str) -> str:
@@ -3315,6 +3783,14 @@ def _parse_iso_or_none(value: Any) -> datetime | None:
     return dt
 
 
+# Keel signed exports and checkpoints with this key from 2026-04-13, and began
+# to record when a key was activated on 2026-04-27. The recorded start is the
+# later date, so evidence from those two weeks is genuine and older than it.
+_KEY_IN_USE_BEFORE_RECORDED_START = {
+    "sha256:341fe2190d167abc491db6d041da0677": datetime(2026, 4, 13, tzinfo=timezone.utc),
+}
+
+
 def _filter_by_active_window(
     entries: list[dict[str, Any]],
     signing_time: datetime,
@@ -3323,10 +3799,15 @@ def _filter_by_active_window(
 
     An absent bound or explicit JSON null means "open-ended" on that
     side. A present non-null bound that fails to parse makes the entry
-    malformed, so the entry is excluded conservatively.
+    malformed, so the entry is excluded conservatively. So is an entry whose
+    status is unknown, and a retired one that does not say when it ended.
     """
     matches: list[dict[str, Any]] = []
     for entry in entries:
+        if not _entry_status_known(entry) or (
+            entry.get("status") == "retired" and entry.get("valid_to") is None
+        ):
+            continue
         valid_from = None
         valid_to = None
         malformed_window = False
@@ -3339,7 +3820,8 @@ def _filter_by_active_window(
                 malformed_window = True
                 break
             if field == "valid_from":
-                valid_from = parsed
+                in_use = _KEY_IN_USE_BEFORE_RECORDED_START.get(str(entry.get("key_id")))
+                valid_from = min(parsed, in_use) if in_use is not None else parsed
             else:
                 valid_to = parsed
 
@@ -3353,9 +3835,83 @@ def _filter_by_active_window(
     return matches
 
 
+def _entry_status_known(entry: Mapping[str, Any]) -> bool:
+    # A list from before statuses existed has no such field, which means active.
+    # A null one was put there, and says nothing this verifier can rely on.
+    return "status" not in entry or (
+        isinstance(entry["status"], str) and entry["status"] in KEY_STATUSES
+    )
+
+
+def _entry_needs_signing_time(entry: Mapping[str, Any]) -> bool:
+    """Whether the entry's key may only verify what it signed in the past.
+
+    Such a key can be used only with a signing time inside its window.
+    """
+    return entry.get("status") == "retired" or entry.get("valid_to") is not None
+
+
+def _entry_covers(entry: Mapping[str, Any], signing_time: datetime | None) -> bool:
+    """Whether the entry's validity window allows a signature at ``signing_time``.
+
+    A retired key with no end date gives nothing to compare a time with, and a
+    signature without a time cannot be placed inside a window that has ended.
+    """
+    if not _entry_status_known(entry):
+        return False
+    if signing_time is None:
+        return not _entry_needs_signing_time(entry)
+    return bool(_filter_by_active_window([dict(entry)], signing_time))
+
+
+# Every status a key list may state. Any other value, in any other spelling,
+# may be a refusal this verifier does not know, so the key is not used.
+KEY_STATUSES = frozenset({"active", "retired", "revoked", "compromised"})
+
+# How far ahead of this machine's clock a signing time may be.
+_SIGNING_TIME_SKEW = timedelta(days=1)
+
+
+def _entry_compromise_label(entry: Mapping[str, Any]) -> str | None:
+    """Name the mark that says a key was stolen, or None.
+
+    Whoever holds a stolen key also chooses the time written in the artifact,
+    so no claimed time makes such a key usable.
+    """
+    if (
+        entry.get("status") == "compromised"
+        or entry.get("compromised_at") is not None
+        or entry.get("compromise_reason") is not None
+    ):
+        return "compromised"
+    reason = entry.get("revocation_reason")
+    if isinstance(reason, str) and "compromise" in reason.lower():
+        return "revoked for compromise"
+    return None
+
+
+def _entry_withdrawn_label(entry: Mapping[str, Any]) -> str | None:
+    """Name why a trust root withdrew a key, or None.
+
+    The dates are not compared with anything: a date that is in the future
+    or does not parse is still a mark. ``retired`` is ordinary rotation and
+    is not a withdrawal.
+    """
+    compromise = _entry_compromise_label(entry)
+    if compromise is not None:
+        return compromise
+    status = entry.get("status")
+    if status == "revoked" or entry.get("revoked_at") is not None:
+        return "revoked"
+    if not _entry_status_known(entry):
+        return f"in an unknown state ({status!r})"
+    return None
+
+
 def _entry_not_terminal_at(entry: Mapping[str, Any], signing_time: datetime | None) -> bool:
     if signing_time is None:
-        return entry.get("status") not in {"revoked", "compromised"}
+        # Nothing to compare a date with, so any mark refuses the key.
+        return _entry_withdrawn_label(entry) is None
     revoked_at = _parse_iso_or_none(entry.get("revoked_at"))
     compromised_at = _parse_iso_or_none(entry.get("compromised_at"))
     if revoked_at is not None and revoked_at <= signing_time:
@@ -3388,6 +3944,22 @@ def _terminal_status_at(entry: Mapping[str, Any], signing_time: datetime | None)
     return None
 
 
+def _key_withdrawn(entries: Iterable[Mapping[str, Any]], purpose: str) -> str | None:
+    """Name the mark by which any entry for one key withdraws it for every signing time.
+
+    One marked entry is enough, even beside an unmarked entry for the same key.
+    A Permit signing key that was only revoked is judged by time instead.
+    """
+    labels = [label for entry in entries if (label := _entry_withdrawn_label(entry)) is not None]
+    if purpose == PERMIT_BINDING_SIGNING_PURPOSE:
+        labels = [label for label in labels if label != "revoked"]
+    return labels[0] if labels else None
+
+
+def _signing_time_in_future(signing_time: datetime) -> bool:
+    return signing_time > datetime.now(timezone.utc) + _SIGNING_TIME_SKEW
+
+
 def _select_pinned_trust_key(
     entries: list[dict[str, Any]],
     *,
@@ -3400,9 +3972,18 @@ def _select_pinned_trust_key(
         for entry in entries
         if entry.get("key_id") == key_id and entry.get("purpose") == purpose
     ]
+    if _key_withdrawn(matches, purpose):
+        return None, f"pinned trust key {key_id!r} is marked revoked or compromised"
     if signing_time is not None:
+        if _signing_time_in_future(signing_time):
+            return None, "the claimed signing time is in the future"
         matches = _filter_by_active_window(matches, signing_time)
-    matches = [entry for entry in matches if _entry_not_terminal_at(entry, signing_time)]
+    matches = [
+        entry
+        for entry in matches
+        if _key_entry_trusted_at(entry, purpose, signing_time)
+        and _entry_not_terminal_at(entry, signing_time)
+    ]
     if len(matches) != 1:
         return None, "no unique active pinned trust key resolved"
     public_key = matches[0].get("public_key")
@@ -3421,22 +4002,30 @@ def _manifest_signature_payload_bytes(manifest: Mapping[str, Any]) -> bytes:
     )
 
 
-def _remote_key_manifest_requires_signature(source: str) -> bool:
-    return source.startswith(("http://", "https://"))
+class UnsignedKeyListError(ValueError):
+    """The list carries no signature at all."""
 
 
-def _verify_public_key_manifest_signature(
-    body: Mapping[str, Any],
+class RetiredKeyListSignerError(ValueError):
+    """The list's signature is genuine, but its signer has since been retired."""
+
+
+def _is_same_key_source(source: str, other: str | Path | None) -> bool:
+    if other is None:
+        return False
+    if source.startswith(("http://", "https://")) or str(other).startswith(("http://", "https://")):
+        return source == str(other)
+    return Path(source).resolve() == Path(other).resolve()
+
+
+def _check_key_list_signature(
+    signature: Any,
     *,
-    source: str,
+    payload_hash: str,
+    trust_entries: list[dict[str, Any]],
 ) -> None:
-    if body.get("manifest_version") != "keel.public_key_manifest.v1":
-        if "manifest_signature" in body or _remote_key_manifest_requires_signature(source):
-            raise ValueError("public key manifests must use keel.public_key_manifest.v1")
-        return
-    if body.get("canonicalization_profile") != "keel.canonical_json.payload.v1":
-        raise ValueError("public key manifest canonicalization_profile is unsupported")
-    signature = body.get("manifest_signature")
+    """Raise unless ``signature`` is one a current pinned export key made."""
+
     if not isinstance(signature, Mapping):
         raise ValueError("public key manifest is missing manifest_signature")
     if signature.get("signature_type") != "ed25519.content_hash.v1":
@@ -3452,30 +4041,94 @@ def _verify_public_key_manifest_signature(
         and isinstance(signature_value, str)
     ):
         raise ValueError("public key manifest signature fields are incomplete")
-
-    payload_bytes = _manifest_signature_payload_bytes(body)
-    actual_hash = _content_hash(payload_bytes)
-    if actual_hash != content_hash_value:
+    if payload_hash != content_hash_value:
         raise ValueError("public key manifest content_hash does not match signed fields")
 
-    trust_root_source = _SIGNED_KEY_MANIFEST_TRUST_ROOT.get() or str(
-        DEFAULT_TRUST_ROOT_PATH
+    # The list does not sign when it was made, so ``generated_at`` proves
+    # nothing: the signer must be trusted now, not at a time the file claims.
+    pinned = [
+        entry
+        for entry in trust_entries
+        if entry.get("key_id") == signer_key_id and entry.get("purpose") == "export_signing"
+    ]
+    withdrawn = _key_withdrawn(pinned, "export_signing")
+    if withdrawn is not None:
+        raise ValueError(
+            f"public key manifest signer {signer_key_id!r} is {withdrawn} in the trust root"
+        )
+    if len(pinned) != 1:
+        raise ValueError(
+            "public key manifest signer is not a key the trust root pins "
+            "(no unique active pinned trust key resolved)"
+        )
+    public_key = pinned[0].get("public_key")
+    if not isinstance(public_key, str):
+        raise ValueError("public key manifest signature does not verify")
+    problem = _digest_signature_problem(
+        signature,
+        name=_signature_message.PUBLIC_KEY_MANIFEST,
+        digest=payload_hash,
+        public_key=public_key,
+        signature=signature_value,
     )
-    if str(Path(source)) == str(Path(trust_root_source)):
+    if problem is not None:
+        raise ValueError(
+            "public key manifest " + problem.text("signature does not verify")
+        )
+    if pinned[0].get("status") == "retired" or not _entry_covers(
+        {**pinned[0], "status": "active"}, datetime.now(timezone.utc)
+    ):
+        raise RetiredKeyListSignerError(
+            "public key manifest signer is retired in the trust root, and the list "
+            "carries no signed time that shows it was made before that"
+        )
+
+
+def _verify_public_key_manifest_signature(
+    body: Mapping[str, Any],
+    *,
+    source: str,
+) -> list[str]:
+    """Return the ids of the pinned export keys that signed the list, or raise.
+
+    After a rotation a list carries one signature by the previous key and one
+    by the current key (``additional_signatures``), so that a verifier which
+    knows only one of the two can still accept it. One good signature is enough.
+    """
+    if "manifest_signature" not in body and "additional_signatures" not in body:
+        raise UnsignedKeyListError(
+            "the key list is not signed, so nothing shows that Keel issued it. "
+            "Omit it to use the built-in trust root, or pass --trust-root with a "
+            "list you obtained from Keel yourself, not from the evidence"
+        )
+    if body.get("manifest_version") != "keel.public_key_manifest.v1":
+        raise ValueError("public key manifests must use keel.public_key_manifest.v1")
+    if body.get("canonicalization_profile") != "keel.canonical_json.payload.v1":
+        raise ValueError("public key manifest canonicalization_profile is unsupported")
+    additional = body.get("additional_signatures", [])
+    if not isinstance(additional, list):
+        raise ValueError("public key manifest additional_signatures must be a list")
+    payload_hash = _content_hash(_manifest_signature_payload_bytes(body))
+
+    trust_root_source = _bundled_or_pinned_trust_root()
+    if _is_same_key_source(source, trust_root_source):
         trust_entries = _normalize_key_manifest_entries(body)
     else:
-        trust_entries = _load_key_manifest(trust_root_source)
-    signing_time = _parse_iso_or_none(body.get("generated_at"))
-    public_key, error = _select_pinned_trust_key(
-        trust_entries,
-        key_id=signer_key_id,
-        purpose="export_signing",
-        signing_time=signing_time,
-    )
-    if public_key is None:
-        raise ValueError(error or "public key manifest signer is not pinned")
-    if not _verify_ed25519(public_key, actual_hash.encode("utf-8"), signature_value):
-        raise ValueError("public key manifest signature does not verify")
+        trust_entries = _read_key_manifest(trust_root_source)
+    trust_entries = _with_withdrawals(trust_entries, _bundled_root_entries())
+    signers: list[str] = []
+    errors: list[ValueError] = []
+    for signature in (body.get("manifest_signature"), *additional):
+        try:
+            _check_key_list_signature(
+                signature, payload_hash=payload_hash, trust_entries=trust_entries
+            )
+            signers.append(str(signature["key_id"]))
+        except ValueError as exc:
+            errors.append(exc)
+    if signers:
+        return signers
+    raise next((e for e in errors if isinstance(e, RetiredKeyListSignerError)), errors[0])
 
 
 def _normalize_key_manifest_entries(body: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -3504,25 +4157,138 @@ def _normalize_key_manifest_entries(body: Mapping[str, Any]) -> list[dict[str, A
     return entries
 
 
-def _load_key_manifest(source: str) -> list[dict[str, Any]]:
-    """Load a Keel public key manifest from a local file path or URL."""
+def _read_key_list(source: str) -> dict[str, Any]:
     if source.startswith(("http://", "https://")):
         with urllib.request.urlopen(source, timeout=10) as resp:
-            body = json.loads(resp.read().decode("utf-8"))
+            body = strict_json.loads(resp.read().decode("utf-8"))
     else:
-        body = json.loads(Path(source).read_text(encoding="utf-8"))
-
+        body = strict_json.loads(Path(source).read_text(encoding="utf-8"))
     if not isinstance(body, dict) or not isinstance(body.get("keys"), list):
         raise ValueError(f"Key manifest at {source!r} must be a JSON object with a 'keys' list")
+    return body
 
-    if (
-        body.get("manifest_version") == "keel.public_key_manifest.v1"
-        or "manifest_signature" in body
-        or _remote_key_manifest_requires_signature(source)
+
+def _read_key_manifest(source: str) -> list[dict[str, Any]]:
+    """Read a key list from a file or URL, only if something vouches for it.
+
+    A list is accepted when it is the trust root itself (bundled, or the one the
+    caller pinned with ``--trust-root``), or when an export key the trust root
+    pins signed it. Whether it needs a signature is never read from the list: a
+    list that arrives with the evidence could just leave the field out.
+    """
+    source = str(source)
+    body = _read_key_list(source)
+    if _is_same_key_source(source, _UNAUTHENTICATED_KEY_LIST.get()) or _is_same_key_source(
+        source, _AUTHENTICATED_KEY_SNAPSHOT.get()
     ):
-        _verify_public_key_manifest_signature(body, source=source)
-
+        return _normalize_key_manifest_entries(body)
+    if _is_same_key_source(source, _bundled_or_pinned_trust_root()):
+        # The caller vouches for this file. If it states a signature, that must hold.
+        if "manifest_signature" in body or "additional_signatures" in body:
+            _verify_public_key_manifest_signature(body, source=source)
+        elif body.get("manifest_version") == "keel.public_key_manifest.v1":
+            raise ValueError("public key manifest is missing manifest_signature")
+        return _normalize_key_manifest_entries(body)
+    _verify_public_key_manifest_signature(body, source=source)
     return _normalize_key_manifest_entries(body)
+
+
+def _load_key_manifest(source: str) -> list[dict[str, Any]]:
+    """Load a key list that something vouches for (``_read_key_manifest``).
+
+    A key that this release's trust root or the refreshed trust root withdrew
+    stays withdrawn in every other manifest: an older copy, saved before a key
+    was stolen, cannot bring the key back.
+    """
+    return _with_withdrawals(_read_key_manifest(source), _known_withdrawals())
+
+
+def _bundled_root_entries() -> list[dict[str, Any]]:
+    """The trust root in this installation. It is the anchor, so nothing signs it here."""
+    try:
+        body = json.loads(DEFAULT_TRUST_ROOT_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return _normalize_key_manifest_entries(body) if isinstance(body, dict) else []
+
+
+def _known_withdrawals() -> list[dict[str, Any]]:
+    """Every entry the bundled or the refreshed trust root marks as withdrawn."""
+    entries = _bundled_root_entries()
+    if CACHED_TRUST_ROOT_PATH.exists():
+        # The refreshed root is signed by a key the bundled root pins, not by
+        # one an explicit --trust-root names.
+        token = _SIGNED_KEY_MANIFEST_TRUST_ROOT.set(None)
+        try:
+            entries = entries + _read_key_manifest(str(CACHED_TRUST_ROOT_PATH))
+        except (OSError, ValueError, KeyError):
+            pass  # An unreadable cache withdraws nothing; using it as the root still fails.
+        finally:
+            _SIGNED_KEY_MANIFEST_TRUST_ROOT.reset(token)
+    return [entry for entry in entries if _entry_withdrawn_label(entry) is not None]
+
+
+def _raw_public_key(entry: Mapping[str, Any]) -> str | None:
+    value = entry.get("public_key")
+    return value.removeprefix("ed25519:") if isinstance(value, str) else None
+
+
+def _withdrawal_for(
+    public_key: str | None,
+    purpose: Any,
+    withdrawals: Iterable[Mapping[str, Any]],
+) -> Mapping[str, Any] | None:
+    """The mark that applies to a key: a theft for any purpose, a revocation for its own."""
+    revoked = None
+    for mark in withdrawals:
+        if public_key is None or _raw_public_key(mark) != public_key:
+            continue
+        if _entry_compromise_label(mark) is not None:
+            return mark
+        if mark.get("purpose") == purpose and revoked is None:
+            revoked = mark
+    return revoked
+
+
+def _with_withdrawals(
+    entries: list[dict[str, Any]],
+    withdrawals: Iterable[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """Copy withdrawal marks onto the same keys in another manifest."""
+    marks = [mark for mark in withdrawals if _entry_withdrawn_label(mark) is not None]
+    if not marks:
+        return entries
+    result = []
+    for entry in entries:
+        mark = _withdrawal_for(_raw_public_key(entry), entry.get("purpose"), marks)
+        if mark is not None and _entry_compromise_label(entry) is None:
+            earlier = _parse_iso_or_none(entry.get("revoked_at"))
+            stated = _parse_iso_or_none(mark.get("revoked_at"))
+            entry = dict(entry)
+            for field in ("status", "compromised_at", "compromise_reason", "revocation_reason"):
+                if mark.get(field) is not None:
+                    entry[field] = mark[field]
+            if earlier is None or stated is None or stated < earlier:
+                entry["revoked_at"] = mark.get("revoked_at")
+        result.append(entry)
+    return result
+
+
+def _evidence_key_list_source(path: str | Path) -> tuple[str | None, str | None]:
+    """Decide whether a key list carried inside the evidence may be used.
+
+    Whoever made the evidence also chose this list, so it names trusted keys
+    only when its own signature verifies under the trust root. Returns
+    ``(source, None)`` when it does and ``(None, reason)`` when it does not.
+    """
+    source = str(path)
+    try:
+        _load_key_manifest(source)
+    except UnsignedKeyListError:
+        return None, "it is not signed"
+    except Exception as exc:
+        return None, str(exc)
+    return source, None
 
 
 def _resolve_from_manifest(
@@ -3561,8 +4327,11 @@ def _resolve_from_manifest(
                 None,
                 f"key_id {key_id!r} not found in key manifest for purpose={purpose!r}",
             )
-        # Prefer an exact unique match
-        entry = matches[0]
+        # A key may be listed once per validity window. Naming a key does not
+        # extend its window: ``_key_entry_refusal`` refuses an entry that does
+        # not cover the signing time.
+        covering = [e for e in matches if _entry_covers(e, signing_time)]
+        entry = covering[0] if covering else matches[0]
         pub = entry.get("public_key")
         if not isinstance(pub, str):
             return None, None, "matched manifest entry has no public_key"
@@ -3621,21 +4390,68 @@ def _resolve_from_manifest(
     )
 
 
+def _key_entry_refusal(
+    entry: Mapping[str, Any],
+    purpose: str,
+    signing_time: datetime | None,
+) -> str | None:
+    """Why a manifest entry may not verify an artifact signed at ``signing_time``.
+
+    One rule for every place that picks a key from a manifest; None means the
+    key may be used.
+
+    - A key marked compromised is refused for every purpose, whatever time the
+      artifact claims.
+    - A Permit signing key that was only revoked keeps verifying what it signed
+      inside its validity window before that time. Any other key is refused
+      once it is marked revoked, whatever time the artifact claims.
+    - A key in a state this verifier does not know is refused.
+    - A signing time outside the key's validity window, or in the future, is
+      refused. So is a retired key that gives no end date, and a key whose
+      window has an end when the artifact names no signing time.
+    """
+    label = _entry_withdrawn_label(entry)
+    if label is not None and not (
+        label == "revoked"
+        and purpose == PERMIT_BINDING_SIGNING_PURPOSE
+        and _permit_historical_key_eligible(entry, signing_time)
+    ):
+        return label
+    if signing_time is None:
+        if _entry_needs_signing_time(entry):
+            return f"{entry.get('status') or 'time-limited'}, and the artifact names no signing time,"
+        return None
+    if _signing_time_in_future(signing_time):
+        return f"named for a signing time in the future ({signing_time.isoformat()})"
+    if not _filter_by_active_window([dict(entry)], signing_time):
+        return (
+            f"{entry.get('status') or 'listed'} and was not valid at {signing_time.isoformat()} "
+            f"(valid_from={entry.get('valid_from')} valid_to={entry.get('valid_to')})"
+        )
+    return None
+
+
 def _key_entry_trusted_at(
     entry: Mapping[str, Any],
     purpose: str,
     signing_time: datetime | None,
 ) -> bool:
-    """Whether a manifest entry may verify an artifact signed at ``signing_time``.
+    return _key_entry_refusal(entry, purpose, signing_time) is None
 
-    One rule for every place that picks a key from a manifest. A Permit
-    signing key keeps verifying what it signed inside its validity window
-    before it was revoked or compromised. Any other key is refused once the
-    manifest marks it revoked or compromised.
+
+def _pinned_key_refusal(public_key: str, purpose: str) -> str | None:
+    """Refuse a key given directly when a Keel trust root says it was withdrawn.
+
+    A key given with a flag, or embedded in the artifact, has no manifest entry
+    of its own, so its status comes from the bundled and refreshed trust roots.
     """
-    if purpose == PERMIT_BINDING_SIGNING_PURPOSE:
-        return _permit_historical_key_eligible(entry, signing_time)
-    return _entry_not_terminal_at(entry, signing_time)
+    mark = _withdrawal_for(public_key.removeprefix("ed25519:"), purpose, _known_withdrawals())
+    if mark is None:
+        return None
+    label = _entry_withdrawn_label(mark)
+    if label == "revoked" and purpose == PERMIT_BINDING_SIGNING_PURPOSE:
+        return None  # It may still verify what it signed before; no time is known here.
+    return f"the given key is {label} in the Keel trust root (key_id {mark.get('key_id')!r})"
 
 
 def _resolve_trust_key(
@@ -3657,23 +4473,26 @@ def _resolve_trust_key(
     filter retired candidates by their active window. None falls back to
     the legacy single-candidate rule.
 
-    A manifest entry that is revoked or compromised is refused for every
-    caller. A Permit signing key is refused from its revocation or
-    compromise time on and outside its validity window; any other key is
-    refused once the manifest marks it, whatever time the artifact claims.
-    There is no switch to skip this: the check was once opt-in per caller,
-    and most callers never opted in.
+    ``_key_entry_refusal`` holds the rule for a manifest entry, and it applies
+    to every caller, with or without a ``key_id``. There is no switch to skip
+    this: the check was once opt-in per caller, and most callers never opted in.
     """
     if expected_public_key is not None:
+        refusal = _pinned_key_refusal(expected_public_key, purpose)
+        if refusal is not None:
+            return None, "", refusal
         return expected_public_key, "user-supplied", None
 
     if public_key_url is not None:
         try:
             with urllib.request.urlopen(public_key_url, timeout=10) as resp:
-                body = json.loads(resp.read().decode("utf-8"))
+                body = strict_json.loads(resp.read().decode("utf-8"))
             pub = body.get("public_key")
             if not isinstance(pub, str) or not pub.startswith("ed25519:"):
                 return None, "", f"unexpected response shape from {public_key_url}"
+            refusal = _pinned_key_refusal(pub, purpose)
+            if refusal is not None:
+                return None, "", refusal
             return pub, f"fetched from {public_key_url}", None
         except Exception as exc:
             return None, "", f"could not fetch public key: {exc}"
@@ -3692,9 +4511,15 @@ def _resolve_trust_key(
         if err is not None:
             return None, "", err
         assert pub is not None and entry is not None
-        if not _key_entry_trusted_at(entry, purpose, signing_time):
+        same_key = [e for e in entries if e.get("purpose") == purpose and (
+            e.get("public_key") == pub or e.get("key_id") == entry.get("key_id")
+        )]
+        refusal = _key_withdrawn(same_key, purpose) or _key_entry_refusal(
+            entry, purpose, signing_time
+        )
+        if refusal is not None:
             return None, "", (
-                f"key_id {entry.get('key_id')!r} is {entry.get('status')} in the key "
+                f"key_id {entry.get('key_id')!r} is {refusal} in the key "
                 f"manifest for purpose={purpose!r}"
             )
         # Only the wheel's known bundled root establishes production-root
@@ -3705,12 +4530,19 @@ def _resolve_trust_key(
             Path(key_manifest_source).resolve() == DEFAULT_TRUST_ROOT_PATH.resolve()
         ):
             manifest_label = "bundled Keel production trust root"
+        elif _is_same_key_source(key_manifest_source, _UNAUTHENTICATED_KEY_LIST.get()):
+            manifest_label = UNAUTHENTICATED_KEY_LIST_TRUST_SOURCE
+        elif _SIGNED_KEY_MANIFEST_TRUST_ROOT.get():
+            manifest_label = USER_TRUST_ROOT_TRUST_SOURCE
         return pub, (
             f"{manifest_label} ({key_manifest_source}) "
             f"key_id={entry.get('key_id')} status={entry.get('status')}"
         ), None
 
     if artifact_pub is not None:
+        refusal = _pinned_key_refusal(artifact_pub, purpose)
+        if refusal is not None:
+            return None, "", refusal
         return artifact_pub, "self-attested (embedded public_key)", None
 
     return None, "", "no trust key available (artifact is unsigned)"
@@ -3720,43 +4552,280 @@ def _bundled_key_manifest_source() -> str | None:
     return str(DEFAULT_TRUST_ROOT_PATH) if DEFAULT_TRUST_ROOT_PATH.exists() else None
 
 
+def _key_list_index(entries: list[dict[str, Any]]) -> dict[tuple[str, str], dict[str, Any]]:
+    return {
+        (str(entry.get("purpose")), str(entry.get("key_id"))): entry
+        for entry in entries
+        if entry.get("key_id") is not None
+    }
+
+
+def _key_list_state(entry: Mapping[str, Any]) -> tuple[Any, ...]:
+    """The parts of a key entry that decide what the key may verify."""
+    return (
+        entry.get("public_key"),
+        entry.get("status"),
+        *(
+            _parse_iso_or_none(entry.get(field)) or entry.get(field)
+            for field in ("valid_from", "valid_to", "revoked_at", "compromised_at")
+        ),
+    )
+
+
+def _older_key_list_reason(held: Mapping[str, Any], offered: Mapping[str, Any]) -> str | None:
+    """Why ``offered`` is an older key list than ``held``, or None if it is not.
+
+    A key list carries no version number, and its ``generated_at`` is optional
+    and outside the signature. So the signed entries are compared: a later list
+    keeps every key and never takes back a retirement, a revocation or a
+    compromise. The date only settles lists that lose nothing.
+    """
+    held_keys = _key_list_index(_normalize_key_manifest_entries(held))
+    offered_keys = _key_list_index(_normalize_key_manifest_entries(offered))
+    for identity, before in held_keys.items():
+        purpose, key_id = identity
+        name = f"{purpose} key {key_id}"
+        after = offered_keys.get(identity)
+        if after is None:
+            return f"it does not list {name}"
+        if after.get("public_key") != before.get("public_key"):
+            return f"it gives another public key for {name}"
+        for status, field in (("compromised", "compromised_at"), ("revoked", "revoked_at")):
+            if before.get("status") != status and before.get(field) is None:
+                continue
+            if after.get("status") != status and after.get(field) is None:
+                return f"it does not say that {name} is {status}"
+            was, now = _parse_iso_or_none(before.get(field)), _parse_iso_or_none(after.get(field))
+            if was is not None and (now is None or now > was):
+                return f"it gives no date, or a later one, for when {name} was {status}"
+        was, now = _parse_iso_or_none(before.get("valid_to")), _parse_iso_or_none(after.get("valid_to"))
+        if (was is not None and (now is None or now > was)) or (
+            before.get("status") == "retired" and after.get("status") == "active"
+        ):
+            return f"it does not say that {name} is retired, or gives a later date"
+    held_at = _parse_iso_or_none(held.get("generated_at"))
+    offered_at = _parse_iso_or_none(offered.get("generated_at"))
+    if held_at is not None and offered_at is not None and offered_at < held_at:
+        held_state = {key: _key_list_state(entry) for key, entry in held_keys.items()}
+        offered_state = {key: _key_list_state(entry) for key, entry in offered_keys.items()}
+        if held_state != offered_state:
+            return f"it is dated {offered.get('generated_at')}, before {held.get('generated_at')}"
+    return None
+
+
+def _key_list_from_file(path: Path) -> dict[str, Any] | None:
+    try:
+        body = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return body if isinstance(body, dict) and isinstance(body.get("keys"), list) else None
+
+
+def _held_key_lists() -> list[tuple[str, dict[str, Any]]]:
+    """The key lists a refresh must not go back from: this release's and the cached one.
+
+    A cached file that is unsigned, or not signed by a key this release pins,
+    is not held against a new list, so a refresh can still repair it.
+    """
+    held: list[tuple[str, dict[str, Any]]] = []
+    bundled = _key_list_from_file(DEFAULT_TRUST_ROOT_PATH)
+    if bundled is not None:
+        held.append(("the list in this release", bundled))
+    cached = _key_list_from_file(CACHED_TRUST_ROOT_PATH)
+    if cached is not None and cached.get("manifest_version") == "keel.public_key_manifest.v1":
+        try:
+            _verify_public_key_manifest_signature(cached, source=str(CACHED_TRUST_ROOT_PATH))
+        except (OSError, ValueError):
+            pass
+        else:
+            held.append(("the cached list", cached))
+    return held
+
+
+def _refused_key_list_reason(
+    held_lists: list[tuple[str, dict[str, Any]]],
+    offered: Mapping[str, Any],
+    signers: Iterable[str],
+) -> str | None:
+    """Why a correctly signed key list must not replace the ones already held.
+
+    ``signers`` are the keys whose signature on the list verified. A list made
+    during a rotation has two; one that no held list withdrew is enough.
+    """
+    marks: dict[str, str] = {}
+    for label, held in held_lists:
+        for entry in _normalize_key_manifest_entries(held):
+            if entry.get("purpose") == "export_signing" and (
+                mark := _entry_withdrawn_label(entry)
+            ):
+                marks.setdefault(str(entry.get("key_id")), f"which {label} marks {mark}")
+    signers = list(signers)
+    if all(signer in marks for signer in signers):
+        named = "; ".join(f"key {signer}, {marks[signer]}" for signer in signers)
+        return f"it is signed by {named or 'no key this release pins'}"
+    for label, held in held_lists:
+        older = _older_key_list_reason(held, offered)
+        if older is not None:
+            return f"it is older than {label}: {older}"
+    return None
+
+
+def _unknown_key_list_signer(payload: Any) -> str | None:
+    """The key id that signed ``payload``, if this release lists none of its signers."""
+    if not isinstance(payload, Mapping):
+        return None
+    additional = payload.get("additional_signatures")
+    blocks = [payload.get("manifest_signature"), *(additional if isinstance(additional, list) else [])]
+    named = [b["key_id"] for b in blocks if isinstance(b, Mapping) and isinstance(b.get("key_id"), str)]
+    bundled = _key_list_from_file(DEFAULT_TRUST_ROOT_PATH)
+    if not named or bundled is None:
+        return None
+    known = _key_list_index(_normalize_key_manifest_entries(bundled))
+    return None if any(("export_signing", key_id) in known for key_id in named) else named[0]
+
+
+_STALE_CACHE_WARNING_EMITTED = False
+
+
 def _cached_key_manifest_source() -> str | None:
-    """Path to the user-refreshed manifest at ``~/.keel-verifier/trust-root.json`` if present."""
-    return str(CACHED_TRUST_ROOT_PATH) if CACHED_TRUST_ROOT_PATH.exists() else None
+    """Path to the user-refreshed manifest at ``~/.keel-verifier/trust-root.json`` if usable.
+
+    A cache left over from before this release was installed is not used: it
+    would hide a rotation or a compromise the release already knows about. A
+    cached list that shares no key with the release belongs to another Keel
+    instance and is used as it is.
+    """
+    global _STALE_CACHE_WARNING_EMITTED
+    if not CACHED_TRUST_ROOT_PATH.exists():
+        return None
+    cached, bundled = _key_list_from_file(CACHED_TRUST_ROOT_PATH), _key_list_from_file(DEFAULT_TRUST_ROOT_PATH)
+    if cached is not None and bundled is not None:
+        shared = _key_list_index(_normalize_key_manifest_entries(cached)).keys() & (
+            _key_list_index(_normalize_key_manifest_entries(bundled)).keys()
+        )
+        reason = _older_key_list_reason(bundled, cached) if shared else None
+        if reason is not None:
+            if not _STALE_CACHE_WARNING_EMITTED:
+                _STALE_CACHE_WARNING_EMITTED = True
+                print(
+                    f"WARNING: not using the cached key list {CACHED_TRUST_ROOT_PATH}: {reason}. "
+                    "Using the newer list in this release.",
+                    file=sys.stderr,
+                )
+            return None
+    return str(CACHED_TRUST_ROOT_PATH)
+
+
+def _bundled_or_pinned_trust_root() -> str:
+    """The list that vouches for other lists. The refreshed cache never does."""
+    return _SIGNED_KEY_MANIFEST_TRUST_ROOT.get() or str(DEFAULT_TRUST_ROOT_PATH)
 
 
 def _pinned_key_manifest_source() -> str | None:
-    return _cached_key_manifest_source() or _bundled_key_manifest_source()
+    return (
+        _UNAUTHENTICATED_KEY_LIST.get()
+        or _SIGNED_KEY_MANIFEST_TRUST_ROOT.get()
+        or _cached_key_manifest_source()
+        or _bundled_key_manifest_source()
+    )
 
 
 def _key_manifest_source_for_args(args: argparse.Namespace) -> str | None:
     """Resolve which trust-root source to use for a verification run.
 
     Resolution order:
-      1. Explicit ``--key-manifest`` / ``--key-manifest-url`` argument.
+      1. ``--unauthenticated-key-list``, then ``--key-manifest`` / ``--key-manifest-url``.
       2. Self-attested mode short-circuits to no manifest.
-      3. Cached manifest at ``~/.keel-verifier/trust-root.json`` (populated by
-         ``keel-verify refresh-keys``).
-      4. Bundled trust root shipped with the wheel.
+      3. ``--trust-root``.
+      4. Cached manifest at ``~/.keel-verifier/trust-root.json`` (populated by
+         ``keel-verify refresh-keys``), unless the bundled one is newer.
+      5. Bundled trust root shipped with the wheel.
     """
-    explicit = getattr(args, "key_manifest", None) or getattr(args, "key_manifest_url", None)
+    explicit = (
+        getattr(args, "unauthenticated_key_list", None)
+        or getattr(args, "key_manifest", None)
+        or getattr(args, "key_manifest_url", None)
+    )
     if explicit:
-        return explicit
+        return str(explicit)
     if getattr(args, "self_attested", False):
         return None
-    cached = _cached_key_manifest_source()
-    if cached is not None:
-        return cached
-    return _bundled_key_manifest_source()
+    return getattr(args, "trust_root", None) or _pinned_key_manifest_source()
+
+
+class AmbiguousChainHeadsError(ValueError):
+    """Chain heads whose signed text can be read as other heads."""
+
+
+_CHAIN_SCOPE_RE = re.compile(r'[^\x00-\x20\x7f",{\[][^\x00-\x20\x7f",]{0,255}')
+_CHAIN_HEAD_HASH_RE = re.compile(r"(?:sha256:)?[0-9a-f]{64}")
 
 
 def _composite_hash(chain_heads: dict[str, dict[str, Any]]) -> str:
+    """Hash the heads as ``scope:sequence:record_hash`` lines.
+
+    The signed text has no escaping, so a line break inside a name or a hash,
+    or a further colon inside a hash, lets one text stand for different heads:
+    a scope could be folded into its neighbour and vanish under a valid
+    signature. Text that Keel signed as something else, such as a row of an
+    export, could be cut into a scope, number and hash the same way. Heads that
+    do not have the form of chain heads are refused. Keel never writes them.
+    """
+
     parts: list[str] = []
     for scope_key in sorted(chain_heads.keys()):
         head = chain_heads[scope_key]
-        parts.append(f"{scope_key}:{head['sequence_number']}:{head['last_record_hash']}")
+        sequence, record_hash = head["sequence_number"], head["last_record_hash"]
+        if (
+            not _CHAIN_SCOPE_RE.fullmatch(scope_key)
+            or type(sequence) is not int
+            or sequence < 0
+            or not isinstance(record_hash, str)
+            or not _CHAIN_HEAD_HASH_RE.fullmatch(record_hash)
+        ):
+            raise AmbiguousChainHeadsError(
+                f"chain_heads[{scope_key!r}] has a form that can be read as other chain heads "
+                "or as another signed text"
+            )
+        parts.append(f"{scope_key}:{sequence}:{record_hash}")
     combined = "\n".join(parts)
     return f"sha256:{hashlib.sha256(combined.encode('utf-8')).hexdigest()}"
+
+
+# Keel signs exports, checkpoints, key lists and export envelopes the same way:
+# a bare "sha256:<hex>" string that does not say which one it is, today with
+# one key. Until the signed message carries a type, each reader refuses bytes
+# that have the form of another signed document.
+_CHECKPOINT_PREIMAGE_LINE_RE = re.compile(rb"[^\n]+:\d+:(sha256:)?[0-9a-f]{64}")
+_SINGLE_FILE_PROFILES = (
+    "keel.permit_exact/",
+    "keel.permit_co_signature/",
+    "keel.mcp_review_journey/",
+)
+
+
+def _export_signed_as_other_type(export_data: bytes) -> str | None:
+    """Name the other signed document these export bytes are, or None."""
+
+    lines = export_data.rstrip(b"\n").split(b"\n")
+    if all(_CHECKPOINT_PREIMAGE_LINE_RE.fullmatch(line) for line in lines):
+        return "an integrity checkpoint"
+    if not export_data.lstrip().startswith(b"{"):
+        return None
+    try:
+        document = json.loads(export_data.decode("utf-8"))
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(document, dict):
+        return None
+    if document.get("manifest_version") == "keel.public_key_manifest.v1":
+        return "a public key list"
+    if document.get("version") in (EXPORT_ENVELOPE_VERSION, WHOLE_MANIFEST_ENVELOPE_VERSION):
+        return "an export envelope"
+    profile = document.get("profile")
+    if isinstance(profile, str) and profile.startswith(_SINGLE_FILE_PROFILES):
+        return f"the body of a single-file {profile} bundle"
+    return None
 
 
 # ─── Mode 1: export ────────────────────────────────────────────────
@@ -3885,17 +4954,41 @@ def _decode_export_json_payload(export_data: bytes) -> bytes:
     return export_data
 
 
+def _export_json_ambiguity(export_data: bytes) -> str | None:
+    """Why a JSON or JSON Lines export payload cannot be read one way, or None."""
+    try:
+        text = _decode_export_json_payload(export_data).decode("utf-8")
+    except Exception:
+        return None
+    try:
+        strict_json.loads(text)
+        return None
+    except strict_json.AmbiguousJSONError as exc:
+        return str(exc)
+    except ValueError:
+        pass
+    for line in text.splitlines():
+        try:
+            if line.strip():
+                strict_json.loads(line)
+        except strict_json.AmbiguousJSONError as exc:
+            return str(exc)
+        except ValueError:
+            return None
+    return None
+
+
 def _load_export_json_document(export_data: bytes) -> Any:
     decoded = _decode_export_json_payload(export_data).decode("utf-8")
     try:
-        return json.loads(decoded)
+        return strict_json.loads(decoded)
     except json.JSONDecodeError as exc:
         records: list[dict[str, Any]] = []
         for line_number, line in enumerate(decoded.splitlines(), start=1):
             if not line.strip():
                 continue
             try:
-                record = json.loads(line)
+                record = strict_json.loads(line)
             except json.JSONDecodeError as line_exc:
                 raise ValueError(
                     f"JSONL line {line_number} is not valid JSON: {line_exc}"
@@ -4110,9 +5203,15 @@ def _proof_bridge_walk_entry(
         "record_hash": normalized.get("record_hash"),
         "prev_hash": normalized.get("prev_hash"),
         "created_at": normalized.get("created_at"),
-        "chain_format_version": str(normalized.get("chain_format_version") or "v1"),
+        "chain_format_version": _chain_format_version(normalized),
         "payload_json": payload,
     }
+    for field in ("payload_digest", "metadata_digest", "payload_complete"):
+        value = _first_present(record, field)
+        if value is None:
+            value = _first_present(source, field)
+        if value is not None:
+            entry[field] = value
     for field in _PROOF_BRIDGE_SELECTOR_HASH_FIELDS:
         if field in record:
             entry[field] = record[field]
@@ -4124,7 +5223,7 @@ def _proof_bridge_walk_entry(
 
 
 def _walk_entry_identity(entry: dict[str, Any]) -> tuple[Any, ...] | None:
-    """Everything the v1 record hash commits to, plus the stated hashes.
+    """Everything a record hash commits to, plus the stated hashes.
 
     Two entries with the same identity are the same chain entry supplied
     twice, so keeping one loses nothing: the kept copy's hash is still
@@ -4153,7 +5252,9 @@ def _walk_entry_identity(entry: dict[str, Any]) -> tuple[Any, ...] | None:
         created_at.strftime("%Y-%m-%dT%H:%M:%S.%f"),
         entry.get("prev_hash"),
         entry.get("record_hash"),
-        entry.get("chain_format_version"),
+        str(_chain_format_version(entry)),
+        str(entry.get("payload_digest")),
+        str(entry.get("metadata_digest")),
     )
 
 
@@ -4200,6 +5301,31 @@ def _governance_events_proof_bridge_arrays(
     return arrays, None
 
 
+def _derived_chain_scope(export: Mapping[str, Any]) -> str | None:
+    """The chain a project's events are on, for records that do not state it."""
+    project_id = export.get("project_id")
+    return f"project:{project_id}" if isinstance(project_id, str) and project_id else None
+
+
+def _governance_record_as_chain_entry(
+    record: dict[str, Any], *, derived_chain_scope: str | None
+) -> dict[str, Any]:
+    """Read an exported event record as the chain entry its record hash covers.
+
+    ``created_at`` in a record is when the row was written. The hash covers
+    ``occurred_at``. A chain scope the record states itself is kept, so a wrong
+    one still fails.
+    """
+    entry = dict(record)
+    entry["chain_format_version"] = _chain_format_version(record)
+    entry["created_at"] = record.get("occurred_at") or record.get("created_at")
+    if "payload_json" not in entry and isinstance(record.get("payload"), dict):
+        entry["payload_json"] = record["payload"]
+    if not entry.get("chain_scope") and derived_chain_scope is not None:
+        entry["chain_scope"] = derived_chain_scope
+    return entry
+
+
 def _governance_events_export_as_walk_bundle(
     bundle: dict[str, Any],
 ) -> tuple[dict[str, Any] | None, int | None, int]:
@@ -4220,23 +5346,15 @@ def _governance_events_export_as_walk_bundle(
         return None, _walk_structure_fail("records must be a list"), 0
 
     chain_entries: list[dict[str, Any]] = []
-    project_id = bundle.get("project_id")
-    derived_chain_scope = (
-        f"project:{project_id}" if isinstance(project_id, str) and project_id else None
-    )
+    derived_chain_scope = _derived_chain_scope(bundle)
     for record_index, record in enumerate(records):
         if not isinstance(record, dict):
             return None, _walk_structure_fail(
                 f"records[{record_index}] must be an object",
             ), 0
-        entry = dict(record)
-        entry["chain_format_version"] = str(record.get("chain_format_version") or "v1")
-        entry["created_at"] = record.get("occurred_at") or record.get("created_at")
-        if "payload_json" not in entry and isinstance(record.get("payload"), dict):
-            entry["payload_json"] = record["payload"]
-        if not entry.get("chain_scope") and derived_chain_scope is not None:
-            entry["chain_scope"] = derived_chain_scope
-        chain_entries.append(entry)
+        chain_entries.append(
+            _governance_record_as_chain_entry(record, derived_chain_scope=derived_chain_scope)
+        )
 
     bridge_arrays, bridge_failure = _governance_events_proof_bridge_arrays(
         bundle,
@@ -4288,13 +5406,91 @@ def _governance_events_export_as_walk_bundle(
     }, None, bridge_count
 
 
+def _bare_hash(value: Any) -> str:
+    return str(value).removeprefix("sha256:")
+
+
+def _walked_end_against_checkpoint(
+    chain_scope: Any,
+    entries: list[dict[str, Any]],
+    heads: Mapping[str, Any],
+) -> tuple[str | None, str]:
+    """Compare one walked scope with the scope's head in a verified checkpoint.
+
+    ``entries`` are in sequence order. Returns a reason code, or None when the
+    export holds the very event the checkpoint names as the last one.
+    """
+    scope = _scope_label(chain_scope)
+    head = heads.get(scope)
+    if not isinstance(head, Mapping):
+        return WALK_END_NOT_CONFIRMED, f"the checkpoint has no chain head for chain_scope={scope}"
+    sequence, record_hash = head.get("sequence_number"), head.get("last_record_hash")
+    first, last = entries[0]["sequence_number"], entries[-1]["sequence_number"]
+    entry = next((e for e in entries if e["sequence_number"] == sequence), None)
+    if entry is not None:
+        if _bare_hash(entry["record_hash"]) == _bare_hash(record_hash):
+            later = f"; events {sequence + 1} to {last} are newer than it" if last > sequence else ""
+            return None, (
+                f"chain_scope={scope} end confirmed by the checkpoint through "
+                f"sequence_number={sequence}{later}"
+            )
+        return WALK_CHECKPOINT_MISMATCH, (
+            f"chain_scope={scope} sequence_number={sequence} has another record_hash in the "
+            "checkpoint than in this export"
+        )
+    if isinstance(sequence, int) and sequence > last:
+        return WALK_END_NOT_CONFIRMED, (
+            f"chain_scope={scope} ends at sequence_number={last} in this export, but had reached "
+            f"{sequence} at the checkpoint: later events are not in this export"
+        )
+    return WALK_END_NOT_CONFIRMED, (
+        f"chain_scope={scope} covers sequence_number {first} to {last} in this export, without "
+        f"the checkpoint's event {sequence}"
+    )
+
+
+def _walk_checkpoint_heads(args: argparse.Namespace) -> tuple[Mapping[str, Any] | None, str | None]:
+    """The chain heads of the checkpoint given with ``--checkpoint``, once it verifies."""
+    path = getattr(args, "checkpoint", None)
+    if not path:
+        return None, None
+    result = verify_checkpoint(
+        path,
+        expected_public_key=getattr(args, "expected_public_key", None),
+        key_manifest=_key_manifest_source_for_args(args),
+        self_attested=bool(getattr(args, "self_attested", False)),
+    )
+    if not result.ok:
+        return None, f"the checkpoint does not verify: {result.error}"
+    body = _load_checkpoint_body_for_tsa_trust(path)
+    heads = body.get("chain_heads") if body is not None else None
+    if not isinstance(heads, dict):
+        return None, "the checkpoint has no chain_heads"
+    return heads, None
+
+
+def _walk_requested_events(
+    export_data: bytes,
+    args: argparse.Namespace,
+    semantics_dispatch: SemanticsDispatch | None = None,
+) -> int:
+    """Walk the export's events, against the ``--checkpoint`` file if there is one."""
+    heads, error = _walk_checkpoint_heads(args)
+    if error is not None:
+        return _walk_fail(WALK_CHECKPOINT_INVALID, error)
+    return _walk_export_events(export_data, semantics_dispatch, checkpoint_heads=heads)
+
+
 def _walk_export_events(
     export_data: bytes,
     semantics_dispatch: SemanticsDispatch | None = None,
+    checkpoint_heads: Mapping[str, Any] | None = None,
 ) -> int:
     if semantics_dispatch is None:
         semantics_dispatch = _legacy_dispatch()
-    record_hashers = semantics_dispatch.record_hashers
+    # The version is a property of each entry, so both are read whichever the pack pins.
+    record_hashers = {"v1": _compute_record_hash_v1, **semantics_dispatch.record_hashers}
+    readable_versions = {*record_hashers, _RECORD_HASH_V2}
     try:
         bundle = _load_export_json_document(export_data)
     except Exception as exc:
@@ -4303,6 +5499,7 @@ def _walk_export_events(
     if not isinstance(bundle, dict):
         return _walk_structure_fail("bundle must be a JSON object")
     proof_bridge_entries = 0
+    declares_scope = _scope_export_declaration_present(export_data)
     if bundle.get("schema") == "keel.governance_events/v1":
         bundle, conversion_result, proof_bridge_entries = (
             _governance_events_export_as_walk_bundle(bundle)
@@ -4345,8 +5542,8 @@ def _walk_export_events(
                 return _walk_structure_fail(
                     f"chain_entries[{entry_index}] must be an object",
                 )
-            version = entry.get("chain_format_version")
-            if version not in record_hashers:
+            version = _chain_format_version(entry)
+            if not isinstance(version, str) or version not in readable_versions:
                 return _walk_fail(
                     WALK_UNKNOWN_CHAIN_FORMAT,
                     (f"event_id={_entry_id(entry)} chain_format_version={version!r}"),
@@ -4391,8 +5588,8 @@ def _walk_export_events(
                     return _walk_structure_fail(
                         f"records[{record_index}].chain_entries[{entry_index}] must be an object",
                     )
-                version = entry.get("chain_format_version")
-                if version not in record_hashers:
+                version = _chain_format_version(entry)
+                if not isinstance(version, str) or version not in readable_versions:
                     return _walk_fail(
                         WALK_UNKNOWN_CHAIN_FORMAT,
                         (f"event_id={_entry_id(entry)} chain_format_version={version!r}"),
@@ -4414,6 +5611,8 @@ def _walk_export_events(
                     return sequence_failure
 
     record_hash_checks = 0
+    contents_checked = 0
+    contents_not_checked = 0
     prev_hash_checks = 0
     sequence_checks = 0
     for chain_scope, entries in sorted(
@@ -4441,19 +5640,27 @@ def _walk_export_events(
                 sequence_number = _required_int(entry, "sequence_number")
                 record_hash = _required_str(entry, "record_hash")
                 prev_hash = _required_str(entry, "prev_hash")
-                hasher = record_hashers[entry["chain_format_version"]]
-                expected_hash = hasher(
-                    event_id=_required_str(entry, "event_id"),
-                    event_type=_required_str(entry, "event_type"),
-                    resource_type=_optional_str(entry, "resource_type"),
-                    resource_id=_optional_str(entry, "resource_id"),
-                    outcome=_optional_str(entry, "outcome"),
-                    severity=_required_str(entry, "severity"),
-                    created_at=entry.get("created_at"),
-                    prev_hash=prev_hash,
-                    sequence_number=sequence_number,
-                )
-            except (TypeError, ValueError) as exc:
+                version = _chain_format_version(entry)
+                if version == _RECORD_HASH_V2:
+                    expected_hash = _compute_record_hash_v2(entry)
+                    if entry["payload_complete"]:
+                        contents_checked += 1
+                    else:
+                        contents_not_checked += 1
+                else:
+                    _refuse_restated_v1(entry)
+                    expected_hash = record_hashers[version](
+                        event_id=_required_str(entry, "event_id"),
+                        event_type=_required_str(entry, "event_type"),
+                        resource_type=_optional_str(entry, "resource_type"),
+                        resource_id=_optional_str(entry, "resource_id"),
+                        outcome=_optional_str(entry, "outcome"),
+                        severity=_required_str(entry, "severity"),
+                        created_at=entry.get("created_at"),
+                        prev_hash=prev_hash,
+                        sequence_number=sequence_number,
+                    )
+            except (TypeError, ValueError, RecursionError) as exc:
                 return _walk_fail(
                     WALK_RECORD_HASH_MISMATCH,
                     f"event_id={event_id} could not recompute hash: {exc}",
@@ -4465,6 +5672,10 @@ def _walk_export_events(
                     WALK_RECORD_HASH_MISMATCH,
                     (f"event_id={event_id} expected={expected_hash} actual={record_hash}"),
                 )
+            if version == _RECORD_HASH_V2:
+                early = _early_record_hash_v2_problem(entry)
+                if early is not None:
+                    return _walk_fail(WALK_UNKNOWN_CHAIN_FORMAT, f"event_id={event_id} {early}")
 
             if previous is not None:
                 prev_hash_checks += 1
@@ -4495,6 +5706,28 @@ def _walk_export_events(
 
             previous = entry
 
+    confirmed_ends: list[str] = []
+    unconfirmed_ends: list[str] = []
+    if checkpoint_heads is not None:
+        outcomes = [
+            _walked_end_against_checkpoint(chain_scope, entries, checkpoint_heads)
+            for chain_scope, entries in by_scope.items()
+        ]
+        for code, detail in outcomes:
+            if code == WALK_CHECKPOINT_MISMATCH:
+                return _walk_fail(code, detail)
+        confirmed_ends = [detail for code, detail in outcomes if code is None]
+        unconfirmed_ends = [detail for code, detail in outcomes if code is not None]
+        # An export that declares its own signed scope states where it ends, and
+        # export.scope_faithfulness.v1 checks that. Only a contradiction fails it here.
+        if unconfirmed_ends and not declares_scope:
+            return _walk_fail(WALK_END_NOT_CONFIRMED, "; ".join(unconfirmed_ends))
+
+    # Printed before the summary: these lines name scopes the export supplied.
+    for detail in confirmed_ends:
+        print(f"WALK-EVENTS: {detail}")
+    for detail in unconfirmed_ends:
+        print(f"WALK-EVENTS: end not confirmed: {detail}")
     print("WALK-EVENTS: VERIFIED")
     print(f"  chain_scopes:        {len(by_scope)}")
     print(f"  entries_walked:      {entries_walked}")
@@ -4503,8 +5736,15 @@ def _walk_export_events(
         # disclosed records, so they are reported apart from them.
         print(f"  proof_bridge_entries: {proof_bridge_entries} (selector metadata only)")
     print(f"  record_hash_checks:  {record_hash_checks} PASS")
+    if contents_checked:
+        print(f"  contents_checked:    {contents_checked} PASS (whole payload matches the record hash)")
+    if contents_not_checked:
+        print(f"  contents_not_checked: {contents_not_checked} (payload partly shown or erased)")
     print(f"  prev_hash_checks:    {prev_hash_checks} PASS (excludes window-edge entries)")
     print(f"  sequence_checks:     {sequence_checks} PASS")
+    print(f"  NOT CHECKED: {WALK_LIMIT_PAYLOADS}")
+    if not confirmed_ends or unconfirmed_ends:
+        print(f"  NOT CHECKED: {WALK_LIMIT_END}")
     return 0
 
 
@@ -5190,7 +6430,7 @@ def _adjudicate_permit_authority_chain_v1(
     chain_digest = _authority_digest(permit)
     # v8 is v7 plus the covering standing approval; it carries the same
     # authority-chain subject fields.
-    if binding_version not in {"v7", "v8", "v9", "v10"}:
+    if binding_version not in {"v7", "v8", "v9", "v10", "v11"}:
         return _authority_chain_claim(
             input_doc=input_doc,
             verdict=_authority_code_verdict("authority_chain.typed_absence"),
@@ -7124,7 +8364,7 @@ def _permit_v2_canonical_bytes(
     envelope_version: str | None,
     payload: Mapping[str, Any],
 ) -> bytes:
-    if str(envelope_version or "").strip() in {"v5", "v6", "v7", "v8", "v9", "v10"}:
+    if str(envelope_version or "").strip() in {"v5", "v6", "v7", "v8", "v9", "v10", "v11"}:
         return rfc8785.dumps(dict(payload))
     return _canonical_json_bytes(dict(payload))
 
@@ -7157,7 +8397,7 @@ def _permit_v2_account_id(
         manifest,
         ("account_id", "organization_id", "org_id", "tenant_id", "project_id"),
     )
-    if envelope_version in {"v7", "v8", "v9", "v10"}:
+    if envelope_version in {"v7", "v8", "v9", "v10", "v11"}:
         canonical_payload = permit.get("canonical_payload")
         signed_id, signed_field = _permit_v2_identity_value(
             canonical_payload if isinstance(canonical_payload, Mapping) else None,
@@ -7794,6 +9034,8 @@ def _permit_v2_entry_identity(entry: dict[str, Any], *fields: str) -> str | None
 
 
 def _permit_v2_key_entry_active_at(entry: dict[str, Any], signing_time: datetime) -> bool:
+    if not _entry_status_known(entry):
+        return False
     valid_from = _parse_iso_or_none(entry.get("valid_from") or entry.get("active_from"))
     if valid_from is not None and signing_time < valid_from:
         return False
@@ -7852,7 +9094,7 @@ def _resolve_permit_v2_slot_key(
     signing_time: datetime,
     key_manifest_source: str | None,
 ) -> tuple[str | None, str | None]:
-    source = key_manifest_source or _cached_key_manifest_source() or _bundled_key_manifest_source()
+    source = key_manifest_source or _pinned_key_manifest_source()
     if source is None:
         return None, "no permit v2 key registry evidence available"
     try:
@@ -8357,7 +9599,7 @@ def _permit_binding_key_candidates(
     key_manifest_source: str | None,
     signing_time: datetime | None,
 ) -> tuple[list[dict[str, Any]], str | None]:
-    source = key_manifest_source or _cached_key_manifest_source() or _bundled_key_manifest_source()
+    source = key_manifest_source or _pinned_key_manifest_source()
     if source is None:
         return [], "no permit-binding trust root available"
     try:
@@ -8424,24 +9666,25 @@ _PERMIT_DECISION_ENVELOPE_PAYLOAD_DUPLICATES = (
 )
 
 
-def _v10_decision_context_error(canonical_payload: Mapping[str, Any]) -> str | None:
-    """A v10 binding signs an online keel.permit_decision_context.v2 block that names this Permit's
+def _signed_decision_context_error(canonical_payload: Mapping[str, Any]) -> str | None:
+    """A v10 or v11 binding signs an online keel.permit_decision_context.v2 block that names this Permit's
     own decision signature as its authority (by the binding key) and nothing else."""
 
     from .decision_context import valid_context_v2
 
+    version = canonical_payload.get("binding_version")
     context = canonical_payload.get("decision_context")
     if not valid_context_v2(context, mode="online") or context.get("record_purpose") != "authorization":
-        return "v10 decision_context is not a valid online permit-decision-context-v2 block"
+        return f"{version} decision_context is not a valid online permit-decision-context-v2 block"
     authority = context["authority"]
     if authority.get("reference") != "enclosing_permit" or authority.get("key_id") != canonical_payload.get(
         "binding_key_id"
     ):
-        return "v10 decision_context authority does not name this Permit's binding key"
+        return f"{version} decision_context authority does not name this Permit's binding key"
     # keel-api fixes the block when it binds the Permit: a reviewed Permit later signed as allow keeps review.
     allowed = {"allow": {"allow", "review"}, "deny": {"deny", "throttle"}, "challenge": {"review"}}
     if context["status"]["disposition"] not in allowed.get(canonical_payload.get("decision"), set()):
-        return "v10 decision_context disposition cannot have led to the signed decision"
+        return f"{version} decision_context disposition cannot have led to the signed decision"
     return None
 
 
@@ -8475,7 +9718,7 @@ def _permit_decision_schema_error(evidence: dict[str, Any]) -> str | None:
     for field in ("permit_id", "project_id", "issued_at", "binding_key_id"):
         if not _is_nonempty_str(canonical_payload.get(field)):
             return f"canonical_payload.{field} must be a non-empty string"
-    if binding_version in {"v7", "v8", "v9", "v10"}:
+    if binding_version in {"v7", "v8", "v9", "v10", "v11"}:
         if not _is_nonempty_str(canonical_payload.get("subject_id")):
             return "canonical_payload.subject_id must be a non-empty string"
         if canonical_payload.get("subject_type") not in {
@@ -8492,12 +9735,16 @@ def _permit_decision_schema_error(evidence: dict[str, Any]) -> str | None:
             if value is not None and not _is_uuid_text(value):
                 return f"canonical_payload.{field} must be a UUID string or null"
     constraints = canonical_payload.get("constraints")
-    if binding_version == "v10":
-        error = _v10_decision_context_error(canonical_payload)
-        if error is not None:
-            return error
+    if binding_version == "v11" and canonical_payload["replay_receipt_due"] is not True:
+        return "v11 replay_receipt_due must be true"
+    if binding_version in FIXED_FIELD_BINDING_VERSIONS:
+        # v11 signs null where Keel recorded no decision context. v10 always signs one.
+        if binding_version == "v10" or canonical_payload["decision_context"] is not None:
+            error = _signed_decision_context_error(canonical_payload)
+            if error is not None:
+                return error
         if isinstance(constraints, dict) and "decision_context" in constraints:
-            return "v10 carries its decision context at the top level, never in constraints"
+            return f"{binding_version} carries its decision context at the top level, never in constraints"
     elif isinstance(constraints, dict) and "decision_context" in constraints:
         from .decision_context import valid_context
 
@@ -8508,11 +9755,11 @@ def _permit_decision_schema_error(evidence: dict[str, Any]) -> str | None:
     ):
         return "v9 exact_action envelope is malformed"
     if (
-        binding_version == "v10"
+        binding_version in FIXED_FIELD_BINDING_VERSIONS
         and canonical_payload.get("exact_action") is not None
         and not exact_action_is_well_formed(canonical_payload.get("exact_action"))
     ):
-        return "v10 exact_action envelope is malformed"
+        return f"{binding_version} exact_action envelope is malformed"
     standing_approval_error = _standing_approval.signed_binding_error(canonical_payload)
     if standing_approval_error is not None:
         return standing_approval_error
@@ -8546,8 +9793,8 @@ def _permit_decision_resource_attributes(
         return raw, None
     if isinstance(raw, str):
         try:
-            decoded = json.loads(raw)
-        except json.JSONDecodeError as exc:
+            decoded = strict_json.loads(raw)
+        except ValueError as exc:
             return None, _PermitDecisionBindingFailure(
                 verdict="insufficient_evidence",
                 reason_code="permit.binding.resource_attributes_json_invalid",
@@ -8591,10 +9838,11 @@ def _permit_decision_wire_body(
             return raw, field, None
         if isinstance(raw, str):
             # c5 byte-equivalence floor: parse once; this object feeds both
-            # canonical hash recomputation and verdict logic without hooks.
+            # canonical hash recomputation and verdict logic. A repeated key is
+            # refused: it would let two readers see two different requests.
             try:
-                decoded = json.loads(raw)
-            except json.JSONDecodeError as exc:
+                decoded = strict_json.loads(raw)
+            except ValueError as exc:
                 return None, field, _PermitDecisionBindingFailure(
                     verdict="insufficient_evidence",
                     reason_code="permit.binding.wire_body_json_invalid",
@@ -8760,7 +10008,8 @@ def _permit_decision_binding_recompute_checks(
         preserve_mcp_idempotency = (
             str(canonical_payload.get("provider") or "").strip().lower() == "mcp"
         )
-        actual_hash = canonical_provider_wire_body_hash(
+        actual_hash = digest_or_no_canonical_form(
+            canonical_provider_wire_body_hash,
             wire_body,
             binding_request_canonical_version=canonical_version,
             preserve_mcp_tool_argument_idempotency=preserve_mcp_idempotency,
@@ -8768,7 +10017,7 @@ def _permit_decision_binding_recompute_checks(
         if actual_hash != expected_hash:
             reason = (
                 f"permit.binding.{version}.wire_body_hash_mismatch"
-                if version in {"v5", "v6", "v7", "v8", "v9", "v10"}
+                if version in {"v5", "v6", "v7", "v8", "v9", "v10", "v11"}
                 else "permit.binding.wire_body_hash_mismatch"
             )
             return _PermitDecisionBindingFailure(
@@ -8793,12 +10042,12 @@ def _permit_decision_binding_recompute_checks(
             if unbound_paths:
                 boundary.append(_permit_decision_wire_body_boundary(unbound_paths))
 
-    if version not in {"v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10"}:
+    if version not in {"v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11"}:
         return None
 
     resource_attributes, resource_failure = _permit_decision_resource_attributes(evidence)
 
-    if version in {"v6", "v7", "v8", "v9", "v10"}:
+    if version in {"v6", "v7", "v8", "v9", "v10", "v11"}:
         resource_attributes_canonical_hash = canonical_payload.get(
             "resource_attributes_canonical_hash"
         )
@@ -8818,8 +10067,8 @@ def _permit_decision_binding_recompute_checks(
         if resource_failure is not None:
             return resource_failure
         assert resource_attributes is not None
-        recomputed_resource_attributes_hash = canonical_resource_attributes_payload(
-            resource_attributes
+        recomputed_resource_attributes_hash = digest_or_no_canonical_form(
+            canonical_resource_attributes_payload, resource_attributes
         )
         if recomputed_resource_attributes_hash != resource_attributes_canonical_hash:
             reason_version = str(version)
@@ -8844,12 +10093,12 @@ def _permit_decision_binding_recompute_checks(
         if resource_failure is not None:
             return resource_failure
         assert resource_attributes is not None
-        recomputed_spend_scope_hash = canonical_spend_scope_payload(
-            resource_attributes.get("spend_scope")
+        recomputed_spend_scope_hash = digest_or_no_canonical_form(
+            canonical_spend_scope_payload, resource_attributes.get("spend_scope")
         )
         if recomputed_spend_scope_hash != spend_scope_hash:
             spend_reason_version = (
-                str(version) if version in {"v5", "v6", "v7", "v8", "v9", "v10"} else "v3"
+                str(version) if version in {"v5", "v6", "v7", "v8", "v9", "v10", "v11"} else "v3"
             )
             return _PermitDecisionBindingFailure(
                 verdict="disproved",
@@ -8865,7 +10114,7 @@ def _permit_decision_binding_recompute_checks(
                 ],
             )
 
-    if version not in {"v4", "v5", "v6", "v7", "v8", "v9", "v10"}:
+    if version not in {"v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11"}:
         return None
 
     delegation_policy_hash = canonical_payload.get("delegation_policy_hash")
@@ -8879,7 +10128,7 @@ def _permit_decision_binding_recompute_checks(
     )
     if recomputed_delegation_policy_hash != delegation_policy_hash:
         delegation_reason_version = (
-            str(version) if version in {"v5", "v6", "v7", "v8", "v9", "v10"} else "v4"
+            str(version) if version in {"v5", "v6", "v7", "v8", "v9", "v10", "v11"} else "v4"
         )
         return _PermitDecisionBindingFailure(
             verdict="disproved",
@@ -9101,11 +10350,19 @@ def _adjudicate_permit_decision_v1(
         from .decision_context import present_context
 
         binding_message += ". Issuer statement: " + present_context(context)
-    elif canonical_payload.get("binding_version") == "v10":
+    elif (
+        canonical_payload.get("binding_version") in FIXED_FIELD_BINDING_VERSIONS
+        and canonical_payload["decision_context"] is not None
+    ):
         from .decision_context import present_context_v2
 
         binding_message += ". Decision context: " + " ".join(
             present_context_v2(canonical_payload["decision_context"])
+        )
+    if canonical_payload.get("binding_version") == "v11":
+        binding_message += (
+            ". Keel signed that it recorded this decision with a replay receipt. "
+            "This check does not look for the receipt"
         )
     # Managed MCP classification basis (keel.mcp_classification_basis.v1),
     # signed inside the Permit constraints. Strict per-artifact version
@@ -9890,6 +11147,113 @@ def _adjudicate_permit_dispatch_absence_after_revocation_v1(
     )
 
 
+def _recorded_dispatch_after_revocation_claims(
+    *,
+    document: dict[str, Any],
+    manifest: dict[str, Any],
+    key_manifest_source: str | None,
+) -> list[ClaimVerdict]:
+    """Report a dispatch the signed records place at or after a revocation.
+
+    Runs whatever the pack claims about itself, so a file that lists no such
+    claim (a single-file bundle has no claim list) cannot stay silent about a
+    violation its own records show. It never establishes absence: with no such
+    record it returns nothing.
+    """
+
+    entries = _iter_export_entries(document)
+    dispatches = list(entries)
+    block = document.get("scope_faithfulness")
+    segments = block.get("segments") if isinstance(block, dict) else None
+    for segment in segments if isinstance(segments, list) else []:
+        evidence = segment.get("chain_evidence") if isinstance(segment, dict) else None
+        for field in ("disclosure_records", "proof_bridge_records"):
+            records = evidence.get(field) if isinstance(evidence, dict) else None
+            if isinstance(records, list):
+                dispatches.extend(record for record in records if isinstance(record, dict))
+    candidates = [{key: value for key, value in document.items() if key != "records"}]
+    candidates[0].pop("chain_entries", None)
+    candidates.extend({"chain_entries": [entry]} for entry in entries)
+    seen: set[str] = set()
+    for candidate in candidates:
+        event, _hash, _path = _find_revocation_evidence(candidate)
+        if event is None or not isinstance(event.get("permit_id"), str):
+            continue
+        if event["permit_id"] in seen or _parse_iso_or_none(event.get("effective_at")) is None:
+            continue
+        predicate = {
+            "equals": {
+                "project_id": event.get("project_id"),
+                "permit_id": event["permit_id"],
+                "event_type": "dispatch.egress_bound",
+            },
+            "ranges": {
+                "occurred_at": {"gte": event["effective_at"], "lt": "9999-12-31T00:00:00Z"}
+            },
+        }
+        if not any(_scope_predicate_matches(record, predicate) for record in dispatches):
+            continue
+        seen.add(event["permit_id"])
+        revocation = _adjudicate_permit_revoked_v1(
+            export_document={"project_id": document.get("project_id"), **candidate},
+            manifest=manifest,
+            key_manifest_source=key_manifest_source,
+        )
+        if revocation.aggregate_verdict != verdict_value("supported"):
+            return [
+                revocation,
+                _absence_claim(
+                    segment_id=None,
+                    verdict="insufficient_evidence",
+                    reason_code=revocation.reason_code or "PERMIT_REVOKED_EVIDENCE_MISSING",
+                    message=(
+                        "the records show a dispatch after a recorded revocation, but the "
+                        "revocation itself could not be verified"
+                    ),
+                    evidence=["permit.revoked.v1"],
+                ),
+            ]
+        return [
+            revocation,
+            _absence_claim(
+                segment_id=None,
+                verdict="disproved",
+                reason_code="EXPORT_SCOPE_POST_REVOCATION_DISPATCH_PRESENT",
+                message="a signed dispatch.egress_bound record is at or after revocation effective_at",
+                evidence=["export.records"],
+            ),
+        ]
+    return []
+
+
+def _recorded_dispatch_violation(
+    *,
+    document: dict[str, Any],
+    manifest: dict[str, Any],
+    key_manifest_source: str | None,
+    claims: list[ClaimVerdict],
+    diagnostics: list[str],
+) -> tuple[list[ClaimVerdict], str | None]:
+    """The claims to add to a report for recorded dispatches, and the violation if proven."""
+
+    found = _recorded_dispatch_after_revocation_claims(
+        document=document,
+        manifest=manifest,
+        key_manifest_source=key_manifest_source,
+    )
+    if not found:
+        return [], None
+    present = {claim.name for claim in claims}
+    absence = found[-1]
+    if absence.aggregate_verdict == verdict_value("disproved"):
+        return (
+            [claim for claim in found if claim.name not in present],
+            absence.message or absence.reason_code,
+        )
+    diagnostics.append(f"WARNING: {absence.message}")
+    return [replace(claim, required=False) for claim in found if claim.name not in present], None
+
+
 def _entry_permit_id(context: dict[str, Any]) -> str | None:
     entry = context["entry"]
     payload = _entry_payload(entry)
@@ -10162,6 +11526,7 @@ PERMANENT_ALLOWLIST = make_permanent_allowlist(
     closure_v2=_verify_closure_v2,
     composite_hash=_composite_hash,
     governance_event_integrity_hash=_compute_governance_event_integrity_hash,
+    governance_event_integrity_hash_v2=_compute_governance_event_integrity_hash_v2,
     integrity_batch_hash=_compute_integrity_batch_hash,
     authority_envelope_v0=compare_authority_envelopes,
 )
@@ -11096,7 +12461,7 @@ def _verify_permit_workflow_snapshots(
 
 def _json_document_or_none(data: bytes) -> dict[str, Any] | None:
     try:
-        value = json.loads(data.decode("utf-8"))
+        value = strict_json.loads(data.decode("utf-8"))
     except Exception:
         return None
     return value if isinstance(value, dict) else None
@@ -11199,10 +12564,18 @@ def _verify_signed_workflow_sibling(
             WORKFLOW_SIGNATURE_INVALID,
             "workflow_evidence public_key does not match trusted key",
         )
-    if not _verify_ed25519(trusted_pub, actual_hash.encode("utf-8"), signature):
+    problem = _digest_signature_problem(
+        descriptor,
+        name=_signature_message.WORKFLOW_EVIDENCE,
+        digest=actual_hash,
+        public_key=trusted_pub,
+        signature=signature,
+        signed_at=signing_time,
+    )
+    if problem is not None:
         return None, _workflow_fail(
             WORKFLOW_SIGNATURE_INVALID,
-            "workflow_evidence sibling signature invalid",
+            problem.text("workflow_evidence sibling signature invalid"),
         )
     document = _json_document_or_none(workflow_data)
     if document is None:
@@ -11285,7 +12658,7 @@ def _read_jsonl_from_zip(
     for line_number, line in enumerate(raw.splitlines(), start=1):
         if not line.strip():
             continue
-        value = json.loads(line)
+        value = strict_json.loads(line)
         if not isinstance(value, dict):
             raise ValueError(f"{name}:{line_number} must be a JSON object")
         records.append(value)
@@ -11296,7 +12669,7 @@ def _incident_manifest_from_zip(zip_file: zipfile.ZipFile) -> dict[str, Any] | N
     for name in ("manifest.json", "bundle_manifest.json"):
         if name not in zip_file.namelist():
             continue
-        value = json.loads(zip_file.read(name).decode("utf-8"))
+        value = strict_json.loads(zip_file.read(name).decode("utf-8"))
         if not isinstance(value, dict):
             raise ValueError(f"{name} must be a JSON object")
         return value
@@ -11382,7 +12755,7 @@ def _verify_incident_bundle(
             )
 
         try:
-            metadata = json.loads(zip_file.read("incident_metadata.json").decode("utf-8"))
+            metadata = strict_json.loads(zip_file.read("incident_metadata.json").decode("utf-8"))
             if not isinstance(metadata, dict):
                 raise ValueError("incident_metadata.json must be an object")
             if metadata.get("schema") != "keel.incident_evidence/v1":
@@ -11495,10 +12868,14 @@ def _validate_manifest_payload(payload: dict[str, Any]) -> int:
 
 
 def _captured_check(callable_, *args, **kwargs) -> tuple[int | None, str, str]:
+    global _legacy_vanta_schema_warning_printed
     stdout = io.StringIO()
     stderr = io.StringIO()
+    shown = _legacy_vanta_schema_warning_printed
     with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
         result = callable_(*args, **kwargs)
+    # A once-only warning that went into the buffer has not been shown yet.
+    _legacy_vanta_schema_warning_printed = shown
     return result, stdout.getvalue(), stderr.getvalue()
 
 
@@ -11638,7 +13015,7 @@ def _standing_approval_permit_view(document: Any) -> dict[str, Any] | None:
 def _permit_decision_context_view(canonical: Mapping[str, Any]) -> dict[str, Any]:
     """The signed decision context of a verified binding, or the statement that none was recorded.
 
-    v10 signs a permit-decision-context-v2 block at the top level. An older binding may carry a v1
+    v10 (and v11, unless it signs null) signs a permit-decision-context-v2 block at the top level. An older binding may carry a v1
     block in its constraints (validated when the binding was checked). A valid binding with neither
     is legacy: its context was not recorded, and nothing is inferred or added.
     """
@@ -11646,7 +13023,7 @@ def _permit_decision_context_view(canonical: Mapping[str, Any]) -> dict[str, Any
     from .decision_context import NOT_RECORDED, present_context, present_context_v2, valid_context_v2
 
     context = canonical.get("decision_context")
-    if canonical.get("binding_version") == "v10" and valid_context_v2(context, mode="online"):
+    if canonical.get("binding_version") in FIXED_FIELD_BINDING_VERSIONS and valid_context_v2(context, mode="online"):
         return {"status": "recorded", "version": "keel.permit_decision_context.v2", "mode": "online",
                 "statement": present_context_v2(context)}
     constraints = canonical.get("constraints")
@@ -11737,6 +13114,18 @@ def _export_report(
             and claim.aggregate_verdict != verdict_value("supported")
         }
     )
+    # A disproved claim fails the run even when nobody asked for it: the
+    # evidence contradicts itself, whatever else about it checks out.
+    disproved = [
+        claim for claim in claims if claim.aggregate_verdict == verdict_value("disproved")
+    ]
+    if disproved:
+        ok = False
+        if exit_code == 0:
+            exit_code = 1
+        if error is None:
+            first = disproved[0]
+            error = f"{first.reason_code or first.name}: {first.message or 'claim disproved'}"
     if unsupported_requested:
         ok = False
         if exit_code == 0:
@@ -11752,6 +13141,84 @@ def _export_report(
         diagnostics=_report_diagnostics(diagnostics, semantics),
         semantics=semantics.report_semantics() if semantics is not None else legacy_semantics(),
     )
+
+
+MANIFEST_COMMITMENT_VERSION = "keel.export_manifest_commitment.v1"
+
+
+def _export_signed_details(
+    export_data: bytes, manifest: Mapping[str, Any], *, trusted_pub: str
+) -> SignedDetails:
+    """Whether Keel signed the manifest's own fields, and whether they describe this export.
+
+    ``manifest.signature`` covers ``content_hash`` only. ``claim_set`` decides
+    which checks run, and the project, dates and labels say what the export is
+    about, so they need a signature of their own.
+    """
+
+    ambiguity = _export_json_ambiguity(export_data)
+    if ambiguity is not None:
+        return SignedDetails("unsupported", ambiguity, reason_code="EXPORT_JSON_AMBIGUOUS")
+    details = check_export_envelope(manifest, public_key=trusted_pub, verify=_verify_ed25519)
+    if details.status == "disproved":
+        return details
+    if details.status == "unauthenticated" and _export_must_have_envelope(
+        _json_or_none(export_data)
+    ):
+        return SignedDetails(
+            "disproved",
+            "the manifest has no envelope_signature, but Keel signs one for every compliance "
+            "export of this date: it was removed, so the manifest's fields cannot be trusted",
+            reason_code="MANIFEST_ENVELOPE_SIGNATURE_REMOVED",
+        )
+    return _manifest_commitment_problem(export_data, manifest) or details
+
+
+def _manifest_commitment_problem(
+    export_data: bytes, manifest: Mapping[str, Any], *, unsigned: bool = False
+) -> SignedDetails | None:
+    """Why a manifest is not the one its signed export says it must have, or None.
+
+    An export can state, in its own signed bytes, that its manifest is signed
+    too, in which format, and which export it describes. An export that states
+    nothing is an older one, or in a format with no place for the statement.
+    ``unsigned`` says that no signature of this manifest was checked.
+    """
+
+    try:
+        document = _load_export_json_document(export_data)
+    except Exception:
+        return None
+    if not isinstance(document, dict) or "manifest_commitment" not in document:
+        return None
+    commitment = document["manifest_commitment"]
+    version = commitment.get("version") if isinstance(commitment, dict) else None
+    if isinstance(version, str) and version != MANIFEST_COMMITMENT_VERSION:
+        return SignedDetails(
+            "unsupported",
+            f"this verifier does not read manifest commitment format {version!r}, so the "
+            "manifest was not checked against the export; use a newer keel-verifier",
+            reason_code="MANIFEST_COMMITMENT_VERSION_UNSUPPORTED",
+        )
+    identity = commitment.get("manifest_identity") if isinstance(commitment, dict) else None
+    if (
+        version is None
+        or commitment.get("envelope_required") is not True
+        or not isinstance(commitment.get("envelope_version"), str)
+        or not isinstance(identity, dict)
+    ):
+        problem = "the signed export's manifest_commitment is malformed"
+    elif unsigned or not manifest.get("envelope_signature"):
+        problem = "the export says its manifest is signed, but this manifest is not"
+    elif manifest.get("envelope_version") != commitment["envelope_version"]:
+        problem = "the manifest's envelope_version is not the one the signed export names"
+    else:
+        # A member that the manifest lacks must be null in the commitment.
+        different = sorted(k for k, value in identity.items() if manifest.get(k) != value)
+        if not different:
+            return None
+        problem = f"the manifest does not describe this export: {', '.join(different)} differ"
+    return SignedDetails("disproved", problem, reason_code="MANIFEST_COMMITMENT_MISMATCH")
 
 
 def _export_integrity_claim(
@@ -11796,6 +13263,54 @@ def _export_integrity_claim(
     )
 
 
+UNSIGNED_MANIFEST_MESSAGE = (
+    "MANIFEST_SIGNATURE_MISSING: the manifest is unsigned. The export matches the hash "
+    "in the manifest, but nothing shows that Keel produced either file"
+)
+EXIT_NOT_PROVEN = 2
+
+
+def _hold_back_unproven_success(report: VerificationReport) -> VerificationReport:
+    """Turn a success that rests on nothing Keel signed into exit code 2.
+
+    That is an unsigned manifest, or a key list nothing vouches for. Every
+    caller of ``verify_export_structured`` gets this, whatever it prints.
+    """
+
+    if not report.ok:
+        return report
+    mismatch = next(
+        (
+            claim
+            for claim in report.claims
+            if claim.name == "export.scope_identity.v1"
+            and claim.aggregate_verdict == verdict_value("disproved")
+        ),
+        None,
+    )
+    if mismatch is not None:
+        return replace(report, ok=False, exit_code=1, error=mismatch.message)
+    reasons: list[str] = []
+    if _UNAUTHENTICATED_KEY_LIST.get():
+        reasons.append(f"KEY_LIST_UNAUTHENTICATED: {UNAUTHENTICATED_KEY_LIST_WARNING}")
+    if report.artifact.get("manifest_signature") == "missing":
+        reasons.append(UNSIGNED_MANIFEST_MESSAGE)
+    if not reasons:
+        return report
+    artifact = dict(report.artifact)
+    if artifact.get("evidence_verdict") == "VERIFIED":
+        artifact["evidence_verdict"] = "INCOMPLETE"
+        artifact["reason_code"] = reasons[0].partition(":")[0]
+    return replace(
+        report,
+        ok=False,
+        exit_code=EXIT_NOT_PROVEN,
+        artifact=artifact,
+        error=". ".join(reasons),
+        diagnostics=[*report.diagnostics, *reasons],
+    )
+
+
 def _payload_record_count(export_data: bytes) -> int | None:
     try:
         document = _load_export_json_document(export_data)
@@ -11813,6 +13328,7 @@ def _evaluate_export_scope_identity(
     *,
     manifest: dict[str, Any],
     export_data: bytes,
+    metadata_signed: bool = False,
 ) -> ClaimVerdict | None:
     identity_fields = (
         "export_id",
@@ -11861,7 +13377,6 @@ def _evaluate_export_scope_identity(
                 f"does not match payload records={record_count}"
             ),
             evidence=["manifest.record_count", "export.records"],
-            required=False,
         )
 
     try:
@@ -11882,6 +13397,19 @@ def _evaluate_export_scope_identity(
             reason_code="EXPORT_SCOPE_PROJECT_ID_MISMATCH",
             message="manifest project_id does not match payload project_id",
             evidence=["manifest.project_id", "export.project_id"],
+        )
+    if not metadata_signed and not isinstance(project_id, str):
+        return _single_subject_claim(
+            "export.scope_identity.v1",
+            subject_type="manifest_identity",
+            subject_id=str(manifest.get("export_id") or "<unknown>"),
+            verdict="insufficient_evidence",
+            reason_code="EXPORT_SCOPE_PROJECT_ID_UNCONFIRMED",
+            message=(
+                "the manifest names a project but nothing signed confirms it: the "
+                "export payload has no project_id and the manifest fields are not signed"
+            ),
+            evidence=["manifest.project_id", "export.project_id"],
             required=False,
         )
 
@@ -11891,9 +13419,45 @@ def _evaluate_export_scope_identity(
         subject_id=str(manifest.get("export_id") or "<unknown>"),
         verdict="supported",
         reason_code="EXPORT_SCOPE_IDENTITY_SUPPORTED",
-        message="manifest identity fields match the export payload shape",
+        # The claim compares the manifest with the payload. Whether Keel signed
+        # these fields is artifact.manifest_details.
+        message="manifest identity fields match the export payload shape"
+        + ("" if metadata_signed else "; Keel did not sign them"),
         evidence=["manifest", "export.records"],
         required=False,
+    )
+
+
+# From here on every compliance export Keel issues has an envelope signature.
+# Keel's service has signed them since 2026-11-06, and the release that was
+# deployed on 2026-12-24 does.
+EXPORT_ENVELOPE_REQUIRED_FROM = datetime(2026, 12, 25, tzinfo=timezone.utc)
+
+
+def _export_signed_date(export_data: bytes, manifest: Mapping[str, Any]) -> datetime | None:
+    """When the export says it was made; its own signed bytes come first."""
+
+    document = _json_or_none(export_data)
+    generated_at = document.get("generated_at") if isinstance(document, dict) else None
+    return _parse_iso_or_none(generated_at) or _parse_iso_or_none(manifest.get("signed_at"))
+
+
+def _export_must_have_envelope(document: Any) -> bool:
+    """Whether the signed export bytes themselves say an envelope was issued.
+
+    Reads the export document, which ``manifest.signature`` covers, and never
+    the manifest: whoever removed the envelope can edit that too.
+    """
+
+    if not isinstance(document, dict):
+        return False
+    artifact_ref = document.get("artifact_ref")
+    generated_at = _parse_iso_or_none(document.get("generated_at"))
+    return (
+        isinstance(artifact_ref, dict)
+        and artifact_ref.get("type") == "compliance_export"
+        and generated_at is not None
+        and generated_at >= EXPORT_ENVELOPE_REQUIRED_FROM
     )
 
 
@@ -12100,7 +13664,7 @@ def _exact_keys(value: Any, keys: set[str]) -> bool:
 def _load_bundled_semantic(relative_path: str) -> dict[str, Any]:
     path = Path(relative_path)
     raw = resources.files("keel_verifier").joinpath("data", *path.parts).read_bytes()
-    value = json.loads(raw.decode("utf-8"))
+    value = strict_json.loads(raw.decode("utf-8"))
     if not isinstance(value, dict):
         raise ValueError(f"{relative_path} must be a JSON object")
     return value
@@ -12314,7 +13878,7 @@ def _scope_merkle_root(
 
 
 def _scope_sidecar_signed_bytes(sidecar: dict[str, Any]) -> bytes:
-    signed = json.loads(_canonical_json(sidecar))
+    signed = strict_json.loads(_canonical_json(sidecar))
     del signed["signature"]["signature"]
     return _canonical_json_bytes(signed)
 
@@ -12384,7 +13948,10 @@ def _scope_sidecar_schema_error(sidecar: Any) -> str | None:
         return "reserved_namespaces must be unique supported namespace strings"
 
     signature = sidecar.get("signature")
-    if not _exact_keys(signature, {"algorithm", "key_id", "signature"}):
+    if not isinstance(signature, dict) or not _exact_keys(
+        {k: v for k, v in signature.items() if k != _signature_message.SIGNATURE_MESSAGE_FIELD},
+        {"algorithm", "key_id", "signature"},
+    ):
         return "signature block must contain algorithm, key_id, and signature"
     if signature.get("algorithm") != "Ed25519":
         return "signature algorithm must be Ed25519"
@@ -12448,7 +14015,7 @@ def _resolve_scope_trust_key(
     signing_time: datetime | None,
     key_manifest_source: str | None,
 ) -> tuple[str | None, str | None, str | None]:
-    source = key_manifest_source or _cached_key_manifest_source() or _bundled_key_manifest_source()
+    source = key_manifest_source or _pinned_key_manifest_source()
     if source is None:
         return None, None, "CHECKPOINT_SCOPE_STATE_KEY_UNRESOLVED"
     try:
@@ -12459,6 +14026,8 @@ def _resolve_scope_trust_key(
     matches = [entry for entry in purpose_entries if entry.get("key_id") == key_id]
     if not matches:
         return None, None, "CHECKPOINT_SCOPE_STATE_KEY_UNRESOLVED"
+    if _key_withdrawn(matches, purpose):
+        return None, None, "CHECKPOINT_SCOPE_STATE_KEY_NOT_ACTIVE"
     if signing_time is not None:
         active = _filter_by_active_window(matches, signing_time)
         if not active:
@@ -12542,8 +14111,7 @@ def _verify_checkpoint_for_scope_state(
         expected_public_key=None,
         public_key_url=None,
         key_manifest_source=key_manifest_source
-        or _cached_key_manifest_source()
-        or _bundled_key_manifest_source(),
+        or _pinned_key_manifest_source(),
         signing_time=signing_time,
     )
     if err is not None or trusted_pub is None:
@@ -12556,8 +14124,22 @@ def _verify_checkpoint_for_scope_state(
             "CHECKPOINT_SCOPE_STATE_CHECKPOINT_MISMATCH",
             "checkpoint public_key does not match trust root",
         )
-    if not _verify_ed25519(trusted_pub, composite.encode("utf-8"), signature):
-        return "CHECKPOINT_SCOPE_STATE_CHECKPOINT_MISMATCH", "checkpoint signature does not verify"
+    problem = _digest_signature_problem(
+        checkpoint,
+        name=_signature_message.INTEGRITY_CHECKPOINT,
+        digest=composite,
+        public_key=trusted_pub,
+        signature=signature,
+        signed_at=signing_time,
+    )
+    if problem is not None:
+        return (
+            "CHECKPOINT_SCOPE_STATE_CHECKPOINT_MISMATCH",
+            problem.text("checkpoint signature does not verify"),
+        )
+    details = check_checkpoint_identity(checkpoint, public_key=trusted_pub, verify=_verify_ed25519)
+    if details.failed:
+        return "CHECKPOINT_SCOPE_STATE_CHECKPOINT_MISMATCH", details.message
     return None, None
 
 
@@ -12627,16 +14209,24 @@ def _adjudicate_checkpoint_scope_state_v1(
             message="scope-state signing key could not be resolved in an active trust-root window",
         )
         return ScopeClaimResult(claim=claim, sidecar=sidecar)
-    if not _verify_ed25519(
-        trusted_pub,
-        _scope_sidecar_signed_bytes(sidecar),
-        sidecar["signature"]["signature"],
-    ):
+    signed_bytes = _scope_sidecar_signed_bytes(sidecar)
+    problem = _digest_signature_problem(
+        sidecar["signature"],
+        name=_signature_message.SCOPE_STATE,
+        digest=_content_hash(signed_bytes),
+        public_key=trusted_pub,
+        signature=sidecar["signature"]["signature"],
+        signed_at=signing_time,
+        old_message=signed_bytes,
+    )
+    if problem is not None:
         claim = _scope_state_claim(
             sidecar=sidecar,
-            verdict="disproved",
-            reason_code="CHECKPOINT_SCOPE_STATE_SIGNATURE_INVALID",
-            message="scope-state sidecar signature does not verify over the signed v1 field set",
+            verdict=problem.verdict,
+            reason_code=problem.code("CHECKPOINT_SCOPE_STATE_SIGNATURE_INVALID"),
+            message=problem.text(
+                "scope-state sidecar signature does not verify over the signed v1 field set"
+            ),
         )
         return ScopeClaimResult(claim=claim, sidecar=sidecar)
 
@@ -12963,19 +14553,13 @@ def _verify_key_status_manifest_signature(
 
 
 def _load_strict_signed_trust_entries(source: str) -> list[dict[str, Any]]:
-    if source.startswith(("http://", "https://")):
-        with urllib.request.urlopen(source, timeout=10) as response:
-            body = json.loads(response.read().decode("utf-8"))
-    else:
-        body = json.loads(Path(source).read_text(encoding="utf-8"))
-    if not isinstance(body, dict):
-        raise ValueError("Keel trust manifest must be a JSON object")
+    body = _read_key_list(str(source))
     if body.get("manifest_version") != "keel.public_key_manifest.v1":
         raise ValueError("unsigned or legacy trust manifests are not accepted for co-signatures")
     if not isinstance(body.get("manifest_signature"), Mapping):
         raise ValueError("Keel trust manifest is unsigned")
     _verify_public_key_manifest_signature(body, source=source)
-    return _normalize_key_manifest_entries(body)
+    return _with_withdrawals(_normalize_key_manifest_entries(body), _known_withdrawals())
 
 
 def _verify_co_signer_key_manifest_signature(
@@ -13908,7 +15492,7 @@ def _find_key_status_entry(
 
 
 def _key_status_predicate_for_head(head_sequence: int) -> dict[str, Any]:
-    predicate = json.loads(_canonical_json(KEY_STATUS_COMPLETENESS_PREDICATE))
+    predicate = strict_json.loads(_canonical_json(KEY_STATUS_COMPLETENESS_PREDICATE))
     predicate["ranges"] = {"sequence_number": {"gte": 0, "lte": head_sequence}}
     return predicate
 
@@ -14156,7 +15740,7 @@ def _adjudicate_key_status_completeness_v1(
 def _load_json_file_if_present(path: Path) -> tuple[dict[str, Any] | None, bytes | None]:
     try:
         raw = path.read_bytes()
-        value = json.loads(raw.decode("utf-8"))
+        value = strict_json.loads(raw.decode("utf-8"))
     except Exception:
         return None, None
     return (value if isinstance(value, dict) else None), raw
@@ -14601,15 +16185,13 @@ def _check_scope_continuity(segment: dict[str, Any]) -> tuple[str | None, str | 
     return None, None
 
 
-def _latest_freshness_evidence(
-    export_document: dict[str, Any], manifest: dict[str, Any], segment: dict[str, Any]
-) -> Any:
+def _latest_freshness_evidence(export_document: dict[str, Any], segment: dict[str, Any]) -> Any:
+    # Only from the signed export: no signature covers these names in a manifest.
     segment_id = segment.get("segment_id")
     for source in (
+        # Only from the signed export: no signature covers these manifest fields.
         export_document.get("scope_faithfulness_freshness"),
-        manifest.get("scope_faithfulness_freshness"),
         export_document.get("checkpoint_selection_evidence"),
-        manifest.get("checkpoint_selection_evidence"),
     ):
         if isinstance(source, dict):
             if isinstance(source.get(str(segment_id)), dict):
@@ -14620,13 +16202,12 @@ def _latest_freshness_evidence(
 
 def _check_latest_checkpoint_policy(
     export_document: dict[str, Any],
-    manifest: dict[str, Any],
     segment: dict[str, Any],
 ) -> tuple[str | None, str | None]:
     end = segment["declared_end"]
     if end.get("boundary_policy") != "latest_checkpoint_at_export":
         return None, None
-    evidence = _latest_freshness_evidence(export_document, manifest, segment)
+    evidence = _latest_freshness_evidence(export_document, segment)
     if evidence is None:
         return (
             "EXPORT_BOUNDARY_FRESHNESS_EVIDENCE_MISSING",
@@ -15000,9 +16581,7 @@ def _adjudicate_export_scope_faithfulness_v1(
             )
             break
 
-        boundary_error, boundary_message = _check_latest_checkpoint_policy(
-            export_document, manifest, segment
-        )
+        boundary_error, boundary_message = _check_latest_checkpoint_policy(export_document, segment)
         if boundary_error is not None:
             verdict = (
                 "insufficient_evidence"
@@ -15437,7 +17016,14 @@ def _walk_claim_from_output(
             verdict = "supported"
             reason_code = "WALK_EVENTS_SUPPORTED"
             message = "governance chain local continuity verified"
-        return _single_subject_claim(
+        partial = re.search(r"^  contents_not_checked: (\d+)", stdout, re.MULTILINE)
+        if partial is not None and int(partial.group(1)):
+            message += (
+                f"; the contents of {partial.group(1)} "
+                f"{'entry' if partial.group(1) == '1' else 'entries'} were not checked "
+                "(payload partly shown or erased)"
+            )
+        claim = _single_subject_claim(
             "governance_chain.local_continuity.v1",
             subject_type="governance_chain",
             subject_id="chain_entries",
@@ -15446,6 +17032,12 @@ def _walk_claim_from_output(
             message=message,
             evidence=evidence,
         )
+        limits = [
+            limit
+            for limit in (WALK_LIMIT_PAYLOADS, WALK_LIMIT_END)
+            if f"  NOT CHECKED: {limit}" in summary
+        ]
+        return replace(claim, does_not_establish=limits)
 
     if result == 0 and _NO_CHAIN_ENTRIES_MARKER in stdout:
         # Nothing was walked: the evidence scope carries no chain entries. That
@@ -15460,11 +17052,12 @@ def _walk_claim_from_output(
             evidence=["export.chain_entries", "export.records.chain_entries"],
         )
     reason_code, message = _failure_from_output(stdout, stderr)
-    verdict = (
-        "unverifiable_scope"
-        if reason_code in {"EXPORT_STRUCTURE_INVALID", WALK_UNKNOWN_CHAIN_FORMAT}
-        else "disproved"
-    )
+    if reason_code in {WALK_END_NOT_CONFIRMED, WALK_CHECKPOINT_INVALID}:
+        verdict = "insufficient_evidence"
+    elif reason_code in {"EXPORT_STRUCTURE_INVALID", WALK_UNKNOWN_CHAIN_FORMAT}:
+        verdict = "unverifiable_scope"
+    else:
+        verdict = "disproved"
     return _single_subject_claim(
         "governance_chain.local_continuity.v1",
         subject_type="governance_chain",
@@ -15683,7 +17276,7 @@ def _adjudicate_permit_co_signature_bundle_v1(
         # a requirement read from them would be attacker-authored, not signed.
         attributes_bound = (
             isinstance(canonical_payload, Mapping)
-            and canonical_payload.get("binding_version") in {"v6", "v7", "v8", "v9", "v10"}
+            and canonical_payload.get("binding_version") in {"v6", "v7", "v8", "v9", "v10", "v11"}
         )
         decision_attributes, attributes_failure = _permit_decision_resource_attributes(
             dict(permit_decision)
@@ -16376,9 +17969,15 @@ def _evidence_trust_label(args):
         return "--expected-public-key (pinned)"
     if getattr(args, "self_attested", False):
         return "self-attested (development only)"
+    if _UNAUTHENTICATED_KEY_LIST.get():
+        return f"{UNAUTHENTICATED_KEY_LIST_TRUST_SOURCE} (anyone can make one)"
+    root = _SIGNED_KEY_MANIFEST_TRUST_ROOT.get()
     explicit = getattr(args, "key_manifest", None) or getattr(args, "key_manifest_url", None)
     if explicit:
-        return f"key manifest {explicit}"
+        pinned_by = f"pinned by your trust root {root}" if root else "pinned by the built-in trust root"
+        return f"key manifest {explicit}, {pinned_by}"
+    if root:
+        return f"trust root you supplied: {root} (not Keel's built-in one)"
     return (
         "cached trust root"
         if _cached_key_manifest_source()
@@ -16446,20 +18045,20 @@ def _evidence_failure(claims, artifact):
 
 
 def _permit_historical_key_eligible(entry, when):
-    """Apply the permit binding key's validity window and dated terminal events."""
-    if when is None:
-        return _entry_not_terminal_at(entry, None)
-    if not _filter_by_active_window([entry], when):
+    """Apply the permit binding key's validity window and dated revocation.
+
+    A key marked compromised is never eligible: its holder can choose the time.
+    """
+    if _entry_compromise_label(entry) is not None:
         return False
-    for status, field in (("revoked", "revoked_at"), ("compromised", "compromised_at")):
-        effective = _parse_iso_or_none(entry.get(field))
-        if entry.get(field) is not None and effective is None:
-            return False
-        if entry.get("status") == status and effective is None:
-            return False
-        if effective is not None and effective <= when:
-            return False
-    return True
+    if when is None:
+        return _entry_covers(entry, None) and _entry_not_terminal_at(entry, None)
+    if not _entry_covers(entry, when):
+        return False
+    revoked_at = _parse_iso_or_none(entry.get("revoked_at"))
+    if revoked_at is None:
+        return entry.get("revoked_at") is None and entry.get("status") != "revoked"
+    return revoked_at > when
 
 
 def _permit_key_status(key_source, key_id, issued, explicit_pin):
@@ -17506,14 +19105,215 @@ def _core_permit_report(args, bundle, artifact):
     )
 
 
+def _json_or_none(data: bytes) -> Any:
+    try:
+        return _load_export_json_document(data)
+    except Exception:
+        return None
+
+
+def _chain_checks_requested(args: argparse.Namespace) -> bool:
+    return bool(getattr(args, "walk_events", False) or getattr(args, "verify_closure", False))
+
+
+@dataclass
+class _ChainChecks:
+    """What ``--walk-events`` and ``--verify-closure`` found in one document."""
+
+    claims: list[ClaimVerdict]
+    requested: set[str]
+    output: str
+    error: str | None = None
+
+
+def _run_requested_chain_checks(
+    document: Any, args: argparse.Namespace, artifact: dict[str, Any] | None = None
+) -> _ChainChecks:
+    """Run the chain checks the caller asked for on an already checked document.
+
+    ``document`` is the parsed export, or the signed body of a single-file
+    bundle. A check that does not apply to it is an error, never a silent pass.
+    """
+    checks = _ChainChecks(claims=[], requested=set(), output="")
+    fields = document if isinstance(document, dict) else {}
+    is_audit = fields.get("bundle_type") == "audit_export_bundle"
+    is_events = fields.get("schema") == "keel.governance_events/v1"
+    data = _bundle_canonical_json_bytes(document)
+    closure_claims = (
+        "closure.signature.v1",
+        "closure.digest_consistency.v1",
+        "closure.dispatch_binding.v1",
+    )
+    plan = []
+    if getattr(args, "walk_events", False):
+        plan.append(
+            ("--walk-events", ("governance_chain.local_continuity.v1",), is_audit or is_events)
+        )
+    if getattr(args, "verify_closure", False):
+        plan.append(("--verify-closure", closure_claims, is_audit))
+    for flag, names, applies in plan:
+        checks.requested.update(names)
+        if not applies:
+            kind = fields.get("schema") or fields.get("bundle_type") or fields.get("profile")
+            message = (
+                f"{flag} does not apply to this file ({kind or 'unknown content'}): it has no "
+                "audit chain entries to check. Run the command without the option, or use an "
+                "audit export that includes chain entries"
+            )
+            checks.claims.append(
+                _single_subject_claim(
+                    names[0],
+                    subject_type="requested_check",
+                    subject_id=flag,
+                    verdict="unverifiable_scope",
+                    reason_code="REQUESTED_CHECK_NOT_APPLICABLE",
+                    message=message,
+                )
+            )
+            checks.error = checks.error or f"REQUESTED_CHECK_NOT_APPLICABLE: {message}"
+            continue
+        if flag == "--walk-events":
+            result, stdout, stderr = _captured_check(_walk_requested_events, data, args)
+            assert result is not None
+            claims = [_walk_claim_from_output(stdout=stdout, stderr=stderr, result=result)]
+        else:
+            result, stdout, stderr = _captured_check(_verify_export_closures, data, args)
+            assert result is not None
+            claims = _closure_claims_from_output(stdout=stdout, stderr=stderr, result=result)
+            outcomes = _execution_outcomes(document) if result == 0 else None
+            if outcomes is not None and artifact is not None:
+                artifact["execution_outcomes"] = outcomes
+        checks.claims.extend(claims)
+        checks.output += stdout + stderr
+        if checks.error is None:
+            if result != 0:
+                code, message = _failure_from_output(stdout, stderr)
+                checks.error = message if code == "VERIFICATION_FAILED" else f"{code}: {message}"
+            else:
+                checks.error = next(
+                    (
+                        f"{claim.reason_code}: {claim.message}"
+                        for claim in claims
+                        if claim.required and claim.aggregate_verdict != verdict_value("supported")
+                    ),
+                    None,
+                )
+    return checks
+
+
 def _ledger_requested(args: argparse.Namespace) -> bool:
     return (getattr(args, "ledger_freshness_challenge", None) is not None
             or getattr(args, "ledger_minimum_last_sequence", None) is not None)
 
 
 def verify_export_structured(args: argparse.Namespace) -> VerificationReport:
-    with _signed_key_manifest_trust_root(getattr(args, "trust_root", None)):
-        return _verify_export_structured(args)
+    try:
+        with _key_source_options(args):
+            return _hold_back_unproven_success(_verify_export_structured(args))
+    except (OSError, RecursionError) as exc:
+        # A directory, an unreadable file or JSON nested past what this process
+        # can walk is a result to report, not a crash.
+        message = (
+            "input is nested too deeply to check"
+            if isinstance(exc, RecursionError)
+            else f"input could not be read: {exc}"
+        )
+        return _export_report(
+            ok=False,
+            exit_code=1,
+            artifact={
+                "kind": "export" if getattr(args, "manifest", None) else "evidence_bundle",
+                "payload_path": str(args.export_file),
+            },
+            claims=[],
+            error=message,
+        )
+
+
+def _execution_outcomes(export_document: Any) -> dict[str, Any] | None:
+    """What the signed export records about how each execution ended.
+
+    A supported closure check says a closure is genuine and names the permitted
+    request. These are the facts it does not speak to.
+    """
+    if not isinstance(export_document, dict):
+        return None
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        contexts, failure = _flatten_chain_entries(export_document)
+    if failure is not None or contexts is None:
+        return None
+    statuses: dict[str, int] = {}
+    closures: dict[tuple[str, str], set[str]] = {}
+    closed: set[str] = set()
+    ran: set[str] = set()
+    failed_events: set[str] = set()
+    for context in contexts:
+        entry = context["entry"]
+        payload = _entry_payload(entry)
+        permit_id = str(
+            payload.get("permit_id") or context.get("record_permit_id") or entry.get("resource_id")
+        )
+        event_type = str(entry.get("event_type") or "")
+        if event_type == "permit.closed":
+            status = str(payload.get("closure_status") or "unknown").strip().lower()
+            if status == "authority_ended":
+                continue
+            statuses[status] = statuses.get(status, 0) + 1
+            key = (permit_id, str(payload.get("execution_id") or ""))
+            closures.setdefault(key, set()).add(
+                str(payload.get("closure_canonical_hash") or _entry_id(entry))
+            )
+            closed.add(permit_id)
+        elif event_type.startswith("provider.") or event_type in {
+            DISPATCH_EGRESS_BOUND_EVENT_TYPE,
+            "execution.completed",
+        }:
+            ran.add(permit_id)
+            words = {
+                str(value).strip().lower()
+                for value in (entry.get("outcome"), payload.get("outcome"), payload.get("status"))
+                if isinstance(value, str)
+            }
+            if words & {"error", "failed", "failure"} or event_type.endswith((".failed", ".error")):
+                failed_events.add(permit_id)
+    denied = {
+        str(_record_permit_id(record))
+        for record in export_document.get("records") or []
+        if isinstance(record, dict)
+        and str(
+            (record.get("permit") or record).get("decision")
+            if isinstance(record.get("permit") or record, dict)
+            else ""
+        ).lower()
+        == "deny"
+    }
+    return {
+        "closure_statuses": dict(sorted(statuses.items())),
+        "denied_permits_with_execution": sorted(denied & (ran | closed)),
+        "executions_without_closure": sorted(ran - closed),
+        "conflicting_closures": sorted(
+            permit_id for (permit_id, _), hashes in closures.items() if len(hashes) > 1
+        ),
+        "failed_provider_events": sorted(failed_events),
+    }
+
+
+_ASSURANCE_FLAGS = (
+    ("customer_profile", "--require-profile"),
+    ("okta_records", "--idp-records"),
+    ("openings", "--openings"),
+)
+
+
+def _requested_check_not_run(args: argparse.Namespace, *names: str) -> str | None:
+    """Name a check the caller asked for that this input gives no way to run."""
+    flags = [flag for name, flag in _ASSURANCE_FLAGS if getattr(args, name, None) not in (None, "")]
+    flags += [flag for name, flag in (("walk_events", "--walk-events"),
+                                      ("verify_closure", "--verify-closure"))
+              if name in names and getattr(args, name, False)]
+    if not flags:
+        return None
+    return f"REQUESTED_CHECK_NOT_APPLICABLE: {', '.join(flags)} does not apply to this input"
 
 
 def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
@@ -17536,7 +19336,7 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
         export_data = export_path.read_bytes()
         artifact["payload_hash"] = _content_hash(export_data)
         try:
-            bundle = json.loads(export_data.decode("utf-8"))
+            bundle = strict_json.loads(export_data, allow_nan=False)
         except Exception as exc:
             return _export_report(
                 ok=False,
@@ -17544,7 +19344,9 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
                 artifact=artifact,
                 claims=[],
                 error=(
-                    "manifest is required for legacy split-file export input; "
+                    f"evidence bundle is ambiguous: {exc}"
+                    if isinstance(exc, strict_json.AmbiguousJSONError)
+                    else "manifest is required for legacy split-file export input; "
                     f"single-file bundle JSON parse failed: {exc}"
                 ),
             )
@@ -17552,6 +19354,18 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
         profile = candidate.get("profile") if isinstance(candidate, dict) else None
         is_exact = isinstance(profile, str) and profile.startswith("keel.permit_exact/")
         if getattr(args, "core_only", False):
+            not_run = _requested_check_not_run(
+                argparse.Namespace(
+                    walk_events=getattr(args, "walk_events", False),
+                    verify_closure=getattr(args, "verify_closure", False),
+                ),
+                "walk_events",
+                "verify_closure",
+            )
+            if not_run is not None:
+                return _export_report(
+                    ok=False, exit_code=1, artifact=artifact, claims=[], error=not_run
+                )
             return _core_permit_report(args, bundle, artifact)
         if (
             (
@@ -17850,6 +19664,24 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
             )
             diagnostics.append(error)
             artifact["unsupported_profile"] = True
+        elif (
+            ok
+            and isinstance(body, dict)
+            and body.get("profile") is not None
+            and exact_profile
+            not in (
+                SUPPORTED_CO_SIGNATURE_PROFILES
+                | supported_exact_profiles
+                | {"keel.mcp_review_journey/v1"}
+            )
+        ):
+            # A v1 container keeps verifying, as every issued one must, but the
+            # report says that only the signature was checked.
+            artifact["profile_not_adjudicated"] = str(body.get("profile"))
+            diagnostics.append(
+                "EVIDENCE_BUNDLE_PROFILE_NOT_ADJUDICATED: the signature was checked, but this "
+                f"verifier does not check the contents of body profile {body.get('profile')!r}"
+            )
         if bundle_context is not None:
             claims = [
                 *claims,
@@ -17963,6 +19795,17 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
                 artifact["evidence_verdict"], artifact["reason_code"] = _evidence_failure(
                     claims, artifact
                 )
+        if ok and exact_profile is None and isinstance(body, dict):
+            recorded, violation = _recorded_dispatch_violation(
+                document=body,
+                manifest={},
+                key_manifest_source=_key_manifest_source_for_args(args),
+                claims=claims,
+                diagnostics=diagnostics,
+            )
+            claims.extend(recorded)
+            if violation is not None:
+                ok, error = False, violation
         requested = set()
         if _ledger_requested(args):
             requested.add(BUDGET_PARTITION_LEDGER_V2_CLAIM_NAME)
@@ -17976,6 +19819,16 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
                 claims.append(ledger)
             if ledger.aggregate_verdict != "supported" and not error:
                 error = f"{ledger.subjects[0].reason_code}: {ledger.subjects[0].message}"
+        if ok and _chain_checks_requested(args):
+            chain = _run_requested_chain_checks(body, args, artifact)
+            claims.extend(chain.claims)
+            requested |= chain.requested
+            if chain.error is not None:
+                ok, error = False, error or chain.error
+                if "evidence_verdict" in artifact:
+                    artifact["evidence_verdict"], artifact["reason_code"] = _evidence_failure(
+                        chain.claims, artifact
+                    )
         return _export_report(
             requested_claims=requested,
             ok=ok,
@@ -18044,7 +19897,7 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
         artifact_ref=artifact_ref,
     )
     try:
-        manifest = json.loads(manifest_data.decode("utf-8"))
+        manifest = strict_json.loads(manifest_data, allow_nan=False)
     except Exception as exc:
         return _export_report(
             ok=False,
@@ -18138,11 +19991,35 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
             error=message,
         )
 
+    other_type = _export_signed_as_other_type(export_data)
+    if other_type is not None:
+        message = f"these bytes are {other_type}, not an export; verify that file itself"
+        return _export_report(
+            ok=False,
+            exit_code=1,
+            artifact=artifact,
+            claims=[
+                _export_integrity_claim(
+                    export_path=export_path,
+                    manifest_path=manifest_path,
+                    content_verdict="supported",
+                    signature_verdict="disproved",
+                    reason_code="EXPORT_SIGNED_AS_OTHER_TYPE",
+                    message=message,
+                )
+            ],
+            semantics=semantics,
+            error=message,
+        )
+
     sig = manifest.get("signature")
     embedded_pub = manifest.get("public_key")
     artifact_key_id = manifest.get("key_id") if isinstance(manifest.get("key_id"), str) else None
 
     if not sig:
+        artifact["manifest_details"] = SignedDetails(
+            "unauthenticated", EXPORT_UNAUTHENTICATED, reason_code="MANIFEST_ENVELOPE_SIGNATURE_MISSING"
+        ).to_dict()
         message = "Export manifest is unsigned (no signature in manifest)."
         signature_verdict = "insufficient_evidence"
         claims.append(
@@ -18168,18 +20045,38 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
             )
         )
         if getattr(args, "allow_unsigned", False):
+            artifact["manifest_signature"] = "missing"
             diagnostics.append(
                 "--allow-unsigned compatibility mode: content hash verified, "
                 "but export.integrity.v1 remains insufficient_evidence because "
                 "the manifest signature is missing"
             )
+            requested_names: set[str] = set()
+            check_error = None
+            if _chain_checks_requested(args):
+                chain = _run_requested_chain_checks(_json_or_none(export_data), args, artifact)
+                claims.extend(chain.claims)
+                requested_names, check_error = chain.requested, chain.error
+            check_error = check_error or _requested_check_not_run(args)
+            commitment_problem = _manifest_commitment_problem(
+                export_data, manifest, unsigned=True
+            )
+            if commitment_problem is not None:
+                check_error = f"{commitment_problem.reason_code}: {commitment_problem.message}"
+            if check_error is None and _ledger_requested(args):
+                check_error = (
+                    "BUDGET_PARTITION_LEDGER_V2_HEAD_MISSING: "
+                    "ledger checks require an evidence bundle"
+                )
             return _export_report(
-                ok=True,
-                exit_code=0,
+                ok=check_error is None,
+                exit_code=0 if check_error is None else 1,
                 artifact=artifact,
                 claims=claims,
                 semantics=semantics,
+                error=check_error,
                 diagnostics=diagnostics,
+                requested_claims=requested_names,
             )
         return _export_report(
             ok=False,
@@ -18257,15 +20154,23 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
             error=message,
         )
 
-    if not _verify_ed25519(trusted_pub, expected.encode("utf-8"), sig):
-        message = "Signature verification failed."
+    problem = _digest_signature_problem(
+        manifest,
+        name=_signature_message.COMPLIANCE_EXPORT,
+        digest=expected,
+        public_key=trusted_pub,
+        signature=sig,
+        signed_at=_export_signed_date(export_data, manifest),
+    )
+    if problem is not None:
+        message = problem.text("Signature verification failed.")
         claims.append(
             _export_integrity_claim(
                 export_path=export_path,
                 manifest_path=manifest_path,
                 content_verdict="supported",
-                signature_verdict="disproved",
-                reason_code="SIGNATURE_VERIFICATION_FAILED",
+                signature_verdict=problem.verdict,
+                reason_code=problem.code("SIGNATURE_VERIFICATION_FAILED"),
                 message=message,
             )
         )
@@ -18284,6 +20189,36 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
             error=message,
         )
 
+    details = _export_signed_details(export_data, manifest, trusted_pub=trusted_pub)
+    artifact["manifest_details"] = details.to_dict()
+    metadata_signed = details.status == "authenticated"
+    if metadata_signed:
+        manifest = signed_manifest_view(manifest)
+    else:
+        diagnostics.append(f"{details.reason_code}: {details.message}")
+    if details.failed or (
+        not metadata_signed and getattr(args, "require_signed_details", False)
+    ):
+        claims.append(
+            _export_integrity_claim(
+                export_path=export_path,
+                manifest_path=manifest_path,
+                content_verdict="supported",
+                signature_verdict=details.verdict,
+                reason_code=details.reason_code,
+                message=details.message,
+            )
+        )
+        claims.extend(_co_signature_pack_integrity_claims(export_data, message=details.message))
+        return _export_report(
+            ok=False,
+            exit_code=1,
+            artifact=artifact,
+            claims=claims,
+            semantics=semantics,
+            error=f"{details.reason_code}: {details.message}",
+            diagnostics=diagnostics,
+        )
     claims.append(
         _export_integrity_claim(
             export_path=export_path,
@@ -18297,6 +20232,7 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
     scope_claim = _evaluate_export_scope_identity(
         manifest=manifest,
         export_data=export_data,
+        metadata_signed=metadata_signed,
     )
     if scope_claim is not None:
         claims.append(scope_claim)
@@ -18701,6 +20637,44 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
                     revocation_claim=revocation_claim,
                 )
             )
+    if (
+        not metadata_signed
+        and not permit_absence_requested
+        and export_document_for_claims is not None
+        and _find_revocation_evidence(export_document_for_claims)[0] is not None
+    ):
+        # The list of claims to check is not signed, so its silence proves
+        # nothing. The signed export carries a revocation: check it, and what
+        # was dispatched after it, and keep any contradiction found.
+        found_revocation = revocation_claim or _adjudicate_permit_revoked_v1(
+            export_document=export_document_for_claims,
+            manifest=manifest,
+            key_manifest_source=_key_manifest_source_for_args(args),
+        )
+        found_absence = _adjudicate_permit_dispatch_absence_after_revocation_v1(
+            export_document=export_document_for_claims,
+            manifest=manifest,
+            manifest_path=manifest_path,
+            key_manifest_source=_key_manifest_source_for_args(args),
+            semantics_dispatch=semantics_dispatch,
+            explicit_sidecar=getattr(args, "sidecar", None),
+            explicit_checkpoint=getattr(args, "checkpoint", None),
+            scope_claims=scope_claims or None,
+            revocation_claim=found_revocation,
+        )
+        for found in (found_revocation, found_absence):
+            if found is revocation_claim:
+                continue
+            if found.aggregate_verdict == verdict_value("disproved"):
+                permit_claims.append(found)
+            else:
+                if found.aggregate_verdict != verdict_value("supported"):
+                    artifact.setdefault("unlisted_claims", []).append(found.name)
+                diagnostics.append(
+                    f"UNLISTED_CLAIM: the signed export carries evidence for {found.name}, "
+                    "which the unsigned manifest does not list; "
+                    f"result: {found.aggregate_verdict} ({found.reason_code})"
+                )
     if permit_authority_chain_requested:
         if export_document_for_claims is None:
             permit_claims.append(
@@ -19073,6 +21047,27 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
                 diagnostics=diagnostics,
             )
 
+    if not permit_absence_requested and isinstance(export_document_for_claims, dict):
+        # The claim list may be unsigned, shortened, or simply not name this check.
+        recorded, violation = _recorded_dispatch_violation(
+            document=export_document_for_claims,
+            manifest=manifest,
+            key_manifest_source=_key_manifest_source_for_args(args),
+            claims=claims,
+            diagnostics=diagnostics,
+        )
+        claims.extend(recorded)
+        if violation is not None:
+            return _export_report(
+                ok=False,
+                exit_code=1,
+                artifact=artifact,
+                claims=claims,
+                semantics=semantics,
+                error=violation,
+                diagnostics=diagnostics,
+            )
+
     workflow_result, workflow_stdout, workflow_stderr = _captured_check(
         _verify_export_workflow_extensions,
         export_data=export_data,
@@ -19116,8 +21111,9 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
 
     if should_walk_events:
         walk_result, walk_stdout, walk_stderr = _captured_check(
-            _walk_export_events,
+            _walk_requested_events,
             export_data,
+            args,
             semantics_dispatch,
         )
         assert walk_result is not None
@@ -19138,11 +21134,19 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
                 error=_failure_from_output(walk_stdout, walk_stderr)[1],
             )
     if should_verify_closure:
+        closure_dispatch: SemanticsDispatch | None = semantics_dispatch
+        if not semantics_dispatch.closure_verifiers and not any(
+            name.startswith("closure.") for name in requested
+        ):
+            # The pack claims nothing about closures, so it pins no closure format.
+            # The check was asked for by option: read each closure by the format it
+            # states. A pack that claims closures must pin the format itself.
+            closure_dispatch = None
         closure_result, closure_stdout, closure_stderr = _captured_check(
             _verify_export_closures,
             export_data,
             args,
-            semantics_dispatch,
+            closure_dispatch,
         )
         assert closure_result is not None
         claims.extend(
@@ -19161,8 +21165,12 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
                 semantics=semantics,
                 error=_failure_from_output(closure_stdout, closure_stderr)[1],
             )
+        outcomes = _execution_outcomes(export_document_for_claims)
+        if outcomes is not None:
+            artifact["execution_outcomes"] = outcomes
 
     explicitly_requested_claims: set[str] = set()
+    assurance_applied = False
     if _ledger_requested(args):
         return _export_report(
             ok=False, exit_code=1, artifact=artifact, claims=claims,
@@ -19212,6 +21220,7 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
         permit_body = dict(export_document_for_claims, permit_decision=decision)
         artifact["evidence_trust"] = _evidence_trust_label(args)
         issue = _apply_approval_evidence(permit_body, args, artifact, claims)
+        assurance_applied = True
         if issue:
             return _export_report(
                 ok=False,
@@ -19223,12 +21232,14 @@ def _verify_export_structured(args: argparse.Namespace) -> VerificationReport:
                 diagnostics=diagnostics,
                 requested_claims=explicitly_requested_claims,
             )
+    not_run = None if assurance_applied else _requested_check_not_run(args)
     return _export_report(
-        ok=True,
-        exit_code=0,
+        ok=not_run is None,
+        exit_code=0 if not_run is None else 1,
         artifact=artifact,
         claims=claims,
         semantics=semantics,
+        error=not_run,
         diagnostics=diagnostics,
         requested_claims=explicitly_requested_claims,
     )
@@ -19291,8 +21302,10 @@ def verify_scope_faithfulness_claim(
     sidecar: str | None = None,
     checkpoint: str | None = None,
     key_manifest: str | None = None,
+    trust_root: str | None = None,
 ) -> dict[str, Any]:
     args = argparse.Namespace(
+        trust_root=trust_root,
         export_file=export_file,
         manifest=manifest,
         sidecar=sidecar,
@@ -19347,6 +21360,7 @@ def verify_permit_v2_signature_claim(
     key_status_manifest: str | None = None,
     key_status_sidecar: str | None = None,
     key_status_checkpoint: str | None = None,
+    trust_root: str | None = None,
 ) -> dict[str, Any]:
     spec_by_claim_type = {
         "operator_approval": PERMIT_V2_OPERATOR_APPROVAL_SPEC,
@@ -19394,15 +21408,16 @@ def verify_permit_v2_signature_claim(
             raise ValueError("key-status checkpoint must be a JSON object")
         key_status_checkpoint_body = loaded_key_status_checkpoint
 
-    claim = _adjudicate_permit_v2_signature_slot(
-        export_document=export_document,
-        manifest=manifest_body,
-        key_manifest_source=key_manifest,
-        spec=spec,
-        key_status_manifest=key_status_manifest_body,
-        key_status_sidecar=key_status_sidecar_body,
-        key_status_checkpoint=key_status_checkpoint_body,
-    )
+    with _signed_key_manifest_trust_root(trust_root):
+        claim = _adjudicate_permit_v2_signature_slot(
+            export_document=export_document,
+            manifest=manifest_body,
+            key_manifest_source=key_manifest or _pinned_key_manifest_source(),
+            spec=spec,
+            key_status_manifest=key_status_manifest_body,
+            key_status_sidecar=key_status_sidecar_body,
+            key_status_checkpoint=key_status_checkpoint_body,
+        )
 
     return {
         "claim_type": claim_type,
@@ -19411,6 +21426,9 @@ def verify_permit_v2_signature_claim(
         "reason_code": claim.reason_code,
         "message": claim.message,
         "claim": claim.to_dict(),
+        "key_list": (
+            key_manifest or _cached_key_manifest_source() or _bundled_key_manifest_source()
+        ),
     }
 
 
@@ -19419,8 +21437,11 @@ def cmd_refresh_keys(args: argparse.Namespace) -> int:
 
     Tries the configured channels in order (Keel API, then GitHub) and writes
     the first valid response to the cache. Subsequent verifications prefer the
-    cache over the wheel-bundled trust root, so the bundled snapshot does not
-    need to be regenerated when Keel rotates a signing key.
+    cache over the wheel-bundled trust root.
+
+    The list must be signed by a key this release already pins, so a refresh
+    cannot cross a rotation of the export key: that takes a new release. A list
+    older than the one already held is refused.
     """
     requested_source = (getattr(args, "source", "auto") or "auto").lower()
     candidates: list[tuple[str, str, str]] = []
@@ -19438,6 +21459,8 @@ def cmd_refresh_keys(args: argparse.Namespace) -> int:
         return 2
 
     last_error: str | None = None
+    unknown_signer: str | None = None
+    held_lists = _held_key_lists()
     for _slug, name, url in candidates:
         print(f"trying {name} ({url})...", file=sys.stderr)
         try:
@@ -19447,18 +21470,23 @@ def cmd_refresh_keys(args: argparse.Namespace) -> int:
             print(f"  fetch failed: {exc}", file=sys.stderr)
             continue
         try:
-            payload = json.loads(raw.decode("utf-8"))
+            payload = strict_json.loads(raw.decode("utf-8"))
         except Exception as exc:
             last_error = f"{name}: invalid JSON: {exc}"
             print(f"  invalid JSON: {exc}", file=sys.stderr)
             continue
         try:
             key_count = _validate_manifest_payload(payload)
-            if _remote_key_manifest_requires_signature(url):
-                _verify_public_key_manifest_signature(payload, source=url)
+            signers = _verify_public_key_manifest_signature(payload, source=url)
         except ValueError as exc:
             last_error = f"{name}: invalid manifest: {exc}"
+            unknown_signer = _unknown_key_list_signer(payload) or unknown_signer
             print(f"  invalid manifest: {exc}", file=sys.stderr)
+            continue
+        refused = _refused_key_list_reason(held_lists, payload, signers)
+        if refused is not None:
+            last_error = f"{name}: refused, {refused}"
+            print(f"  refused, {refused}", file=sys.stderr)
             continue
 
         try:
@@ -19483,9 +21511,19 @@ def cmd_refresh_keys(args: argparse.Namespace) -> int:
 
     print(
         "FAILED: no channel returned a valid manifest"
-        + (f" (last error: {last_error})" if last_error else ""),
+        + (f" (last error: {last_error})" if last_error else "")
+        + ". The key list you had is unchanged.",
         file=sys.stderr,
     )
+    if unknown_signer is not None:
+        print(
+            f"The list is signed by key {unknown_signer}, which keel-verifier "
+            f"{verifier_version()} does not know. That happens after Keel rotates its "
+            "signing key, and refresh-keys cannot check a new key by itself. Install the new "
+            "release, which carries it: pip install --upgrade keel-verifier. If the newest "
+            "release does not know the key either, do not trust the list.",
+            file=sys.stderr,
+        )
     return 1
 
 
@@ -19532,7 +21570,7 @@ def _human_report_session(
 
 
 def cmd_export(args: argparse.Namespace) -> int:
-    with _signed_key_manifest_trust_root(getattr(args, "trust_root", None)):
+    with _key_source_options(args):
         return _cmd_export(args)
 
 
@@ -19570,6 +21608,71 @@ def _cmd_export(args: argparse.Namespace) -> int:
         )
         return report.exit_code
 
+    # --raw changes the layout, not what must hold: the verdict is the one the
+    # other two modes give, and nothing is printed as verified before it is known.
+    raw_result, raw_stdout, raw_stderr = _captured_check(_cmd_export_raw, args)
+    checked = verify_export_structured(args)
+    if checked.ok and raw_result == 0:
+        sys.stdout.write(raw_stdout)
+        sys.stderr.write(raw_stderr)
+        for diagnostic in checked.diagnostics or []:
+            if diagnostic.startswith(_RAW_NOTICES):
+                print(f"WARNING: {diagnostic}", file=sys.stderr)
+        return 0
+    details = [
+        re.sub(r"\bVERIFIED\b", "passed", line)
+        for line in raw_stdout.splitlines()
+        if line != "VERIFIED"
+    ]
+    verdict = "INCOMPLETE" if checked.exit_code == EXIT_NOT_PROVEN and not raw_result else "FAILED"
+    if details:
+        print("\n".join([verdict, *details]))
+    sys.stderr.write(raw_stderr)
+    if "FAILED:" not in raw_stderr:
+        failed = next(
+            (
+                claim
+                for claim in checked.claims
+                if claim.aggregate_verdict == verdict_value("disproved")
+            ),
+            None,
+        ) or next(
+            (
+                claim
+                for claim in checked.claims
+                if claim.required and claim.aggregate_verdict != verdict_value("supported")
+            ),
+            None,
+        )
+        reason = (failed.reason_code if failed is not None else None) or "VERIFICATION_FAILED"
+        message = checked.error or "not verified"
+        print(
+            f"{verdict}: {message}" if message.startswith(reason) else f"{verdict}: {reason}: {message}",
+            file=sys.stderr,
+        )
+    return raw_result or checked.exit_code or 1
+
+
+_RAW_NOTICES = (
+    "UNLISTED_CLAIM",
+    "EVIDENCE_BUNDLE_PROFILE_NOT_ADJUDICATED",
+)
+
+
+def _raw_requested_checks(args: argparse.Namespace, document: Any) -> int:
+    """Print and judge ``--walk-events`` and ``--verify-closure`` in ``--raw`` layout."""
+    if not _chain_checks_requested(args):
+        return 0
+    chain = _run_requested_chain_checks(document, args)
+    sys.stdout.write(chain.output)
+    if chain.error is not None:
+        print(f"FAILED: {chain.error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _cmd_export_raw(args: argparse.Namespace) -> int:
+    """The ``--raw`` layout. ``_cmd_export`` decides whether any of it is shown as verified."""
     export_path = Path(args.export_file)
     manifest_arg = getattr(args, "manifest", None)
     manifest_path = Path(manifest_arg) if manifest_arg else None
@@ -19577,9 +21680,12 @@ def _cmd_export(args: argparse.Namespace) -> int:
     if not export_path.exists():
         print(f"FAILED: Export file not found: {export_path}", file=sys.stderr)
         return 1
+    if export_path.is_dir() or (manifest_path is not None and manifest_path.is_dir()):
+        print("FAILED: input could not be read: it is a directory", file=sys.stderr)
+        return 1
     if manifest_path is None:
         try:
-            bundle = json.loads(export_path.read_text(encoding="utf-8"))
+            bundle = strict_json.loads(export_path.read_bytes(), allow_nan=False)
         except Exception as exc:
             print(
                 "FAILED: manifest is required for legacy split-file export input; "
@@ -19650,13 +21756,20 @@ def _cmd_export(args: argparse.Namespace) -> int:
         if bundle_context is not None:
             print(f"  Trust source: {bundle_context.signer_trust_source}")
         print(f"  Checks:       {', '.join(claim.reason_code for claim in claims)}")
-        return 0
+        return _raw_requested_checks(args, body)
     if not manifest_path.exists():
         print(f"FAILED: Manifest file not found: {manifest_path}", file=sys.stderr)
         return 1
     _warn_legacy_split_export()
 
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    try:
+        manifest = strict_json.loads(manifest_path.read_bytes(), allow_nan=False)
+    except ValueError as exc:
+        print(f"FAILED: manifest is not valid JSON: {exc}", file=sys.stderr)
+        return 1
+    if not isinstance(manifest, dict):
+        print("FAILED: manifest top-level JSON must be an object", file=sys.stderr)
+        return 1
     export_data = export_path.read_bytes()
     try:
         artifact_ref = _artifact_ref_from_export_data(export_data)
@@ -19689,7 +21802,7 @@ def _cmd_export(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         print(f"Content hash verified: {actual}")
-        return 0
+        return _raw_requested_checks(args, _json_or_none(export_data))
 
     signing_time = _parse_iso_or_none(manifest.get("signed_at"))
 
@@ -19715,14 +21828,35 @@ def _cmd_export(args: argparse.Namespace) -> int:
         )
         return 1
 
-    if not _verify_ed25519(trusted_pub, expected.encode("utf-8"), sig):
-        print("FAILED: Signature verification failed.", file=sys.stderr)
+    problem = _digest_signature_problem(
+        manifest,
+        name=_signature_message.COMPLIANCE_EXPORT,
+        digest=expected,
+        public_key=trusted_pub,
+        signature=sig,
+        signed_at=_export_signed_date(export_data, manifest),
+    )
+    if problem is not None:
+        print(f"FAILED: {problem.text('Signature verification failed.')}", file=sys.stderr)
         return 1
+
+    details = _export_signed_details(export_data, manifest, trusted_pub=trusted_pub)
+    if details.failed or (
+        details.status == "unauthenticated" and getattr(args, "require_signed_details", False)
+    ):
+        print(f"FAILED: {details.reason_code}: {details.message}", file=sys.stderr)
+        return 1
+    if details.status == "authenticated":
+        manifest = signed_manifest_view(manifest)
 
     if artifact_ref is None:
         _emit_legacy_artifact_ref_warning_once()
 
-    print("VERIFIED")
+    if details.status == "authenticated":
+        print("VERIFIED")
+    else:
+        print("VERIFIED (contents only; manifest details not authenticated)")
+        print(f"  Manifest:     {details.message}")
     print(f"  Export:       {export_path.name}")
     print(f"  Content hash: {expected}")
     print(f"  Signature:    {sig[:40]}...")
@@ -19760,38 +21894,11 @@ def _cmd_export(args: argparse.Namespace) -> int:
         manifest=manifest,
         args=args,
     )
-    if workflow_result is not None:
+    if workflow_result:
         return workflow_result
-    # An explicitly requested walk or closure check that cannot be supported
-    # (no chain entries, nothing evaluable) fails the run, as in --json mode.
-    if args.walk_events:
-        walk_result, walk_stdout, walk_stderr = _captured_check(
-            _walk_export_events, export_data
-        )
-        sys.stdout.write(walk_stdout)
-        sys.stderr.write(walk_stderr)
-        if walk_result != 0:
-            return walk_result
-        walk_claim = _walk_claim_from_output(
-            stdout=walk_stdout, stderr=walk_stderr, result=walk_result
-        )
-        if walk_claim.aggregate_verdict != verdict_value("supported"):
-            print(f"FAILED: {walk_claim.reason_code}: {walk_claim.message}", file=sys.stderr)
-            return 1
-    if args.verify_closure:
-        closure_result, closure_stdout, closure_stderr = _captured_check(
-            _verify_export_closures, export_data, args
-        )
-        sys.stdout.write(closure_stdout)
-        sys.stderr.write(closure_stderr)
-        if closure_result != 0:
-            return closure_result
-        for claim in _closure_claims_from_output(
-            stdout=closure_stdout, stderr=closure_stderr, result=closure_result
-        ):
-            if claim.required and claim.aggregate_verdict != verdict_value("supported"):
-                print(f"FAILED: {claim.reason_code}: {claim.message}", file=sys.stderr)
-                return 1
+    requested_result = _raw_requested_checks(args, _json_or_none(export_data))
+    if requested_result != 0:
+        return requested_result
     if export_data.lstrip().startswith(b"{"):
         try:
             native_document = _load_export_json_document(export_data)
@@ -20200,7 +22307,7 @@ def _load_tsa_trust_bundle() -> dict[str, Any]:
             f"expected {TSA_TRUST_BUNDLE_V1_HASH}, got {manifest_hash}"
         )
     try:
-        manifest = json.loads(manifest_bytes.decode("utf-8"))
+        manifest = strict_json.loads(manifest_bytes.decode("utf-8"))
     except Exception as exc:
         return _tsa_trust_bundle_error(f"TSA trust bundle manifest is invalid JSON: {exc}")
     if manifest.get("id") != TSA_TRUST_BUNDLE_ID or manifest.get("version") != "v1":
@@ -20621,6 +22728,8 @@ def _verify_tsa_receipt_authenticity_openssl(
     openssl_runtime: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     provider = str(receipt.get("provider") or "unknown")
+    if provider == "unknown" and _tsa_receipt_known_public_provider(receipt):
+        provider = str(receipt.get("url") or receipt.get("tsa_url"))
     receipt_b64 = receipt.get("receipt_b64")
     if not isinstance(receipt_b64, str):
         return _tsa_trust_receipt_result(
@@ -21028,7 +23137,7 @@ def _tsa_chain_is_validated(tsa_trust: dict[str, Any] | None) -> bool:
 
 def _load_checkpoint_body_for_tsa_trust(path: str | Path) -> dict[str, Any] | None:
     try:
-        body = json.loads(Path(path).read_text(encoding="utf-8"))
+        body = strict_json.loads(Path(path).read_text(encoding="utf-8"))
     except Exception:
         return None
     if _is_self_attesting_bundle(body):
@@ -21086,14 +23195,30 @@ def _print_tsa_trust_human(tsa_trust: dict[str, Any]) -> None:
             )
 
 
+def _checkpoint_headline_note(result: VerifyResult) -> str:
+    """What a verified checkpoint does not prove, for the first line of the output."""
+
+    if not result.details_authenticated:
+        return " (chain heads only; id and times not authenticated)"
+    if result.tsa_present and result.tsa_checked and not result.tsa_time_verified:
+        return " (time not verified)"
+    return ""
+
+
 def cmd_checkpoint(args: argparse.Namespace) -> int:
-    result = verify_checkpoint(
+    with _key_source_options(args):
+        return _cmd_checkpoint(args)
+
+
+def _cmd_checkpoint(args: argparse.Namespace) -> int:
+    result = _resolve_and_verify_checkpoint(
         args.checkpoint_file,
         expected_public_key=args.expected_public_key,
         public_key_url=args.public_key_url,
         key_manifest=_key_manifest_source_for_args(args),
         self_attested=getattr(args, "self_attested", False),
         check_tsa=True,
+        require_signed_details=getattr(args, "require_signed_details", False),
     )
     if getattr(args, "tsa_ca_bundle", None):
         body = _load_checkpoint_body_for_tsa_trust(args.checkpoint_file)
@@ -21126,6 +23251,11 @@ def cmd_checkpoint(args: argparse.Namespace) -> int:
                 claim for claim in result.claims if claim.name != "checkpoint.tsa_chain.v1"
             ]
             result.claims.append(replacement_tsa_chain_claim)
+            if str(result.error or "").startswith(CHECKPOINT_TSA_CHAIN_FAILED):
+                # That was the result against the pinned authorities; the
+                # caller asked for this CA bundle instead.
+                result.ok, result.error, result.exit_code = True, None, 0
+            _fail_on_disproved_tsa_chain(result)
             if (
                 replacement_tsa_chain_claim.required
                 and replacement_tsa_chain_claim.aggregate_verdict != verdict_value("supported")
@@ -21133,6 +23263,7 @@ def cmd_checkpoint(args: argparse.Namespace) -> int:
                 result.ok = False
                 result.error = "required claims not supported: checkpoint.tsa_chain.v1"
                 result.exit_code = 1
+    _apply_tsa_time_status(result)
     if result.tsa_trust:
         result.tsa_chain_validation = str(
             result.tsa_trust.get("tsa_chain_validation") or TSA_CHAIN_NOT_VALIDATED
@@ -21143,6 +23274,7 @@ def cmd_checkpoint(args: argparse.Namespace) -> int:
         result.exit_code = 1
     else:
         result.exit_code = 1 if not result.ok else 0
+        result = _settle_checkpoint_result(result)
     if getattr(args, "as_report", False) and not getattr(args, "as_json", False):
         payload = result.to_dict()
         payload.setdefault("artifact", {}).setdefault("kind", "checkpoint")
@@ -21156,13 +23288,17 @@ def cmd_checkpoint(args: argparse.Namespace) -> int:
     if getattr(args, "as_json", False):
         print(json.dumps(result.to_dict(), indent=2, sort_keys=True))
         return result.exit_code
-    if not result.ok:
+    if result.exit_code == 1:
         print(f"FAILED: {result.error}", file=sys.stderr)
         return result.exit_code
 
-    print("VERIFIED")
-    print(f"  Checkpoint:   {result.checkpoint_id}")
-    print(f"  Computed at:  {result.computed_at}")
+    unsigned = "" if result.details_authenticated else " (not signed)"
+    if not result.ok:
+        print(f"INCOMPLETE\n  Not proven:   {result.error}")
+    else:
+        print("VERIFIED" + _checkpoint_headline_note(result))
+    print(f"  Checkpoint:   {result.checkpoint_id}{unsigned}")
+    print(f"  Computed at:  {result.computed_at}{unsigned}")
     print(f"  Composite:    {result.composite_hash}")
     print(f"  Public key:   {result.public_key}")
     print(f"  Key id:       {result.key_id}")
@@ -21170,12 +23306,31 @@ def cmd_checkpoint(args: argparse.Namespace) -> int:
     print(f"  Chain heads:  {result.chain_heads_count} scope(s)")
 
     if result.tsa_receipts:
+        chains = result.tsa_trust.get("receipts") or []
         for index, receipt in enumerate(result.tsa_receipts, start=1):
+            chain = chains[index - 1] if index <= len(chains) else {}
             label = receipt.get("provider") or receipt.get("url") or f"receipt {index}"
-            if receipt.get("verified") is True:
-                print(f"  TSA[{index}]:      OK ({label}: {receipt.get('reason')})")
-                print(f"    URL:        {receipt.get('url')}")
-                print(f"    Stamped at: {receipt.get('requested_at')}")
+            if receipt.get("imprint_verified") is True:
+                validated = receipt.get("time_verified") is True
+                print(
+                    f"  TSA[{index}]:      {'OK' if validated else 'HASH MATCHES'} "
+                    f"({label}: {receipt.get('reason')})"
+                )
+                print(
+                    "    Authority:  "
+                    + (
+                        "validated"
+                        if validated
+                        else f"NOT VALIDATED ({chain.get('reason_code') or 'not checked'})"
+                    )
+                )
+                print(
+                    f"    Token time: {chain.get('gen_time')}"
+                    + ("" if validated else " (authority not validated)")
+                )
+                print(f"    URL:        {receipt.get('url')} (not signed)")
+                # No checkpoint signature covers these two.
+                print(f"    Requested:  {receipt.get('requested_at')} (not signed)")
             elif receipt.get("checked") is False:
                 print(f"  TSA[{index}]:      present (skipped)")
             else:
@@ -21707,18 +23862,20 @@ def verify_attestation_artifact(
     key_manifest: str | None = None,
     self_attested: bool = False,
     check_tsa: bool = True,
+    trust_root: str | None = None,
 ) -> dict[str, Any]:
     """Verify a voice artifact against independent issuer and TSA trust.
 
     Explicit self-attestation proves internal consistency only. Disabling TSA
     checks does not authenticate the artifact's timestamp.
     """
-    if key_manifest is None and not self_attested and public_key is None and public_key_url is None:
-        key_manifest = _pinned_key_manifest_source()
-    signature_check = _verify_voice_attestation_signature(
-        artifact, public_key=public_key, public_key_url=public_key_url,
-        key_manifest=key_manifest, self_attested=self_attested,
-    )
+    with _signed_key_manifest_trust_root(trust_root):
+        if not (key_manifest or self_attested or public_key or public_key_url):
+            key_manifest = _pinned_key_manifest_source()
+        signature_check = _verify_voice_attestation_signature(
+            artifact, public_key=public_key, public_key_url=public_key_url,
+            key_manifest=key_manifest, self_attested=self_attested,
+        )
     timestamp_check = _verify_voice_attestation_timestamp_receipt(artifact, check_tsa=check_tsa)
     checks = [
         _verify_voice_attestation_schema(artifact),
@@ -21778,6 +23935,10 @@ class VerifyResult:
     tsa_present: bool = False
     tsa_checked: bool = False
     tsa_verified: bool | None = None
+    # The token names this hash, and separately: its signature, certificate
+    # chain and revocation status validated, so its time can be relied on.
+    tsa_imprint_verified: bool | None = None
+    tsa_time_verified: bool | None = None
     tsa_reason: str | None = None
     tsa_url: str | None = None
     tsa_requested_at: str | None = None
@@ -21788,6 +23949,13 @@ class VerifyResult:
     diagnostics: list[str] = dataclass_field(default_factory=list)
     semantics: dict[str, Any] = dataclass_field(default_factory=legacy_semantics)
     claims: list[ClaimVerdict] = dataclass_field(default_factory=list)
+
+    @property
+    def details_authenticated(self) -> bool:
+        """False when a checkpoint's id and times are not covered by any verified signature."""
+
+        details = self.artifact.get("checkpoint_details")
+        return not isinstance(details, dict) or details.get("status") == "authenticated"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -21810,6 +23978,8 @@ class VerifyResult:
                 "present": self.tsa_present,
                 "checked": self.tsa_checked,
                 "verified": self.tsa_verified,
+                "imprint_verified": self.tsa_imprint_verified,
+                "time_verified": self.tsa_time_verified,
                 "reason": self.tsa_reason,
                 "url": self.tsa_url,
                 "requested_at": self.tsa_requested_at,
@@ -21824,7 +23994,7 @@ class VerifyResult:
 def _fetch_single_public_key(url: str) -> tuple[str | None, str | None]:
     try:
         with urllib.request.urlopen(url, timeout=10) as resp:
-            body = json.loads(resp.read().decode("utf-8"))
+            body = strict_json.loads(resp.read().decode("utf-8"))
     except Exception as exc:
         return None, f"could not fetch trust root from {url}: {exc}"
     pub = body.get("public_key") if isinstance(body, dict) else None
@@ -21948,6 +24118,37 @@ def _checkpoint_tsa_claim(receipts: list[dict[str, Any]]) -> ClaimVerdict:
     )
 
 
+def _tsa_chain_undecided(receipt: Mapping[str, Any]) -> bool:
+    """True when the check could not finish, which says nothing against the token.
+
+    A genuine timestamp newer than the revocation lists in this release is the
+    usual case. A token without a readable signer names no authority to check,
+    unless its receipt says it came from one that signs every token.
+    """
+    reason = str(receipt.get("reason_code") or "")
+    if reason == "tsa_token_chain_parse_failed":
+        return not _tsa_receipt_known_public_provider(dict(receipt))
+    return reason.startswith("not_validated_") or reason == "tsa_chain_validation_timeout"
+
+
+CHECKPOINT_TSA_CHAIN_FAILED = "CHECKPOINT_TSA_CHAIN_INVALID"
+
+
+def _fail_on_disproved_tsa_chain(result: VerifyResult) -> None:
+    """A timestamp from an authority that does not check out fails the checkpoint."""
+    if not result.ok:
+        return
+    for claim in result.claims:
+        if (
+            claim.name == "checkpoint.tsa_chain.v1"
+            and claim.aggregate_verdict == verdict_value("disproved")
+        ):
+            detail = claim.subjects[0].message if claim.subjects else claim.message
+            result.ok = False
+            result.exit_code = 1
+            result.error = f"{CHECKPOINT_TSA_CHAIN_FAILED}: {detail}"
+
+
 def _checkpoint_tsa_chain_claim(
     tsa_trust: dict[str, Any],
     *,
@@ -21967,7 +24168,7 @@ def _checkpoint_tsa_chain_claim(
                 verdict = "supported"
                 code = "CHECKPOINT_TSA_CHAIN_VALIDATED"
                 default_message = "TSA chain, timestamping purpose, and release-pinned revocation snapshot validate at genTime"
-            elif status == TSA_CHAIN_INVALID:
+            elif status == TSA_CHAIN_INVALID and not _tsa_chain_undecided(receipt):
                 verdict = "disproved"
                 code = reason_code.upper() if reason_code else "CHECKPOINT_TSA_CHAIN_INVALID"
                 default_message = "TSA chain validation failed"
@@ -21998,7 +24199,7 @@ def _checkpoint_tsa_chain_claim(
         claim_verdict = "supported"
         reason_code = "CHECKPOINT_TSA_CHAIN_VALIDATED"
         message = "all TSA chains validate against release-pinned trust and CRLs at genTime"
-    elif aggregate == TSA_CHAIN_INVALID:
+    elif any(subject.verdict == verdict_value("disproved") for subject in subjects):
         claim_verdict = "disproved"
         reason_code = "CHECKPOINT_TSA_CHAIN_INVALID"
         message = "one or more TSA chains failed validation"
@@ -22071,7 +24272,7 @@ def _checkpoint_base_result(
         subject_id=artifact.get("checkpoint_path") if artifact else None,
         evidence=["checkpoint.claim_set"],
     )
-    return VerifyResult(
+    result = VerifyResult(
         ok=ok,
         error=error,
         exit_code=exit_code if exit_code is not None else 0 if ok else 1,
@@ -22106,6 +24307,33 @@ def _checkpoint_base_result(
         semantics=semantics.report_semantics() if semantics is not None else legacy_semantics(),
         claims=claim_list,
     )
+    _apply_tsa_time_status(result)
+    _fail_on_disproved_tsa_chain(result)
+    return result
+
+
+def _apply_tsa_time_status(result: VerifyResult) -> VerifyResult:
+    """Record per receipt, and for the checkpoint, whether the stamped time is verified."""
+
+    if not result.tsa_checked:
+        return result
+    trust = result.tsa_trust.get("receipts") if isinstance(result.tsa_trust, dict) else None
+    trust = trust if isinstance(trust, list) else []
+    for index, receipt in enumerate(result.tsa_receipts):
+        entry = trust[index] if index < len(trust) and isinstance(trust[index], dict) else {}
+        imprint = receipt.setdefault("imprint_verified", receipt.get("verified"))
+        receipt["time_verified"] = (
+            imprint is True and entry.get("tsa_chain_validation") == TSA_CHAIN_VALIDATED
+        )
+        receipt["gen_time"] = entry.get("gen_time")
+        receipt["verified"] = receipt["time_verified"]
+    if result.tsa_imprint_verified is None:
+        result.tsa_imprint_verified = result.tsa_verified
+    result.tsa_time_verified = bool(result.tsa_receipts) and all(
+        receipt["time_verified"] for receipt in result.tsa_receipts
+    )
+    result.tsa_verified = result.tsa_time_verified
+    return result
 
 
 def _checkpoint_receipt_label(receipt: dict[str, Any], index: int) -> str:
@@ -22121,6 +24349,7 @@ def _verify_checkpoint_core(
     key_manifest_source: str | None = None,
     self_attested: bool = False,
     check_tsa: bool = True,
+    require_signed_details: bool = False,
 ) -> VerifyResult:
     path = Path(checkpoint_path)
     artifact = _checkpoint_artifact_dict(path)
@@ -22128,10 +24357,10 @@ def _verify_checkpoint_core(
     try:
         raw = path.read_bytes()
         artifact = _checkpoint_artifact_dict(path, raw)
-        body = json.loads(raw.decode("utf-8"))
+        body = strict_json.loads(raw, allow_nan=False)
     except FileNotFoundError:
         return VerifyResult(ok=False, error=f"file not found: {path}", artifact=artifact)
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, strict_json.AmbiguousJSONError) as exc:
         return VerifyResult(ok=False, error=f"invalid JSON: {exc}", artifact=artifact)
     except Exception as exc:
         return VerifyResult(ok=False, error=f"could not read {path}: {exc}", artifact=artifact)
@@ -22335,6 +24564,26 @@ def _verify_checkpoint_core(
         if semantics_dispatch.composite_hash is None:
             raise ValueError("checkpoint composite-hash implementation was not resolved")
         recomputed = semantics_dispatch.composite_hash(chain_heads_raw)
+    except AmbiguousChainHeadsError as exc:
+        return _checkpoint_base_result(
+            body,
+            ok=False,
+            error=str(exc),
+            artifact=artifact,
+            claims=[
+                *bundle_claims,
+                _checkpoint_composite_claim(
+                    verdict="disproved",
+                    reason_code="CHECKPOINT_CHAIN_HEADS_AMBIGUOUS",
+                    message=str(exc),
+                    checkpoint_id=checkpoint_id,
+                ),
+            ],
+            semantics=semantics,
+            composite_hash=composite,
+            chain_heads_count=len(chain_heads_raw),
+            diagnostics=bundle_diagnostics,
+        )
     except Exception as exc:
         return _checkpoint_base_result(
             body,
@@ -22504,11 +24753,19 @@ def _verify_checkpoint_core(
             diagnostics=bundle_diagnostics,
         )
 
-    if not _verify_ed25519(trusted_pub, composite.encode("utf-8"), signature):
+    problem = _digest_signature_problem(
+        body,
+        name=_signature_message.INTEGRITY_CHECKPOINT,
+        digest=composite,
+        public_key=trusted_pub,
+        signature=signature,
+        signed_at=signing_time,
+    )
+    if problem is not None:
         return _checkpoint_base_result(
             body,
             ok=False,
-            error="signature verification failed",
+            error=problem.message,
             artifact=artifact,
             claims=[
                 *bundle_claims,
@@ -22519,9 +24776,9 @@ def _verify_checkpoint_core(
                     checkpoint_id=checkpoint_id,
                 ),
                 _checkpoint_signature_claim(
-                    verdict="disproved",
-                    reason_code="SIGNATURE_VERIFICATION_FAILED",
-                    message="signature verification failed",
+                    verdict=problem.verdict,
+                    reason_code=problem.reason_code,
+                    message=problem.message,
                     key_id=artifact_key_id or _public_key_fingerprint(trusted_pub),
                 ),
             ],
@@ -22534,6 +24791,45 @@ def _verify_checkpoint_core(
             self_attested=trust_source.startswith("self-attested"),
             diagnostics=bundle_diagnostics,
         )
+
+    details = check_checkpoint_identity(body, public_key=trusted_pub, verify=_verify_ed25519)
+    if details.status == "unauthenticated" and artifact["kind"] == "checkpoint_bundle":
+        details = SignedDetails(
+            "authenticated", "the bundle signature covers the checkpoint's id and times", "bundle_signature"
+        )
+    artifact["checkpoint_details"] = details.to_dict()
+    if details.failed or (details.status == "unauthenticated" and require_signed_details):
+        return _checkpoint_base_result(
+            body,
+            ok=False,
+            error=details.message,
+            artifact=artifact,
+            claims=[
+                *bundle_claims,
+                _checkpoint_composite_claim(
+                    verdict="supported",
+                    reason_code="CHECKPOINT_COMPOSITE_HASH_SUPPORTED",
+                    message="checkpoint composite_hash matches chain_heads",
+                    checkpoint_id=checkpoint_id,
+                ),
+                _checkpoint_signature_claim(
+                    verdict=details.verdict,
+                    reason_code=details.reason_code,
+                    message=details.message,
+                    key_id=artifact_key_id or _public_key_fingerprint(trusted_pub),
+                ),
+            ],
+            semantics=semantics,
+            composite_hash=composite,
+            chain_heads_count=len(chain_heads_raw),
+            public_key=trusted_pub,
+            key_id=artifact_key_id or _public_key_fingerprint(trusted_pub),
+            trust_source=trust_source,
+            self_attested=trust_source.startswith("self-attested"),
+            diagnostics=bundle_diagnostics,
+        )
+    if details.status == "unauthenticated":
+        bundle_diagnostics = [*bundle_diagnostics, details.message]
 
     tsa_inputs = _checkpoint_tsa_receipts(body)
     tsa_receipts: list[dict[str, Any]] = []
@@ -22713,6 +25009,46 @@ def verify_checkpoint(
     key_manifest: str | None = None,
     self_attested: bool = False,
     check_tsa: bool = True,
+    require_signed_details: bool = False,
+    trust_root: str | Path | None = None,
+) -> VerifyResult:
+    """Verify a checkpoint file.
+
+    ``trust_root`` replaces the bundled trust root, like ``--trust-root``.
+    """
+    with _signed_key_manifest_trust_root(trust_root):
+        return _settle_checkpoint_result(
+            _resolve_and_verify_checkpoint(
+                checkpoint_path,
+                expected_public_key=expected_public_key,
+                public_key_url=public_key_url,
+                key_manifest=key_manifest,
+                self_attested=self_attested,
+                check_tsa=check_tsa,
+                require_signed_details=require_signed_details,
+            )
+        )
+
+
+def _settle_checkpoint_result(result: VerifyResult) -> VerifyResult:
+    """A result that rests on a key list nobody vouches for is never a success."""
+
+    if result.ok and str(result.trust_source or "").startswith(UNAUTHENTICATED_KEY_LIST_TRUST_SOURCE):
+        result.ok, result.exit_code = False, EXIT_NOT_PROVEN
+        result.error = f"KEY_LIST_UNAUTHENTICATED: {UNAUTHENTICATED_KEY_LIST_WARNING}"
+        result.diagnostics = [*result.diagnostics, result.error]
+    return result
+
+
+def _resolve_and_verify_checkpoint(
+    checkpoint_path: str | Path,
+    *,
+    expected_public_key: str | None,
+    public_key_url: str | None,
+    key_manifest: str | None,
+    self_attested: bool,
+    check_tsa: bool,
+    require_signed_details: bool,
 ) -> VerifyResult:
     key_manifest_source = key_manifest
     if (
@@ -22721,15 +25057,22 @@ def verify_checkpoint(
         and expected_public_key is None
         and public_key_url is None
     ):
-        key_manifest_source = _cached_key_manifest_source() or _bundled_key_manifest_source()
-    return _verify_checkpoint_core(
+        key_manifest_source = _pinned_key_manifest_source()
+    result = _verify_checkpoint_core(
         checkpoint_path,
         expected_public_key=expected_public_key,
         public_key_url=public_key_url,
         key_manifest_source=key_manifest_source,
         self_attested=self_attested,
         check_tsa=check_tsa,
+        require_signed_details=require_signed_details,
     )
+    if not check_tsa and str(result.error or "").startswith(CHECKPOINT_TSA_CHAIN_FAILED):
+        # The caller asked for the timestamp not to be judged (``--no-tsa``).
+        # Only a result that was otherwise good gets this error, so the rest
+        # of the checkpoint stands.
+        result.ok, result.error, result.exit_code = True, None, 0
+    return result
 
 
 def verify_decision_handoff(
@@ -22957,7 +25300,9 @@ def verify(
     path = Path(export_path)
     try:
         raw = path.read_bytes()
-        body = json.loads(raw.decode("utf-8"))
+        body = strict_json.loads(raw.decode("utf-8"))
+    except strict_json.AmbiguousJSONError as exc:
+        return VerifyResult(ok=False, error=f"invalid JSON: {exc}", artifact={"kind": "unreadable"})
     except Exception:
         body = None
     if (
@@ -23086,7 +25431,10 @@ def verify_export_walk_events(export_data: bytes | str | Path) -> int:
 
 
 def verify_closure_record(
-    export_data: bytes | str | Path, *, key_manifest: str | None = None
+    export_data: bytes | str | Path,
+    *,
+    key_manifest: str | None = None,
+    trust_root: str | None = None,
 ) -> int:
     if isinstance(export_data, bytes):
         data = export_data
@@ -23100,8 +25448,10 @@ def verify_closure_record(
         key_manifest=key_manifest,
         key_manifest_url=None,
         self_attested=False,
+        trust_root=trust_root,
     )
-    return _verify_export_closures(data, args)
+    with _key_source_options(args):
+        return _verify_export_closures(data, args)
 
 
 # ─── CLI plumbing ──────────────────────────────────────────────────
@@ -23111,16 +25461,63 @@ def _add_key_manifest_args(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--key-manifest",
         help=(
-            "Local path to a Keel public key manifest JSON file "
-            "(as returned by GET /v1/compliance/keys)."
+            "Local path to a signed Keel public key manifest JSON file. Its signer "
+            "must be pinned by the bundled trust root or by --trust-root; an unsigned "
+            "list is refused. Defaults to the bundled production trust root."
         ),
     )
     p.add_argument(
         "--key-manifest-url",
+        help=f"URL to fetch the key manifest from (canonical: {KEELAPI_COMPLIANCE_KEYS_URL}).",
+    )
+    p.add_argument(
+        "--trust-root",
+        metavar="FILE",
         help=(
-            "URL to fetch the key manifest from (e.g. https://api.keelapi.com/v1/compliance/keys)."
+            "Key list that replaces the bundled Keel trust root for this run. It is "
+            "used as given, so obtain it from Keel yourself and never from the "
+            "evidence. With --key-manifest it pins that list's signer; alone it is "
+            "the key source. For a non-production Keel instance."
         ),
     )
+
+
+def _add_unauthenticated_key_list_arg(p: argparse.ArgumentParser) -> None:
+    p.add_argument(
+        "--unauthenticated-key-list",
+        metavar="FILE",
+        help=(
+            "DEBUGGING ONLY. Check the signatures against a key list that nothing "
+            "vouches for, such as an unsigned one from inside the pack. Anyone can "
+            "make such a list, so the result is never VERIFIED and the exit code is "
+            "never 0."
+        ),
+    )
+
+
+def _check_key_source_flags(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Refuse a key option that another option would silently switch off."""
+
+    unauthenticated = getattr(args, "unauthenticated_key_list", None)
+    others = {
+        "--expected-public-key/--public-key": getattr(args, "expected_public_key", None)
+        or getattr(args, "public_key", None),
+        "--public-key-url": getattr(args, "public_key_url", None),
+        "--self-attested": getattr(args, "self_attested", False),
+    }
+    if getattr(args, "trust_root", None):
+        clash = [flag for flag, value in others.items() if value]
+        if clash:
+            parser.error(f"--trust-root has no effect with {', '.join(clash)}; pass only one")
+    if unauthenticated:
+        others["--key-manifest"] = getattr(args, "key_manifest", None)
+        others["--key-manifest-url"] = getattr(args, "key_manifest_url", None)
+        others["--trust-root"] = getattr(args, "trust_root", None)
+        clash = [flag for flag, value in others.items() if value]
+        if clash:
+            parser.error(
+                f"--unauthenticated-key-list cannot be combined with {', '.join(clash)}"
+            )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -23164,8 +25561,8 @@ def main(argv: list[str] | None = None) -> int:
         "--allow-unsigned",
         action="store_true",
         help=(
-            "Allow legacy unsigned manifests after content-hash verification. "
-            "Prints a warning and exits 0."
+            "Check a legacy unsigned manifest's content hash instead of refusing it. "
+            "Nothing shows who made it, so the result is INCOMPLETE and exits 2."
         ),
     )
     p_export.add_argument(
@@ -23188,6 +25585,7 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     _add_key_manifest_args(p_export)
+    _add_unauthenticated_key_list_arg(p_export)
     p_export.set_defaults(func=cmd_export)
 
     p_cp = sub.add_parser("checkpoint", help="Verify an integrity checkpoint JSON file.")
@@ -23204,6 +25602,7 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     _add_key_manifest_args(p_cp)
+    _add_unauthenticated_key_list_arg(p_cp)
     p_cp.add_argument(
         "--tsa-ca-bundle",
         help=(
@@ -23224,6 +25623,7 @@ def main(argv: list[str] | None = None) -> int:
     p_cp.set_defaults(func=cmd_checkpoint)
 
     args = parser.parse_args(argv)
+    _check_key_source_flags(parser, args)
     return args.func(args)
 
 

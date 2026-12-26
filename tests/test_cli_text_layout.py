@@ -31,7 +31,7 @@ def _text(vector: dict, which: str, tmp_path: Path, capsys, *extra: str) -> tupl
     keys = tmp_path / "keys.json"
     keys.write_text(json.dumps(vector["key_manifest"]), encoding="utf-8")
     capsys.readouterr()
-    code = main([str(path), "--key-manifest", str(keys), *extra])
+    code = main([str(path), "--trust-root", str(keys), *extra])
     return code, capsys.readouterr().out
 
 

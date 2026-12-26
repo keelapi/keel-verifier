@@ -35,7 +35,7 @@ def test_public_verifier_rejects_evaluated_tamper_vs_execution_completed(run_cli
         str(export_path),
         "--manifest",
         str(manifest_path),
-        "--key-manifest",
+        "--trust-root",
         str(key_manifest_path),
         "--walk-events",
     )

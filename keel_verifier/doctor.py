@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import os
 import site
 import sys
@@ -397,6 +399,82 @@ def _check_import_isolation(diagnostic: ImportIsolationDiagnostic) -> DoctorChec
     )
 
 
+def _check_installed_files(diagnostic: InstallFormDiagnostic) -> DoctorCheck:
+    """Compare the package files with the hashes pip recorded at install time.
+
+    This finds an edited file. It cannot find an edit made together with the
+    record, or a changed interpreter; self-check compares with the release.
+    """
+    name = "installed_files"
+    if diagnostic.form != "wheel" or diagnostic.distribution is None:
+        return DoctorCheck(
+            name=name,
+            status="info",
+            message="file integrity was not checked (no wheel install record)",
+            value={"checked": False},
+        )
+    changed: list[str] = []
+    unhashed: list[str] = []
+    recorded: set[Path] = set()
+    try:
+        for item in diagnostic.distribution.files or []:
+            if item.parts[:1] != (PACKAGE_NAME,) or "__pycache__" in item.parts:
+                continue
+            path = Path(diagnostic.distribution.locate_file(item))
+            recorded.add(_safe_resolve(path))
+            recorded_hash = getattr(item, "hash", None)
+            if recorded_hash is None:
+                unhashed.append(str(item))
+                continue
+            if not path.is_file():
+                changed.append(f"{item} (missing)")
+                continue
+            digest = hashlib.new(recorded_hash.mode, path.read_bytes()).digest()
+            if base64.urlsafe_b64encode(digest).rstrip(b"=").decode() != recorded_hash.value:
+                changed.append(str(item))
+        package = Path(diagnostic.distribution.locate_file(PACKAGE_NAME))
+        changed.extend(
+            f"{path.relative_to(package.parent)} (not in the record)"
+            for path in sorted(package.rglob("*.py"))
+            if _safe_resolve(path) not in recorded
+        )
+    except (OSError, ValueError) as exc:
+        recorded.clear()
+        changed = [str(exc)]
+    if not recorded:
+        return DoctorCheck(
+            name=name,
+            status="warn",
+            message="file integrity was not checked (the install record is unusable)",
+            value={"checked": False, "detail": changed},
+            remediation="Reinstall keel-verifier from PyPI.",
+        )
+    if unhashed and not changed:
+        return DoctorCheck(
+            name=name,
+            status="info",
+            message="file integrity was not checked (the install record has no hashes)",
+            value={"checked": False, "unhashed": unhashed},
+        )
+    if changed:
+        return DoctorCheck(
+            name=name,
+            status="problem",
+            message=f"{len(changed)} package file(s) differ from the install record",
+            value={"checked": True, "changed": changed},
+            remediation="Reinstall keel-verifier from PyPI, then run: keel-verify self-check",
+        )
+    return DoctorCheck(
+        name=name,
+        status="ok",
+        message=(
+            f"{len(recorded)} package files match the install record; "
+            "run self-check to compare with the published release"
+        ),
+        value={"checked": True, "changed": []},
+    )
+
+
 def _check_sys_path_summary() -> DoctorCheck:
     pythonpath_entries = _pythonpath_entries()
     entries = []
@@ -533,6 +611,7 @@ def _check_cache_state() -> DoctorCheck:
 def _check_self_check_preview(
     install_form: InstallFormDiagnostic,
     import_isolation: DoctorCheck,
+    installed_files: DoctorCheck | None = None,
 ) -> DoctorCheck:
     if install_form.form == "missing":
         return DoctorCheck(
@@ -565,6 +644,14 @@ def _check_self_check_preview(
             message="self-check would fail at import_isolation (SELF_CHECK_SHADOW_IMPORT)",
             value={"blocking_check": "import_isolation"},
             remediation=import_isolation.remediation,
+        )
+    if installed_files is not None and installed_files.status == "problem":
+        return DoctorCheck(
+            name="self_check_preview",
+            status="problem",
+            message="self-check would fail: package files were changed after installation",
+            value={"blocking_check": "installed_files"},
+            remediation=installed_files.remediation,
         )
     return DoctorCheck(
         name="self_check_preview",
@@ -649,17 +736,20 @@ def run_doctor(args: Any) -> DoctorResult:
     )
     import_isolation = _check_import_isolation(import_isolation_diagnostic)
 
+    installed_files = _check_installed_files(install_form)
+
     checks = [
         _check_install_form(install_form),
         _check_python_interpreter(),
         _check_import_location(),
         _check_distribution_location(install_form.distribution),
         import_isolation,
+        installed_files,
         _check_sys_path_summary(),
         _check_pythonpath_env(),
         _check_pth_shadow(),
         _check_cache_state(),
-        _check_self_check_preview(install_form, import_isolation),
+        _check_self_check_preview(install_form, import_isolation, installed_files),
     ]
     if bool(getattr(args, "check_network", False)):
         checks.extend(_network_checks(args))

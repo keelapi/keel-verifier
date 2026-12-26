@@ -31,12 +31,12 @@ from typing import Any
 import rfc8785
 
 SUPPORTED_BINDING_VERSIONS = frozenset(
-    {"v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10"}
+    {"v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11"}
 )
 CLOSURE_RFC8785_BINDING_VERSION = "closure_v3"
-RFC8785_BINDING_VERSIONS = frozenset({"v5", "v6", "v7", "v8", "v9", "v10"})
-# v9 and v10 are bound only with the v6 fidelity request canonicalizer.
-_FIDELITY_ONLY_BINDING_VERSIONS = frozenset({"v9", "v10"})
+RFC8785_BINDING_VERSIONS = frozenset({"v5", "v6", "v7", "v8", "v9", "v10", "v11"})
+# v9 and later are bound only with the v6 fidelity request canonicalizer.
+_FIDELITY_ONLY_BINDING_VERSIONS = frozenset({"v9", "v10", "v11"})
 _RFC8785_SIGNED_SURFACE_VERSIONS = frozenset(
     {*RFC8785_BINDING_VERSIONS, CLOSURE_RFC8785_BINDING_VERSION}
 )
@@ -136,6 +136,8 @@ def _legacy_canonical_json_v1_to_v4(value: Any) -> bytes:
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,
+        # Infinity and NaN are not JSON; another reader cannot reproduce them.
+        allow_nan=False,
     ).encode("utf-8")
 
 
@@ -407,6 +409,21 @@ def canonical_resource_attributes_payload(
     if resource_attributes is None:
         return None
     return _sha256_hex(rfc8785.dumps(resource_attributes))
+
+
+# Evidence can hold a value that has no canonical bytes: a lone surrogate, an
+# integer beyond 2^53, a non-finite number. Keel cannot have signed it, and no
+# digest equals this text.
+NO_CANONICAL_FORM = "no-canonical-form"
+
+
+def digest_or_no_canonical_form(digest: Any, *args: Any, **kwargs: Any) -> str | None:
+    """Call a digest function on evidence; a value it cannot encode matches nothing."""
+
+    try:
+        return digest(*args, **kwargs)
+    except (ValueError, TypeError, RecursionError):
+        return NO_CANONICAL_FORM
 
 
 def _normalize_datetime(value: Any) -> str | None:
@@ -801,6 +818,11 @@ def canonical_binding_payload_v9(
 
 DECISION_CONTEXT_BINDING_VERSION = "v10"
 DECISION_CONTEXT_V2_VERSION = "keel.permit_decision_context.v2"
+RECEIPT_DUE_BINDING_VERSION = "v11"
+# Both sign v10's fixed field set. v11 adds that a replay receipt is due.
+FIXED_FIELD_BINDING_VERSIONS = frozenset(
+    {DECISION_CONTEXT_BINDING_VERSION, RECEIPT_DUE_BINDING_VERSION}
+)
 
 
 def canonical_binding_payload_v10(
@@ -819,28 +841,77 @@ def canonical_binding_payload_v10(
     ``standing_approval_version_id`` and ``terms_digest`` are both set or both null.
     """
 
+    return _fixed_field_payload(
+        DECISION_CONTEXT_BINDING_VERSION,
+        decision_context=decision_context,
+        exact_action=exact_action,
+        standing_approval_version_id=standing_approval_version_id,
+        terms_digest=terms_digest,
+        **v7_fields,
+    )
+
+
+def canonical_binding_payload_v11(
+    *,
+    replay_receipt_due: bool,
+    decision_context: Mapping[str, Any] | None = None,
+    exact_action: Mapping[str, Any] | None = None,
+    standing_approval_version_id: uuid.UUID | str | None = None,
+    terms_digest: str | None = None,
+    **v7_fields: Any,
+) -> dict[str, Any]:
+    """v11: every v10 field, plus ``replay_receipt_due``, which is always true.
+
+    Keel signs that it recorded this decision with a replay receipt, so a missing receipt was
+    removed. ``decision_context`` is the v10 block, or null where Keel recorded none.
+    """
+
+    if replay_receipt_due is not True:
+        raise ValueError("v11 permit binding must say that a replay receipt is due.")
+    payload = _fixed_field_payload(
+        RECEIPT_DUE_BINDING_VERSION,
+        decision_context=decision_context,
+        exact_action=exact_action,
+        standing_approval_version_id=standing_approval_version_id,
+        terms_digest=terms_digest,
+        **v7_fields,
+    )
+    payload["replay_receipt_due"] = True
+    return payload
+
+
+def _fixed_field_payload(
+    version: str,
+    *,
+    decision_context: Mapping[str, Any] | None,
+    exact_action: Mapping[str, Any] | None,
+    standing_approval_version_id: uuid.UUID | str | None,
+    terms_digest: str | None,
+    **v7_fields: Any,
+) -> dict[str, Any]:
     payload = canonical_binding_payload_v7(**v7_fields)
-    payload["binding_version"] = DECISION_CONTEXT_BINDING_VERSION
+    payload["binding_version"] = version
     if exact_action is not None and not exact_action_is_well_formed(exact_action):
-        raise ValueError("v10 permit binding has a malformed exact_action envelope.")
+        raise ValueError(f"{version} permit binding has a malformed exact_action envelope.")
     version_id = _normalize_uuid(standing_approval_version_id)
     normalized_terms_digest = str(terms_digest).strip().lower() if terms_digest is not None else None
     if (version_id is None) != (normalized_terms_digest is None) or (
         normalized_terms_digest is not None and not _TERMS_DIGEST_RE.fullmatch(normalized_terms_digest)
     ):
-        raise ValueError("v10 permit binding needs standing_approval_version_id and terms_digest together, "
+        raise ValueError(f"{version} permit binding needs standing_approval_version_id and terms_digest together, "
                          "or neither.")
-    if (
+    context_missing = decision_context is None and version == RECEIPT_DUE_BINDING_VERSION
+    if not context_missing and (
         not isinstance(decision_context, Mapping)
         or decision_context.get("context_version") != DECISION_CONTEXT_V2_VERSION
         or decision_context.get("record_purpose") != "authorization"
         or decision_context.get("mode") != "online"
     ):
-        raise ValueError("v10 permit binding needs an online decision context v2 block.")
+        raise ValueError(f"{version} permit binding needs an online decision context v2 block.")
     payload["exact_action"] = dict(exact_action) if exact_action is not None else None
     payload["standing_approval_version_id"] = version_id
     payload["terms_digest"] = normalized_terms_digest
-    payload["decision_context"] = _to_canonical(dict(decision_context))
+    payload["decision_context"] = None if context_missing else _to_canonical(dict(decision_context))
     return payload
 
 
@@ -855,6 +926,7 @@ CANONICAL_PAYLOAD_BUILDERS = {
     "v8": canonical_binding_payload_v8,
     "v9": canonical_binding_payload_v9,
     "v10": canonical_binding_payload_v10,
+    "v11": canonical_binding_payload_v11,
 }
 
 
@@ -1040,6 +1112,8 @@ def _normalize_permit_chain_role(value: str | None) -> str:
 
 
 __all__ = [
+    "NO_CANONICAL_FORM",
+    "digest_or_no_canonical_form",
     "SUPPORTED_BINDING_VERSIONS",
     "CLOSURE_RFC8785_BINDING_VERSION",
     "LEGACY_BINDING_REQUEST_CANONICAL_VERSION",

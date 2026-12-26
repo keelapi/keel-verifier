@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
@@ -72,6 +73,7 @@ PERMIT_COUNTER_SIGNATURE_V2_ID = "keel.permit.counter_signature.v2"
 PERMIT_AUDIT_ATTESTATION_V2_ID = "keel.permit.audit_attestation.v2"
 AUTHORITY_ENVELOPE_V0_ID = "authority-envelope.v0"
 GOVERNANCE_EVENT_INTEGRITY_DIGEST_ID = "keel.governance_event.integrity_digest.v1"
+GOVERNANCE_EVENT_INTEGRITY_DIGEST_V2_ID = "keel.governance_event.integrity_digest.v2"
 WORK_AUTHORITY_MANIFEST_ID = "keel.permit.work_authority_manifest.v1"
 WORK_CHILD_CONTAINMENT_ID = "keel.permit.work_child_containment.v1"
 WORK_EXECUTION_BOUNDARY_ID = "keel.permit_chain.execution_authorized_at_boundary.v1"
@@ -253,6 +255,9 @@ AUTHORITY_ENVELOPE_V0_HASH = (
 GOVERNANCE_EVENT_INTEGRITY_DIGEST_HASH = (
     "sha256:7d3f447e215ca53dd5add04b4a62b4223d28ad22210b5a3df8fcbc85f5dbe440"
 )
+GOVERNANCE_EVENT_INTEGRITY_DIGEST_V2_HASH = (
+    "sha256:9a90cbea7cbedae38485c91d10bff57030c2c35252b63d4a49cdebd394b49513"
+)
 WORK_AUTHORITY_MANIFEST_HASH = (
     "sha256:16e0f76ecef3021897aba7836fc9c336a528a0f6f2ed3902e5e8db503232f5cc"
 )
@@ -317,6 +322,11 @@ PROFILE_DRIVEN_CLAIMS = frozenset(
     }
 )
 
+
+# Later versions of an artifact that a pack may pin in place of the one below.
+SEMANTIC_SUCCESSORS: dict[str, tuple[str, ...]] = {
+    GOVERNANCE_EVENT_INTEGRITY_DIGEST_ID: (GOVERNANCE_EVENT_INTEGRITY_DIGEST_V2_ID,),
+}
 
 CLAIM_SEMANTICS: dict[str, tuple[str, ...]] = {
     "export.integrity.v1": (EXPORT_MANIFEST_INTEGRITY_ID,),
@@ -515,6 +525,9 @@ RELEASED_ARTIFACT_PATHS: dict[str, str] = {
     BUDGET_PARTITION_LEDGER_ID: "semantics/budget/partition_ledger_v1.json",
     GOVERNANCE_RECORD_HASH_ID: "semantics/governance_chain/record_hash_v1.json",
     GOVERNANCE_EVENT_INTEGRITY_DIGEST_ID: ("semantics/governance_event/integrity_digest_v1.json"),
+    GOVERNANCE_EVENT_INTEGRITY_DIGEST_V2_ID: (
+        "semantics/governance_event/integrity_digest_v2.json"
+    ),
     CLOSURE_FORMAT_V1_ID: "semantics/closure/format_v1.json",
     CLOSURE_FORMAT_V2_ID: "semantics/closure/format_v2.json",
     CLOSURE_DIGEST_RULES_ID: "semantics/closure/digest_rules_v1.json",
@@ -584,6 +597,7 @@ RELEASED_ARTIFACT_HASHES: dict[str, str] = {
     BUDGET_PARTITION_LEDGER_ID: BUDGET_PARTITION_LEDGER_HASH,
     GOVERNANCE_RECORD_HASH_ID: GOVERNANCE_RECORD_HASH_HASH,
     GOVERNANCE_EVENT_INTEGRITY_DIGEST_ID: GOVERNANCE_EVENT_INTEGRITY_DIGEST_HASH,
+    GOVERNANCE_EVENT_INTEGRITY_DIGEST_V2_ID: GOVERNANCE_EVENT_INTEGRITY_DIGEST_V2_HASH,
     CLOSURE_FORMAT_V1_ID: CLOSURE_FORMAT_V1_HASH,
     CLOSURE_FORMAT_V2_ID: CLOSURE_FORMAT_V2_HASH,
     CLOSURE_DIGEST_RULES_ID: CLOSURE_DIGEST_RULES_HASH,
@@ -692,7 +706,8 @@ class SemanticsDispatch:
     record_hashers: dict[str, RecordHashV1]
     closure_verifiers: dict[str, ClosureVerifier]
     composite_hash: CompositeHash | None
-    governance_event_integrity_hash: GovernanceEventIntegrityHash | None
+    # One per integrity-digest recipe the evidence names, by recipe id.
+    event_integrity_hashers: dict[str, GovernanceEventIntegrityHash]
     integrity_batch_hash: IntegrityBatchHash | None
     authority_envelope_comparators: dict[str, AuthorityEnvelopeComparator]
 
@@ -756,7 +771,7 @@ class ResolvedSemantics:
         record_hashers: dict[str, RecordHashV1] = {}
         closure_verifiers: dict[str, ClosureVerifier] = {}
         composite_hash: CompositeHash | None = None
-        governance_event_integrity_hash: GovernanceEventIntegrityHash | None = None
+        event_integrity_hashers: dict[str, GovernanceEventIntegrityHash] = {}
         integrity_batch_hash: IntegrityBatchHash | None = None
         authority_envelope_comparators: dict[str, AuthorityEnvelopeComparator] = {}
         for artifact in self.artifacts.values():
@@ -768,7 +783,7 @@ class ResolvedSemantics:
             if impl.composite_hash is not None:
                 composite_hash = impl.composite_hash
             if impl.governance_event_integrity_hash is not None:
-                governance_event_integrity_hash = impl.governance_event_integrity_hash
+                event_integrity_hashers[impl.id] = impl.governance_event_integrity_hash
             if impl.integrity_batch_hash is not None:
                 integrity_batch_hash = impl.integrity_batch_hash
             authority_envelope_comparators.update(impl.authority_envelope_comparators)
@@ -776,7 +791,7 @@ class ResolvedSemantics:
             record_hashers=record_hashers,
             closure_verifiers=closure_verifiers,
             composite_hash=composite_hash,
-            governance_event_integrity_hash=governance_event_integrity_hash,
+            event_integrity_hashers=event_integrity_hashers,
             integrity_batch_hash=integrity_batch_hash,
             authority_envelope_comparators=authority_envelope_comparators,
         )
@@ -1354,6 +1369,19 @@ def resolve_legacy_semantics(
     )
 
 
+def _pinned_semantic_ids(claim_name: str, declared: Mapping[str, Any]) -> list[str]:
+    """The artifacts to resolve for a claim: each one it needs, or its published successor.
+
+    A pack that pins both versions of one gets both. A pack that pins neither is
+    told that the first is missing.
+    """
+    ids: list[str] = []
+    for semantic_id in CLAIM_SEMANTICS[claim_name]:
+        versions = (semantic_id, *SEMANTIC_SUCCESSORS.get(semantic_id, ()))
+        ids += [item for item in versions if item in declared] or [semantic_id]
+    return ids
+
+
 def resolve_pack_semantics(
     pack: dict[str, Any],
     *,
@@ -1609,7 +1637,7 @@ def resolve_pack_semantics(
                 implementations=allowlist,
                 failure=failure,
             )
-        for semantic_id in CLAIM_SEMANTICS[claim_name]:
+        for semantic_id in _pinned_semantic_ids(claim_name, declared_refs):
             if semantic_id in artifacts:
                 continue
             ref = declared_refs.get(semantic_id)
@@ -1683,6 +1711,7 @@ def make_permanent_allowlist(
     closure_v2: ClosureVerifier,
     composite_hash: CompositeHash,
     governance_event_integrity_hash: GovernanceEventIntegrityHash,
+    governance_event_integrity_hash_v2: GovernanceEventIntegrityHash,
     integrity_batch_hash: IntegrityBatchHash,
     authority_envelope_v0: AuthorityEnvelopeComparator,
 ) -> dict[SemanticsKey, SemanticImplementation]:
@@ -1741,6 +1770,13 @@ def make_permanent_allowlist(
             GOVERNANCE_EVENT_INTEGRITY_DIGEST_HASH,
             "governance_event_integrity_digest",
             governance_event_integrity_hash=governance_event_integrity_hash,
+            integrity_batch_hash=integrity_batch_hash,
+        ),
+        SemanticImplementation(
+            GOVERNANCE_EVENT_INTEGRITY_DIGEST_V2_ID,
+            GOVERNANCE_EVENT_INTEGRITY_DIGEST_V2_HASH,
+            "governance_event_integrity_digest",
+            governance_event_integrity_hash=governance_event_integrity_hash_v2,
             integrity_batch_hash=integrity_batch_hash,
         ),
         SemanticImplementation(

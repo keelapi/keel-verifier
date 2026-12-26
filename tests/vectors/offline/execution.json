@@ -13,7 +13,7 @@
           "unknown_records": 0,
           "without_receipt": []
         },
-        "reason_code": "OFFLINE_EXECUTION_CONFIRMED",
+        "reason_code": "OFFLINE_EXECUTION_RECORDS_MATCH",
         "verdict": "supported"
       },
       "export": {
@@ -446,7 +446,7 @@
           "unknown_records": 0,
           "without_receipt": []
         },
-        "reason_code": "OFFLINE_EXECUTION_CONFIRMED",
+        "reason_code": "OFFLINE_EXECUTION_RECORDS_MATCH",
         "verdict": "supported"
       },
       "export": {
@@ -879,7 +879,7 @@
           "unknown_records": 0,
           "without_receipt": []
         },
-        "reason_code": "OFFLINE_EXECUTION_CONFIRMED",
+        "reason_code": "OFFLINE_EXECUTION_RECORDS_MATCH",
         "verdict": "supported"
       },
       "export": {
@@ -1308,7 +1308,7 @@
           "unknown_records": 0,
           "without_receipt": []
         },
-        "reason_code": "OFFLINE_EXECUTION_CONFIRMED",
+        "reason_code": "OFFLINE_EXECUTION_RECORDS_MATCH",
         "verdict": "supported"
       },
       "export": {
@@ -1756,7 +1756,7 @@
           "unknown_records": 1,
           "without_receipt": []
         },
-        "reason_code": "OFFLINE_EXECUTION_CONFIRMED",
+        "reason_code": "OFFLINE_EXECUTION_RECORDS_MATCH",
         "verdict": "supported"
       },
       "export": {
@@ -2195,7 +2195,7 @@
           "unknown_records": 0,
           "without_receipt": []
         },
-        "reason_code": "OFFLINE_EXECUTION_CONFIRMED",
+        "reason_code": "OFFLINE_EXECUTION_RECORDS_MATCH",
         "verdict": "supported"
       },
       "export": {
@@ -2641,7 +2641,7 @@
           "unknown_records": 0,
           "without_receipt": []
         },
-        "reason_code": "OFFLINE_EXECUTION_CONFIRMED",
+        "reason_code": "OFFLINE_EXECUTION_RECORDS_MATCH",
         "verdict": "supported"
       },
       "export": {
@@ -11347,7 +11347,7 @@
           "unknown_records": 0,
           "without_receipt": []
         },
-        "reason_code": "OFFLINE_EXECUTION_CONFIRMED",
+        "reason_code": "OFFLINE_EXECUTION_RECORDS_MATCH",
         "verdict": "supported"
       },
       "export": {

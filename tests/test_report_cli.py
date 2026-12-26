@@ -17,6 +17,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from conftest import vouched_copy
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SAMPLE = "sample/export.json"
 
@@ -73,7 +75,7 @@ def test_json_takes_precedence_when_both_flags_passed() -> None:
     json.loads(result.stdout)
 
 
-def test_report_is_permit_shaped_for_a_real_permit_fixture() -> None:
+def test_report_is_permit_shaped_for_a_real_permit_fixture(tmp_path) -> None:
     """End-to-end: a real operator-approved permit export renders permit-first.
 
     Proves the verified signed fields are lifted into the model and rendered as
@@ -83,7 +85,7 @@ def test_report_is_permit_shaped_for_a_real_permit_fixture() -> None:
     d = "tests/fixtures/permit_v2_signature_envelope/happy_path_operator_approved"
     result = _run(
         "export", f"{d}/export.json", f"{d}/manifest.json",
-        "--key-manifest", f"{d}/key_manifest.json", "--report",
+        "--trust-root", str(vouched_copy(REPO_ROOT / d / "key_manifest.json", tmp_path)), "--report",
     )
     out = result.stdout
     assert out.startswith("AI PERMIT — Verification Report")
@@ -93,5 +95,5 @@ def test_report_is_permit_shaped_for_a_real_permit_fixture() -> None:
     assert "Model: gpt-5" in out
     assert "✓ Operator approval verified" in out
     assert "Operator approval: insufficient evidence" not in out
-    assert "Trust mode: Pinned key" in out
+    assert "Trust mode: Trust root you supplied" in out
     assert "Keel production trust root" not in out

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Mapping, NamedTuple
 
+from . import strict_json
 from .grant_budget import (
     LINK_CLAIM,
     PARENT_GRANTS,
@@ -123,7 +124,6 @@ def read_review(path: str, key_manifest_source: str) -> Review:
     """Verify one signed Permit evidence bundle under the same keys as the export."""
 
     import argparse
-    import json
     from pathlib import Path
 
     from .verifier import verify_export_structured
@@ -136,7 +136,7 @@ def read_review(path: str, key_manifest_source: str) -> Review:
     for claim in report.claims:
         first = claim.subjects[0] if claim.subjects else None
         claims[claim.name] = (claim.aggregate_verdict, claim.reason_code or (first.reason_code if first else None))
-    bundle = json.loads(Path(path).read_bytes())
+    bundle = strict_json.loads(Path(path).read_bytes())
     body = bundle.get("body") if isinstance(bundle, dict) else None
     if not claims:
         claims[ENVELOPE_CLAIM] = ("insufficient_evidence", report.error)

@@ -33,6 +33,12 @@ per step-up. They are not keel-permit claim-registry ids.
     keep, so on a Keel export this claim stops at ``insufficient_evidence``
     with every other check reported.
 
+An export whose signed manifest is ``keel.step_up.credential_status_manifest.v2``
+must also carry Keel's signed statement of which step-ups it lists, in which
+order (``step_up_export_statement``). Older exports have none. Their step-ups are
+compared with the ones in the manifest, and the report says that the list may be
+incomplete.
+
 The module is pure: it reads no keys and no network. The caller supplies the
 manifest signature check (see ``keel_verifier.cli``).
 """
@@ -56,6 +62,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
 from cryptography.hazmat.primitives.serialization import Encoding
 
+from keel_verifier import signature_message, strict_json
 from keel_verifier.permit_co_signature import (
     _decode_base64url,
     _decode_cose_public_key,
@@ -65,9 +72,15 @@ from keel_verifier.permit_co_signature import (
 
 STEP_UP_EVIDENCE_PROFILE = "keel.step_up_evidence.v1"
 CREDENTIAL_STATUS_MANIFEST_TYPE = "keel.step_up.credential_status_manifest.v1"
+# v2 adds one signed field, which says that the export must carry the statement.
+CREDENTIAL_STATUS_MANIFEST_TYPE_V2 = "keel.step_up.credential_status_manifest.v2"
+EXPORT_STATEMENT_DUE_FIELD = "step_up_export_statement_due"
+EXPORT_STATEMENT_FIELD = "step_up_export_statement"
+EXPORT_STATEMENT_VERSION = "keel.step_up_export_statement.v1"
 CANONICALIZATION_PROFILE = "keel.canonical_json.payload.v1"
 COMMITMENT_VERSION = "keel.step_up.commitment.v1"
 PERMIT_BINDING_SIGNING_PURPOSE = "permit_binding_signing"
+EXPORT_SIGNING_PURPOSE = "export_signing"
 STATUS_AT_VERIFICATION_BASIS = "keel.step_up.ceremony_precondition.v1"
 
 CLAIM_ASSERTION = "step_up.assertion.v1"
@@ -190,12 +203,34 @@ _MANIFEST_SIGNED_FIELDS = (
     "step_ups",
     "signer",
 )
-_MANIFEST_FIELDS = frozenset((*_MANIFEST_SIGNED_FIELDS, "manifest_hash", "signature"))
+_MANIFEST_SIGNED_FIELDS_BY_TYPE = {
+    CREDENTIAL_STATUS_MANIFEST_TYPE: _MANIFEST_SIGNED_FIELDS,
+    CREDENTIAL_STATUS_MANIFEST_TYPE_V2: (*_MANIFEST_SIGNED_FIELDS, EXPORT_STATEMENT_DUE_FIELD),
+}
+_EXPORT_STATEMENT_SIGNED_FIELDS = (
+    "statement_version",
+    "project_id",
+    "subject",
+    "step_up_assertion_ids",
+    "step_up_count",
+    "computed_at",
+)
+_EXPORT_STATEMENT_FIELDS = frozenset(
+    {
+        *_EXPORT_STATEMENT_SIGNED_FIELDS,
+        "content_hash",
+        "signature",
+        signature_message.SIGNATURE_MESSAGE_FIELD,
+        "public_key",
+        "key_id",
+    }
+)
 _DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _OID_AAGUID = x509.ObjectIdentifier("1.3.6.1.4.1.45724.1.1.4")
 
-#: (ok, error) for a manifest's signature against a pinned Keel trust root.
+#: (ok, error) for a manifest's or an export statement's signature against a pinned
+#: Keel trust root.
 ManifestSignatureCheck = Callable[[Mapping[str, Any]], "tuple[bool, str | None]"]
 
 
@@ -259,7 +294,8 @@ def challenge_bytes(commitment: Mapping[str, Any]) -> bytes:
 
 
 def manifest_hash(manifest: Mapping[str, Any]) -> str:
-    unsigned = {key: manifest[key] for key in _MANIFEST_SIGNED_FIELDS}
+    signed_fields = _MANIFEST_SIGNED_FIELDS_BY_TYPE[manifest["manifest_type"]]
+    unsigned = {key: manifest[key] for key in signed_fields}
     return hashlib.sha256(canonical_json_bytes(unsigned)).hexdigest()
 
 
@@ -397,7 +433,7 @@ def _check_commitment(row: Mapping[str, Any]) -> bytes:
 def _check_client_data(row: Mapping[str, Any], challenge: bytes) -> bytes:
     try:
         raw = _decode_base64url(row["client_data_json"])
-        client_data = json.loads(raw.decode("utf-8", errors="strict"))
+        client_data = strict_json.loads(raw.decode("utf-8", errors="strict"))
     except (ValueError, UnicodeDecodeError):
         raise _disproved("STEP_UP_CLIENT_DATA_INVALID", "clientDataJSON is not base64url JSON")
     if not isinstance(client_data, dict):
@@ -616,10 +652,20 @@ def check_assertion(
 
 
 def manifest_schema_error(manifest: Any) -> str | None:
-    if not isinstance(manifest, Mapping) or set(manifest) != _MANIFEST_FIELDS:
-        return "credential status manifest fields do not match v1"
-    if manifest.get("manifest_type") != CREDENTIAL_STATUS_MANIFEST_TYPE:
+    if not isinstance(manifest, Mapping):
+        return "credential status manifest must be an object"
+    manifest_type = manifest.get("manifest_type")
+    signed_fields = (
+        _MANIFEST_SIGNED_FIELDS_BY_TYPE.get(manifest_type) if isinstance(manifest_type, str) else None
+    )
+    if signed_fields is None:
         return "manifest_type is unsupported"
+    if set(manifest) != {*signed_fields, "manifest_hash", "signature"}:
+        return f"credential status manifest fields do not match {manifest_type.rpartition('.')[2]}"
+    if manifest_type == CREDENTIAL_STATUS_MANIFEST_TYPE_V2 and (
+        manifest[EXPORT_STATEMENT_DUE_FIELD] is not True
+    ):
+        return f"{EXPORT_STATEMENT_DUE_FIELD} must be true"
     if manifest.get("canonicalization_profile") != CANONICALIZATION_PROFILE:
         return "canonicalization_profile is unsupported"
     if _parse_time(manifest.get("computed_at")) is None:
@@ -1074,7 +1120,7 @@ def check_attestation(
         )
     try:
         client_data = _decode_base64url(client_data_b64)
-        parsed = json.loads(client_data.decode("utf-8"))
+        parsed = strict_json.loads(client_data.decode("utf-8"))
         signature = statement.get("sig")
         if not isinstance(parsed, dict) or parsed.get("type") != "webauthn.create":
             raise ValueError("registration clientDataJSON is not webauthn.create")
@@ -1116,6 +1162,195 @@ def check_attestation(
 
 
 # --- Whole document ---------------------------------------------------------
+
+# For an export without Keel's statement.
+STEP_UP_LIST_COMPLETENESS = {
+    "verdict": "not_established",
+    "reason_code": "STEP_UP_LIST_NOT_SIGNED",
+    "message": (
+        "Keel did not sign this export's list of step-ups, so the list may be incomplete. "
+        "A step-up named in a verified credential status manifest must be present"
+    ),
+}
+
+
+def export_statement_hash(statement: Mapping[str, Any]) -> str:
+    unsigned = {key: statement[key] for key in _EXPORT_STATEMENT_SIGNED_FIELDS}
+    return "sha256:" + hashlib.sha256(canonical_json_bytes(unsigned)).hexdigest()
+
+
+def _present_ids(document: Mapping[str, Any]) -> list[Any]:
+    rows = (
+        record.get("step_up_assertion") if isinstance(record, Mapping) else None
+        for record in document["step_ups"]
+    )
+    return [row.get("id") if isinstance(row, Mapping) else None for row in rows]
+
+
+def _manifest_list_problem(
+    document: Mapping[str, Any], manifest: ManifestResult
+) -> tuple[str, str, str] | None:
+    """Why the step-ups are not the ones Keel's signed manifest names, or None.
+
+    The manifest sorts them its own way, so the order proves nothing here. A
+    repeated or unlisted step-up already fails where it is checked itself.
+    """
+
+    if manifest.verdict != SUPPORTED or manifest.manifest is None:
+        return None
+    present = _present_ids(document)
+    named = [
+        entry.get("step_up_assertion_id") if isinstance(entry, Mapping) else None
+        for entry in manifest.manifest["step_ups"]
+    ]
+    missing = [item for item in named if item not in present]
+    if not missing:
+        return None
+    return (
+        DISPROVED,
+        "STEP_UP_LIST_MISMATCH",
+        f"{len(missing)} step-up(s) named in Keel's signed credential status manifest are "
+        "missing from the file",
+    )
+
+
+def _export_statement_problem(
+    document: Mapping[str, Any],
+    manifest: ManifestResult,
+    verify_signature: ManifestSignatureCheck | None,
+) -> tuple[str, str, str] | None:
+    """Why Keel's statement does not cover exactly this list, or None."""
+
+    statement = document.get(EXPORT_STATEMENT_FIELD)
+    if statement is None:
+        return (
+            DISPROVED,
+            "STEP_UP_EXPORT_STATEMENT_MISSING",
+            "Keel's signed manifest says this export carries a signed list of its step-ups, "
+            "but the list was removed",
+        )
+    if not isinstance(statement, Mapping):
+        return DISPROVED, "STEP_UP_EXPORT_STATEMENT_INVALID", "the statement is not an object"
+    if statement.get("statement_version") != EXPORT_STATEMENT_VERSION:
+        return (
+            INSUFFICIENT,
+            "STEP_UP_EXPORT_STATEMENT_UNSUPPORTED",
+            "the statement has a version this verifier cannot check; use a newer keel-verifier",
+        )
+    if set(statement) != _EXPORT_STATEMENT_FIELDS:
+        return DISPROVED, "STEP_UP_EXPORT_STATEMENT_INVALID", "the statement's fields do not match v1"
+    if manifest.verdict != SUPPORTED or manifest.manifest is None:
+        return (
+            INSUFFICIENT,
+            "STEP_UP_EXPORT_STATEMENT_UNCHECKED",
+            "the statement belongs to the credential status manifest, which was not verified",
+        )
+    if export_statement_hash(statement) != statement["content_hash"]:
+        return (
+            DISPROVED,
+            "STEP_UP_EXPORT_STATEMENT_INVALID",
+            "content_hash does not match the signed fields",
+        )
+    if verify_signature is None:
+        return (
+            INSUFFICIENT,
+            "STEP_UP_EXPORT_STATEMENT_UNCHECKED",
+            "no Keel trust root was supplied for the statement's signer",
+        )
+    ok, reason = verify_signature(statement)
+    if not ok:
+        return (
+            DISPROVED,
+            "STEP_UP_EXPORT_STATEMENT_SIGNATURE_INVALID",
+            reason or "the statement signature does not verify under a pinned Keel key",
+        )
+    if (
+        statement["project_id"] != document.get("project_id")
+        or statement["subject"] != document.get("subject")
+        or statement["computed_at"] != manifest.manifest["computed_at"]
+    ):
+        return (
+            DISPROVED,
+            "STEP_UP_EXPORT_STATEMENT_SCOPE_MISMATCH",
+            "the statement was made for another export",
+        )
+    listed = statement["step_up_assertion_ids"]
+    count = statement["step_up_count"]
+    if (
+        not isinstance(listed, list)
+        or not all(isinstance(item, str) for item in listed)
+        or len(set(listed)) != len(listed)
+        or isinstance(count, bool)
+        or not isinstance(count, int)
+        or count != len(listed)
+    ):
+        return (
+            DISPROVED,
+            "STEP_UP_EXPORT_STATEMENT_INVALID",
+            "the statement's count does not match its own list",
+        )
+    present = _present_ids(document)
+    if present != listed:
+        missing = [item for item in listed if item not in present]
+        extra = [item for item in present if item not in listed]
+        if missing:
+            detail = f"{len(missing)} listed step-up(s) missing from the file"
+        elif extra:
+            detail = f"{len(extra)} step-up(s) in the file that Keel did not list"
+        else:
+            detail = "the step-ups are repeated or in another order"
+        return (
+            DISPROVED,
+            "STEP_UP_LIST_MISMATCH",
+            f"the file does not hold the {count} step-up(s) Keel signed: {detail}",
+        )
+    return None
+
+
+def _list_completeness(
+    document: Mapping[str, Any],
+    manifest: ManifestResult,
+    verify_signature: ManifestSignatureCheck | None,
+) -> tuple[bool, dict[str, Any]]:
+    """Whether the list of step-ups may pass, and what is established about it.
+
+    An export from before statements existed may pass and is never called
+    complete. What makes a statement due is the signed manifest, so removing the
+    statement alone is noticed.
+    """
+
+    stated = document.get("credential_status_manifest")
+    due = (
+        isinstance(stated, Mapping)
+        and stated.get("manifest_type") == CREDENTIAL_STATUS_MANIFEST_TYPE_V2
+    )
+    stated_list = due or EXPORT_STATEMENT_FIELD in document
+    try:
+        problem = None
+        if stated_list:
+            problem = _export_statement_problem(document, manifest, verify_signature)
+        problem = problem or _manifest_list_problem(document, manifest)
+    except Exception as exc:  # noqa: BLE001 - hostile input is a refusal, never a crash
+        problem = (
+            DISPROVED,
+            "STEP_UP_EXPORT_STATEMENT_INVALID",
+            f"the statement is malformed: {type(exc).__name__}",
+        )
+    if problem is not None:
+        verdict, code, message = problem
+        return False, {"verdict": verdict, "reason_code": code, "message": message}
+    if not stated_list:
+        return True, dict(STEP_UP_LIST_COMPLETENESS)
+    statement = document[EXPORT_STATEMENT_FIELD]
+    return True, {
+        "verdict": "established",
+        "reason_code": "STEP_UP_LIST_SIGNED",
+        "message": (
+            f"Keel signed this list of {statement['step_up_count']} step-up(s), in this order, "
+            f"as every step-up it recorded for this approval by {statement['computed_at']}"
+        ),
+    }
+
 
 SENTENCE_HARDWARE = (
     "A registered hardware security key of an admitted model, with user "
@@ -1166,6 +1401,7 @@ def verify_step_up_evidence(
     verify_manifest_signature: ManifestSignatureCheck | None,
     required_claims: tuple[str, ...] = DEFAULT_REQUIRED_CLAIMS,
     pinned_snapshot_hashes: tuple[str, ...] = (),
+    verify_statement_signature: ManifestSignatureCheck | None = None,
 ) -> dict[str, Any]:
     """Check a ``keel.step_up_evidence.v1`` export. Returns a JSON-able report."""
 
@@ -1203,7 +1439,8 @@ def verify_step_up_evidence(
             "the manifest names another project than the export",
         )
     results = []
-    ok = True
+    ok, completeness = _list_completeness(document, manifest, verify_statement_signature)
+    seen: set[str] = set()
     for record in records:
         if not isinstance(record, Mapping):
             ok = False
@@ -1241,8 +1478,13 @@ def verify_step_up_evidence(
             if attestation.reason_code == "STEP_UP_ATTESTATION_SIGNATURE_UNCHECKED":
                 not_established.append(STEP_UP_ATTESTATION_SIGNATURE_NOT_ESTABLISHED)
         row = record.get("step_up_assertion") if isinstance(record.get("step_up_assertion"), Mapping) else {}
+        repeated = str(row.get("id")) in seen
+        seen.add(str(row.get("id")))
+        if repeated:
+            ok = False
         results.append(
             {
+                **({"error": "STEP_UP_RECORD_REPEATED"} if repeated else {}),
                 "step_up_assertion_id": row.get("id"),
                 "purpose": row.get("purpose"),
                 "claims": [claim.to_dict() for claim in claims.values()],
@@ -1261,6 +1503,8 @@ def verify_step_up_evidence(
             "message": manifest.message,
         },
         "step_ups": results,
+        "step_up_count": len(results),
+        "completeness": completeness,
     }
 
 
@@ -1270,9 +1514,12 @@ __all__ = [
     "CLAIM_ATTESTATION",
     "CLAIM_CREDENTIAL_STATUS",
     "CREDENTIAL_STATUS_MANIFEST_TYPE",
+    "CREDENTIAL_STATUS_MANIFEST_TYPE_V2",
     "DEFAULT_REQUIRED_CLAIMS",
+    "EXPORT_STATEMENT_VERSION",
     "SENTENCE_HARDWARE",
     "STEP_UP_EVIDENCE_PROFILE",
+    "STEP_UP_LIST_COMPLETENESS",
     "StepUpClaim",
     "canonical_json_bytes",
     "challenge_bytes",
@@ -1280,6 +1527,7 @@ __all__ = [
     "check_attestation",
     "check_credential_status",
     "check_manifest",
+    "export_statement_hash",
     "manifest_hash",
     "terms_digest",
     "verify_step_up_evidence",

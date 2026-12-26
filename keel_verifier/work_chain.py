@@ -23,6 +23,7 @@ from uuid import UUID
 import jsonschema
 import rfc8785
 
+from keel_verifier import strict_json
 from keel_verifier.semantics import (
     CLAIM_REGISTRY_HASH,
     RELEASED_ARTIFACT_HASHES,
@@ -453,7 +454,7 @@ def _load_document(
             (str(path),),
         ) from exc
     try:
-        parsed = json.loads(raw.decode("utf-8"))
+        parsed = strict_json.loads(raw.decode("utf-8"))
     except Exception as exc:
         raise _Failure(
             "disproved",
@@ -704,8 +705,11 @@ def _verify_manifest_signature(
             "embedded key manifest must use keel.public_key_manifest.v1",
             ("evidence_artifacts.key_manifest",),
         )
-    signature = manifest.get("manifest_signature")
-    if not isinstance(signature, Mapping):
+    blocks = [manifest.get("manifest_signature")]
+    additional = manifest.get("additional_signatures")
+    if isinstance(additional, list):
+        blocks.extend(additional)
+    if not any(isinstance(block, Mapping) for block in blocks):
         raise _Failure(
             "insufficient_evidence",
             "WORK_SCOPE_COMMITMENT_SIGNATURE_INVALID",
@@ -713,7 +717,7 @@ def _verify_manifest_signature(
             ("evidence_artifacts.key_manifest.manifest_signature",),
         )
     try:
-        payload_bytes = core._manifest_signature_payload_bytes(manifest)
+        actual_hash = _content_hash(core._manifest_signature_payload_bytes(manifest))
     except Exception as exc:
         raise _Failure(
             "disproved",
@@ -721,9 +725,48 @@ def _verify_manifest_signature(
             f"embedded key manifest signed fields are malformed: {exc}",
             ("evidence_artifacts.key_manifest",),
         ) from exc
-    actual_hash = _content_hash(payload_bytes)
+    root_source = str(trust_root or core._bundled_or_pinned_trust_root())
+    try:
+        with core._signed_key_manifest_trust_root(trust_root):
+            root_entries = core._load_key_manifest(root_source)
+    except Exception as exc:
+        raise _Failure(
+            "insufficient_evidence",
+            "WORK_SCOPE_COMMITMENT_SIGNATURE_INVALID",
+            f"Work trust root could not be loaded: {exc}",
+            (root_source,),
+        ) from exc
+    failures: list[_Failure] = []
+    for block in blocks:
+        try:
+            _check_manifest_signer(
+                block, actual_hash=actual_hash, root_entries=root_entries, root_source=root_source
+            )
+        except core.RetiredKeyListSignerError:
+            # Genuine, but the list does not sign when it was made. The trust
+            # root still names the keys of that time, with their windows.
+            return root_entries
+        except _Failure as exc:
+            failures.append(exc)
+        else:
+            return core._with_withdrawals(
+                core._normalize_key_manifest_entries(manifest), core._known_withdrawals()
+            )
+    raise failures[0]
+
+
+def _check_manifest_signer(
+    signature: Any,
+    *,
+    actual_hash: str,
+    root_entries: list[dict[str, Any]],
+    root_source: str,
+) -> None:
+    from keel_verifier import verifier as core
+
     if (
-        signature.get("signature_type") != "ed25519.content_hash.v1"
+        not isinstance(signature, Mapping)
+        or signature.get("signature_type") != "ed25519.content_hash.v1"
         or signature.get("purpose") != "export_signing"
         or signature.get("content_hash") != actual_hash
     ):
@@ -733,16 +776,6 @@ def _verify_manifest_signature(
             "embedded key manifest signature envelope is invalid",
             ("evidence_artifacts.key_manifest.manifest_signature",),
         )
-    root_source = str(trust_root or core.DEFAULT_TRUST_ROOT_PATH)
-    try:
-        root_entries = core._load_key_manifest(root_source)
-    except Exception as exc:
-        raise _Failure(
-            "insufficient_evidence",
-            "WORK_SCOPE_COMMITMENT_SIGNATURE_INVALID",
-            f"Work trust root could not be loaded: {exc}",
-            (root_source,),
-        ) from exc
     signer_id = signature.get("key_id")
     matches = [
         entry
@@ -756,15 +789,12 @@ def _verify_manifest_signature(
             "embedded key manifest signer is not uniquely pinned by the trust root",
             (root_source,),
         )
-    if not core._key_entry_trusted_at(
-        matches[0],
-        "export_signing",
-        core._parse_iso_or_none(manifest.get("generated_at")),
-    ):
+    if not core._entry_not_terminal_at(matches[0], None):
         raise _Failure(
             "insufficient_evidence",
             "WORK_SCOPE_COMMITMENT_SIGNATURE_INVALID",
-            f"embedded key manifest signer is {matches[0].get('status')} in the trust root",
+            "embedded key manifest signer is "
+            f"{core._entry_withdrawn_label(matches[0]) or matches[0].get('status')} in the trust root",
             (root_source,),
         )
     public_key = str(matches[0]["public_key"])
@@ -775,18 +805,19 @@ def _verify_manifest_signature(
             "embedded key manifest signer id does not match its public key",
             (root_source,),
         )
-    if not core._verify_ed25519(
-        public_key,
-        actual_hash.encode("utf-8"),
-        str(signature.get("signature") or ""),
-    ):
+    try:
+        core._check_key_list_signature(
+            signature, payload_hash=actual_hash, trust_entries=root_entries
+        )
+    except core.RetiredKeyListSignerError:
+        raise
+    except ValueError as exc:
         raise _Failure(
             "disproved",
             "WORK_SCOPE_COMMITMENT_SIGNATURE_INVALID",
             "embedded key manifest signature does not verify",
             ("evidence_artifacts.key_manifest.manifest_signature",),
-        )
-    return core._normalize_key_manifest_entries(manifest)
+        ) from exc
 
 
 def _key_for_time(
@@ -803,8 +834,15 @@ def _key_for_time(
         for entry in entries
         if entry.get("key_id") == key_id and entry.get("purpose") == purpose
     ]
+    withdrawn = core._key_withdrawn(matches, purpose)
     matches = core._filter_by_active_window(matches, signed_at)
-    matches = [entry for entry in matches if core._entry_not_terminal_at(entry, signed_at)]
+    matches = [
+        entry
+        for entry in matches
+        if withdrawn is None
+        and core._key_entry_trusted_at(entry, purpose, signed_at)
+        and core._entry_not_terminal_at(entry, signed_at)
+    ]
     if len(matches) != 1 or not isinstance(matches[0].get("public_key"), str):
         raise _Failure(
             "insufficient_evidence",
@@ -999,6 +1037,7 @@ def _verify_permit(
     from keel_verifier import verifier as core
     from keel_verifier.canonical.permit_binding import (
         canonical_resource_attributes_payload,
+        digest_or_no_canonical_form,
     )
 
     payload = _mapping(
@@ -1049,7 +1088,7 @@ def _verify_permit(
         field="permit_decision_binding.resource_attributes_json",
         code="WORK_AUTHORITY_MANIFEST_SCHEMA_INVALID",
     )
-    if canonical_resource_attributes_payload(attrs) != canonical.get(
+    if digest_or_no_canonical_form(canonical_resource_attributes_payload, attrs) != canonical.get(
         "resource_attributes_canonical_hash"
     ):
         raise _Failure(
@@ -1243,6 +1282,7 @@ def _verified_root_authority(
         return False
     active = core._filter_by_active_window(entries, decision_at)
     valid = [entry for entry in active if entry.get("purpose") == "permit_binding_signing"
+             and core._key_entry_trusted_at(entry, "permit_binding_signing", decision_at)
              and core._entry_not_terminal_at(entry, decision_at)
              and isinstance(entry.get("public_key"), str)
              and core._binding_key_id_from_public_key(entry["public_key"]) == entry.get("key_id")

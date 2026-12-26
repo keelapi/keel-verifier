@@ -172,7 +172,7 @@ def _run(tree, tmp_path, capsys, *, reviews=None, root=None, project=fx.PROJECT,
     files = {"export": tree.document, "keys": {"keys": keys}, "authority": authority_keys or gb.authority_keys()}
     for name, value in files.items():
         (tmp_path / f"{name}.json").write_text(json.dumps(value))
-    command = ["conservation", str(tmp_path / "export.json"), "--key-manifest", str(tmp_path / "keys.json"),
+    command = ["conservation", str(tmp_path / "export.json"), "--trust-root", str(tmp_path / "keys.json"),
                "--authority-keys", str(tmp_path / "authority.json"), "--expected-root", root or tree.root["edge_digest"],
                "--expected-project", project, "--expected-challenge", challenge]
     for number, review in enumerate(tree.reviews if reviews is None else reviews):

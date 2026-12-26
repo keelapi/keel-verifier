@@ -10,6 +10,7 @@ import pytest
 
 import grant_budget_vectors as vectors
 import offline_fixtures as fx
+from conftest import as_trust_root
 from keel_verifier import grant_budget, offline, verifier
 from keel_verifier.authority_proof import adjudicate_authority_chain_proof_document
 from keel_verifier.cli import main
@@ -20,7 +21,7 @@ CASES = {case["name"]: case for case in FILE["cases"]}
 
 def _link(case, tmp_path):
     return grant_budget.verify_grant_ledger_link(
-        case["document"], issuer_keys=fx.manifest()["keys"], key_manifest_source=str(fx.write_manifest(tmp_path)),
+        case["document"], issuer_keys=fx.manifest()["keys"], key_manifest_source=as_trust_root(fx.write_manifest(tmp_path)),
         authority_keys=case["authority_keys"])
 
 
@@ -108,7 +109,7 @@ def test_existing_offline_claims_read_the_new_section_as_before(tmp_path):
     after = {**deepcopy(before), "offline_parent_grants": [vectors.root_grant()]}
     source = str(fx.write_manifest(tmp_path))
     results = [json.dumps(offline.verify_offline_export(doc, issuer_keys=fx.manifest()["keys"],
-                                                        key_manifest_source=source), sort_keys=True)
+                                                        key_manifest_source=as_trust_root(source)), sort_keys=True)
                for doc in (before, after)]
     assert results[0] == results[1]
 

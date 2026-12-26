@@ -18,7 +18,8 @@ their released verdicts change.
 What these claims do not show: a journal is the site's own signed word. It shows
 what the enforcer key signed, not that the site was honest or that a call's
 effect happened. A key holder can still leave a call out before the first upload, and
-leave out the receiver's records.
+leave out the receiver's records. In file mode a restored backup can do the same without
+anyone meaning to; the verdicts for such a site say so.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ import hashlib
 import heapq
 import json
 import re
+import unicodedata
 from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping
 from urllib.parse import urlsplit
@@ -55,6 +57,7 @@ from .grant_tools import (
     tool_contract_allowed,
 )
 from .inspection_offline import MAX_ARGUMENT_BYTES, PRODUCT, outcome, valid_schema
+from .offline_schema import schema_refusal
 
 LEASE_V2 = "inspection.lease.v2"  # does not establish that its tools were within the grant's scope
 LEASE_V3 = "inspection.lease.v3"  # v2's fields; the grant's signed scope must permit every tool
@@ -120,7 +123,7 @@ PIN_FIELDS = frozenset({"connector", "schema_digest", "destination"})
 ALLOCATION_FIELDS = frozenset({"allocation_id", "parent_allocation_id", "cap_usd_micros", "cap_calls"})
 HOLD_FIELDS = frozenset({"usd_micros", "calls"})
 
-_MALFORMED = (ValueError, KeyError, TypeError, AttributeError, IndexError, binascii.Error)
+_MALFORMED = (ValueError, KeyError, TypeError, AttributeError, IndexError, binascii.Error, RecursionError)
 
 
 class Finding(Exception):
@@ -209,6 +212,10 @@ def _issuer_key(issuer_keys: Iterable[Mapping[str, Any]], key_id: Any, at: int |
         return None
     entries = [dict(entry) for entry in issuer_keys
                if entry.get("key_id") == key_id and entry.get("algorithm", "ed25519") == "ed25519"]
+    if at is None:
+        entries = [{**entry, "valid_from": None, "valid_to": None,
+                    "status": "active" if entry.get("status") == "retired" else entry.get("status", "active")}
+                   for entry in entries]
     key, _error = _select_pinned_trust_key(
         entries, key_id=key_id, purpose=ISSUER_PURPOSE, signing_time=None if at is None else _millis(at),
     )
@@ -708,9 +715,9 @@ def repeats_an_argument(request: Mapping[str, Any]) -> bool:
 
     def fields(pairs: list[tuple[str, Any]]) -> None:
         nonlocal repeated
-        repeated = repeated or len({key for key, _ in pairs}) != len(pairs)
+        repeated = repeated or len({_go_text(key) for key, _ in pairs}) != len(pairs)
 
-    json.loads(decode(request["content"]).decode("utf-8"), object_pairs_hook=fields)
+    json.loads(_content(request).decode("utf-8"), object_pairs_hook=fields)
     return repeated
 
 
@@ -727,12 +734,114 @@ def _ranges(numbers: list[int]) -> list[dict[str, int]]:
     return spans
 
 
+def _as_go_reads_base64(value: Any) -> Any:
+    """keel-enforcer 0.2.0 and earlier skipped line breaks inside base64. Later ones refuse them."""
+
+    return value.replace("\r", "").replace("\n", "") if type(value) is str else value
+
+
+def _content(request: Mapping[str, Any]) -> bytes:
+    return decode(_as_go_reads_base64(request["content"]))
+
+
+def _go_text(value: str) -> str:
+    """Go reads half of a surrogate pair, which JSON can escape on its own, as U+FFFD."""
+
+    return "".join("\ufffd" if "\ud800" <= char <= "\udfff" else char for char in value)
+
+
+def _go_value(value: Any) -> Any:
+    if type(value) is str:
+        return _go_text(value)
+    if type(value) is list:
+        return [_go_value(item) for item in value]
+    if type(value) is dict:
+        return {_go_text(name): _go_value(item) for name, item in value.items()}
+    return value
+
+
+def _not_json(name: str) -> Any:
+    raise ValueError(f"{name} is not JSON")
+
+
 def _arguments(request: Mapping[str, Any]) -> Any:
-    raw = decode(request["content"])
+    raw = _content(request)
     if len(raw) > MAX_ARGUMENT_BYTES:
         raise ValueError("tool arguments too large")
     # UTF-8 without a byte-order mark, as the enforcer reads it. Given bytes, json.loads would also guess UTF-16.
-    return json.loads(raw.decode("utf-8"))
+    text = raw.decode("utf-8")
+    try:
+        value = json.loads(text, parse_constant=_not_json)
+        return _go_value(value) if "\\u" in text else value
+    except RecursionError:
+        # Far deeper than any schema a lease can pin, so the call conforms to none.
+        raise ValueError("tool arguments nested too deep") from None
+
+
+# The enforcer is written in Go and signs its own JSON form, which equals RFC 8785 only for plain text and
+# integers a double holds. Releases up to 0.2.0 journal whatever the caller sent. A value outside that common
+# ground can make an honest entry look wrong here, so it leads to insufficient evidence: never to a finding
+# against the site, and never to support.
+_SAFE_INTEGER = (1 << 53) - 1
+UNREADABLE = "OFFLINE_JOURNAL_ENTRY_UNREADABLE"
+
+
+def _plain_text(value: Any) -> bool:
+    return isinstance(value, str) and not any(
+        unicodedata.category(char) in {"Cc", "Cs"} or char in "\u2028\u2029" for char in value)
+
+
+def same_bytes(value: Any) -> bool:
+    """Whether Go and RFC 8785 write this signed value as the same bytes."""
+
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, Mapping):
+            if not all(_plain_text(name) for name in item):
+                return False
+            pending.extend(item.values())
+        elif isinstance(item, (list, tuple)):
+            pending.extend(item)
+        elif isinstance(item, str):
+            if not _plain_text(item):
+                return False
+        elif isinstance(item, float) or type(item) is int and abs(item) > _SAFE_INTEGER:
+            return False
+    return True
+
+
+def _flat(envelope: Any) -> bool:
+    payload = envelope.get("payload") if isinstance(envelope, Mapping) else None
+    return (isinstance(payload, Mapping) and _plain_text(envelope.get("signature"))
+            and all(type(item) in {str, int} for item in payload.values()) and same_bytes(payload))
+
+
+def interoperable(request: Any) -> bool:
+    """Whether Go and Python judge this request's holder proof alike."""
+
+    if not isinstance(request, Mapping):
+        return True
+    try:
+        content = request["content"]
+        exact = base64.b64encode(base64.b64decode(content)).decode() == content
+    except (KeyError, TypeError, ValueError):
+        exact = not isinstance(request.get("content"), str)
+    return (exact and all(_plain_text(request[name]) for name in ("id", "operation", "audience", "record", "source")
+                          if isinstance(request.get(name), str))
+            and all(_flat(request[name]) for name in ("proof", "review")
+                    if isinstance(request.get(name), Mapping) and isinstance(request[name].get("payload"), Mapping)))
+
+
+def signed_entry(envelope: Any, key: str) -> dict[str, Any] | None:
+    """The payload of a journal entry, or None when this verifier cannot reproduce the bytes that were signed."""
+
+    try:
+        return signed_payload(dict(envelope), key, DECISION)
+    except (InvalidSignature, ValueError, binascii.Error, RecursionError):
+        if isinstance(envelope, Mapping) and not same_bytes(envelope.get("payload")):
+            return None
+        raise
 
 
 def _arguments_valid(policy: Mapping[str, Any], request: Mapping[str, Any]) -> bool:
@@ -806,8 +915,20 @@ def _replay(lease: Mapping[str, Any], request: Mapping[str, Any], lower: int,
     return decision, rule, reason
 
 
+def _check_schema_readable(lease: Mapping[str, Any], request: Mapping[str, Any], what: str) -> None:
+    """An older lease may pin a schema this verifier cannot read as the site did. Its allow is then not judged."""
+
+    refusal = schema_refusal(lease["offline_policy"]["schemas"].get(request["record"]))
+    if refusal is not None:
+        raise _insufficient("OFFLINE_JOURNAL_SCHEMA_UNSUPPORTED",
+                            f"{what} allows a call to {request['record']}, whose pinned schema Go and Python may read "
+                            f"differently ({refusal}); the call can be neither confirmed nor refuted")
+
+
 def _holder_proof(request: Mapping[str, Any], lease: Mapping[str, Any]) -> str:
-    value = verify_holder(dict(request), dict(lease), operation=OPERATION)
+    request = {**request, "content": _as_go_reads_base64(request["content"]), "proof": {
+        **request["proof"], "signature": _as_go_reads_base64(request["proof"]["signature"])}}
+    value = verify_holder(request, dict(lease), operation=OPERATION)
     raw = decode(request["content"])
     if not (request["record"] in lease["records"] and request["source"] in lease["sources"]
             and 0 < len(raw) <= MAX_ARGUMENT_BYTES):
@@ -841,10 +962,15 @@ def _lease_decisions(lease: Mapping[str, Any], reports: list[Mapping[str, Any]])
     chain: dict[int, Mapping[str, Any]] = {}
     for envelope in reports:
         try:
-            decision = signed_payload(dict(envelope), lease["enforcer_key"], DECISION)
-        except (InvalidSignature, ValueError, binascii.Error):
+            decision = signed_entry(envelope, lease["enforcer_key"])
+        except (InvalidSignature, ValueError, binascii.Error, RecursionError):
             raise _disproved("OFFLINE_JOURNAL_SIGNATURE_INVALID",
                              "a journal entry is not signed by the lease's enforcer key") from None
+        if decision is None:
+            raise Finding("insufficient_evidence", UNREADABLE,
+                          "a journal entry holds a value (a control or line-separator character, a number that is "
+                          "not a plain integer, or a very large integer) whose signed bytes this verifier cannot "
+                          "reproduce, so its signature was not checked; this is not a sign of tampering")
         _check(decision["enforcer"] == lease["enforcer"] and decision["holder"] == lease["holder"]
                and decision["epoch"] == lease["epoch"] and decision["lease_policy"] == lease["policy"]
                and decision["edge_digest"] == lease["edge_digest"]
@@ -892,6 +1018,7 @@ def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mappi
     closed_at = None
     unchecked: list[int] = []
     repeated: list[int] = []
+    unreproduced: list[int] = []  # refusals the lease's rules, as read here, do not give
     timing = dict.fromkeys(REVOCATION_TIMING, 0)
     sequence = 0
     while sequence + 1 in chain:
@@ -922,26 +1049,40 @@ def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mappi
                    f"entry {sequence} is earlier than the entry before it")
             floor = lower
         request = decision.get("request")
+        undecided = False
         if request is not None and kind not in {"policy", "status"}:
+            alike = interoperable(request)
             try:
                 proof = _holder_proof(request, lease)
             except (*_MALFORMED, InvalidSignature):
-                _check(decision["proof_valid"] is False and not charge, "OFFLINE_JOURNAL_HOLDER_PROOF",
+                undecided = not alike and decision["proof_valid"] is True
+                _check(undecided or decision["proof_valid"] is False and not charge, "OFFLINE_JOURNAL_HOLDER_PROOF",
                        f"entry {sequence} reports an invalid holder proof as valid")
                 proof = None
             else:
-                _check(decision["proof_valid"] is True and proof == decision["request_digest"],
-                       "OFFLINE_JOURNAL_HOLDER_PROOF", f"entry {sequence} misreports the holder proof")
+                undecided = not alike and decision["proof_valid"] is False
+                if not undecided and decision["proof_valid"] is False and kind == "deny":
+                    unreproduced.append(sequence)
+                    proof = None
+                else:
+                    _check(undecided or decision["proof_valid"] is True and proof == decision["request_digest"],
+                           "OFFLINE_JOURNAL_HOLDER_PROOF", f"entry {sequence} misreports the holder proof")
+            if undecided:
+                unchecked.append(sequence)
         else:
             proof = None
         if charge:
-            _check(proof is not None, "OFFLINE_JOURNAL_HOLDER_PROOF", f"entry {sequence} allows without holder proof")
+            _check(undecided or proof is not None, "OFFLINE_JOURNAL_HOLDER_PROOF", f"entry {sequence} allows without holder proof")
             _check(lower is not None and upper is not None and lease["not_before"] <= lower
                    and upper < lease["expires"], "OFFLINE_JOURNAL_TIME_OUTSIDE_LEASE",
                    f"entry {sequence} allows a call outside the lease's time")
+            _check(request["record"] in lease["records"], "OFFLINE_JOURNAL_DECISION_NOT_GIVEN",
+                   f"entry {sequence} allows a tool the lease does not name")
             expected, rule, _reason = _replay(lease, request, lower, allowed_upper, tools)
-            _check(expected == "allow" and rule is not None and rule["index"] == decision.get("rule_index"),
-                   "OFFLINE_JOURNAL_DECISION_NOT_GIVEN",
+            given = expected == "allow" and rule is not None and rule["index"] == decision.get("rule_index")
+            if not given and not undecided:
+                _check_schema_readable(lease, request, f"entry {sequence}")
+            _check(given or undecided, "OFFLINE_JOURNAL_DECISION_NOT_GIVEN",
                    f"entry {sequence} allows a call the lease's policy does not allow")
             pins = lease["offline_policy"].get("pins")
             if pins is not None:
@@ -971,15 +1112,18 @@ def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mappi
             if kind != "deny" and reason not in POLICY_REASONS:
                 # A review or throttle this claim cannot replay is listed, never passed over.
                 unchecked.append(sequence)
-            elif reason in POLICY_REASONS:
-                _check(proof is not None and lower is not None, "OFFLINE_JOURNAL_DECISION_NOT_GIVEN",
-                       f"entry {sequence} refuses on policy without a checkable request")
-                expected, rule, expected_reason = _replay(lease, request, lower, allowed_upper, tools,
-                                                          recorded=reason)
-                _check(expected == kind and expected_reason == reason
-                       and (rule is None or rule["index"] == decision.get("rule_index")),
-                       "OFFLINE_JOURNAL_DECISION_NOT_GIVEN",
-                       f"entry {sequence} records a refusal the lease's policy does not give")
+            elif reason in POLICY_REASONS and not undecided:
+                # A refusal gives nobody anything and no call ran on it. One this verifier does not reach is
+                # listed, and the entries after it are still checked: only an allow the rules do not give
+                # disproves the journal.
+                reproduced = proof is not None and lower is not None
+                if reproduced:
+                    expected, rule, expected_reason = _replay(lease, request, lower, allowed_upper, tools,
+                                                              recorded=reason)
+                    reproduced = (expected == kind and expected_reason == reason
+                                  and (rule is None or rule["index"] == decision.get("rule_index")))
+                if not reproduced and sequence not in unreproduced[-1:]:
+                    unreproduced.append(sequence)
             if "refused_revocation" in decision:
                 _check(kind == "deny" and reason == "invalid_revocation", "OFFLINE_JOURNAL_REVOCATION_HIDDEN",
                        f"entry {sequence} misreports a refused revocation")
@@ -1018,6 +1162,7 @@ def check_journal(lease: Mapping[str, Any], issuer_key: str, reports: list[Mappi
         "unchecked": unchecked,
         # Calls a v2 site allowed although their arguments repeat a name.
         "repeated_arguments": repeated,
+        "unreproduced_refusals": unreproduced,
         "allows": sum(row["payload"]["decision"] == "allow" for row in chain.values()),
         "revocation_issued": revoked_since,
         "revocation_timing": timing,
@@ -1052,8 +1197,13 @@ def journal_verdict(walk: Mapping[str, Any]) -> tuple[str, str, str]:
         return "insufficient_evidence", "OFFLINE_JOURNAL_GAP", f"journal is missing entries {spans}"
     if walk["unchecked"]:
         return ("insufficient_evidence", "OFFLINE_JOURNAL_ENTRY_UNCHECKED",
-                f"entries {walk['unchecked']} are records this claim does not replay (monitor, status, or a "
-                "review or throttle with a reason it does not know)")
+                f"entries {walk['unchecked']} are records this claim does not replay (monitor, status, a "
+                "review or throttle with a reason it does not know, or a call that the site and this verifier "
+                "may read differently)")
+    if walk["unreproduced_refusals"]:
+        return ("insufficient_evidence", "OFFLINE_JOURNAL_REFUSAL_NOT_REPRODUCED",
+                f"entries {walk['unreproduced_refusals']} are refusals the lease's rules do not give as this verifier "
+                "reads them; no call ran on them, and every allowed call agrees with the rules")
     if walk["closed_at"] is None:
         return ("insufficient_evidence", "OFFLINE_JOURNAL_TAIL_UNKNOWN",
                 f"journal ends at entry {walk['highest']} without an installed revocation; the tail is unknown")
@@ -1244,8 +1394,23 @@ def check_execution(lease: Mapping[str, Any], walk: Mapping[str, Any]) -> dict[s
     }
 
 
-def execution_verdict(walk: Mapping[str, Any], calls: Mapping[str, Any], *, complete: bool) -> tuple[str, str, str]:
-    """``complete``: offline.journal.v1 is supported. It decides only a journal that shows no calls at all."""
+FILE_MODE_LIMIT = ("the site kept its counter in a file, not in a TPM, so a restored backup cannot be ruled out: calls made "
+                   "before a restore and not yet uploaded would be missing from this export, and nothing in it would "
+                   "show that")
+
+
+def _with_limit(lease: Mapping[str, Any], message: str) -> str:
+    return f"{message}; {FILE_MODE_LIMIT}" if lease["anchor"] == "file" else message
+
+
+def execution_verdict(walk: Mapping[str, Any], calls: Mapping[str, Any], *, complete: bool,
+                      anchor: str) -> tuple[str, str, str]:
+    """``complete``: offline.journal.v1 is supported. It decides only a journal that shows no calls at all.
+
+    ``anchor`` is where the lease says the site keeps its counter. In file mode a full backup of the site can be
+    restored and its calls made again, and the export then shows one run of them. The records agree with the
+    journal; they do not confirm how often the tool ran.
+    """
 
     counts = (f"of {calls['allows']} allowed calls the receiver confirms {len(calls['confirmed_run'])} run and "
               f"{len(calls['confirmed_not_run'])} not run")
@@ -1263,6 +1428,8 @@ def execution_verdict(walk: Mapping[str, Any], calls: Mapping[str, Any], *, comp
     if not calls["allows"] and not complete:
         return ("insufficient_evidence", "OFFLINE_EXECUTION_NO_CALLS_SHOWN",
                 "the journal allows no call, and it is not established that the journal is complete")
+    if anchor == "file":
+        return "supported", "OFFLINE_EXECUTION_RECORDS_MATCH", f"{counts}; {FILE_MODE_LIMIT}"
     return "supported", "OFFLINE_EXECUTION_CONFIRMED", counts
 
 
@@ -1745,11 +1912,14 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
         if walk["repeated_arguments"]:
             message += (f"; entries {walk['repeated_arguments']} allow calls whose arguments repeat a name: the rules "
                         "read the last value, and the tool may have read another")
+        if verdict == "supported":
+            message = _with_limit(lease, message)
         journal_subjects.append(_subject(lease_id, verdict, code, message, journal_evidence))
         leases.append((lease, lease_id, walk))
         try:
             calls = check_execution(lease, walk)
-            verdict, code, message = execution_verdict(walk, calls, complete=verdict == "supported")
+            verdict, code, message = execution_verdict(walk, calls, complete=verdict == "supported",
+                                                       anchor=lease["anchor"])
             execution.append({"lease_id": lease_id, **calls})
         except Finding as finding:
             verdict, code, message = finding.verdict, finding.code, finding.message
@@ -1792,7 +1962,7 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
                     late = finding  # D15: the slice was spent online while the lease was open
                 results.append((lease, lease_id, detail, late))
             _check_slices(results, reserved, remainders)
-            for _lease, lease_id, detail, finding in results:
+            for lease, lease_id, detail, finding in results:
                 if detail is not None:
                     details.append(detail)
                 if finding is not None:
@@ -1801,9 +1971,9 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
                     continue
                 accounting_subjects.append(_subject(
                     lease_id, "supported", "OFFLINE_ACCOUNTING_MATCHED",
-                    f"lease is {detail['state']}: {detail['settled']['calls']} calls settled, "
-                    f"{detail['outstanding']['calls']} outstanding, "
-                    f"{detail['charged_without_journal']['calls']} charged without a journal",
+                    _with_limit(lease, f"lease is {detail['state']}: {detail['settled']['calls']} calls settled, "
+                                       f"{detail['outstanding']['calls']} outstanding, "
+                                       f"{detail['charged_without_journal']['calls']} charged without a journal"),
                     accounting_evidence))
             in_dispute = {SPEND_PREFIX + digest(envelope) for envelope in disputed}
             extra = sorted(key for key in spends if key.startswith(SPEND_PREFIX) and key not in in_dispute)
@@ -1830,15 +2000,20 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
                      **{name: str(count) for name, count in timing_totals.items()},
                      # Deprecated alias of at_or_after_revocation.
                      "decided_after_revocation": str(timing_totals["at_or_after_revocation"]),
+                     "refusals_not_reproduced": str(sum(len(walk["unreproduced_refusals"]) for _, _, walk in leases)),
                      "no_receipt": "not_checked"}
+    execution_state = {
+        **{name: str(sum(len(row[name]) for row in execution))
+           for name in ("confirmed_run", "confirmed_not_run", "resolved_by_operator", "without_receipt")},
+        "unknown_records": str(sum(row["unknown_records"] for row in execution))}
+    if labels["file"]:
+        for state in (journal_state, execution_state):
+            state["restored_backup"] = "not_ruled_out"
     claims = [
         _claim(LEASE_CLAIM, lease_subjects, lease_evidence),
         _claim(JOURNAL_CLAIM, journal_subjects, journal_evidence, journal_state),
         _claim(ACCOUNTING_CLAIM, accounting_subjects, accounting_evidence, accounting_state or None),
-        _claim(EXECUTION_CLAIM, execution_subjects, journal_evidence, {
-            name: str(sum(len(row[name]) for row in execution))
-            for name in ("confirmed_run", "confirmed_not_run", "resolved_by_operator", "without_receipt")}
-               | {"unknown_records": str(sum(row["unknown_records"] for row in execution))}),
+        _claim(EXECUTION_CLAIM, execution_subjects, journal_evidence, execution_state),
     ]
     return {"claims": [claim.to_dict() for claim in claims], "ledger": ledger, "leases": details, "totals": totals,
             "execution": execution, "revocation_timing": {"leases": timing_leases, "totals": timing_totals}}

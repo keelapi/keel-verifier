@@ -12,6 +12,7 @@ import pytest
 
 import offline_fixtures as fx
 import offline_vectors
+from conftest import as_trust_root
 from keel_verifier import inspection, inspection_offline, offline_observation, offline, verifier
 from keel_verifier.grant_tools import read_tool_limits
 
@@ -28,7 +29,7 @@ def _verify(document, tmp_path):
 
     source = fx.write_manifest(tmp_path)
     document = fx.witnessed(document)
-    return offline.verify_offline_export(document, issuer_keys=_keys(), key_manifest_source=str(source))
+    return offline.verify_offline_export(document, issuer_keys=_keys(), key_manifest_source=as_trust_root(source))
 
 
 # These journals carry no receiver records, so whether their calls ran is not known.
@@ -186,16 +187,22 @@ def test_journal_under_a_tool_limit_accepts_what_the_grant_allows_and_refuses():
     assert (walk["contiguous"], walk["highest"]) == (2, 2)
 
 
+def test_journal_that_allows_a_call_outside_the_tool_limit_is_disproved():
+    with pytest.raises(offline.Finding) as caught:
+        _walk(*_limited_journal(
+            lambda journal: journal.allow("database.rows.read", {**ORDERS, "row_limit": 11}, at=T + 10_000)))
+    assert (caught.value.verdict, caught.value.code) == ("disproved", "OFFLINE_JOURNAL_DECISION_NOT_GIVEN")
+
+
 @pytest.mark.parametrize("edit", [
-    lambda journal: journal.allow("database.rows.read", {**ORDERS, "row_limit": 11}, at=T + 10_000),
     lambda journal: journal.refuse("deny", "outside_grant", "database.rows.read", ORDERS, at=T + 10_000),
     lambda journal: journal.refuse("deny", "policy_denied", "database.rows.read", {**ORDERS, "row_limit": 11},
                                    at=T + 10_000),
-], ids=["allow_outside_the_grant", "refusal_the_grant_does_not_give", "refusal_for_another_reason"])
-def test_journal_that_misreports_the_tool_limit_is_disproved(edit):
-    with pytest.raises(offline.Finding) as caught:
-        _walk(*_limited_journal(edit))
-    assert (caught.value.verdict, caught.value.code) == ("disproved", "OFFLINE_JOURNAL_DECISION_NOT_GIVEN")
+], ids=["refusal_the_grant_does_not_give", "refusal_for_another_reason"])
+def test_journal_whose_refusal_the_tool_limit_does_not_give_is_not_confirmed(edit):
+    walk = _walk(*_limited_journal(edit))
+    assert walk["unreproduced_refusals"] == [1]
+    assert offline.journal_verdict(walk)[:2] == ("insufficient_evidence", "OFFLINE_JOURNAL_REFUSAL_NOT_REPRODUCED")
 
 
 def _b64(raw: bytes) -> str:
@@ -225,10 +232,9 @@ def test_a_refusal_of_bytes_two_readers_read_differently_is_accepted(version, re
 
 
 @pytest.mark.parametrize("version", BUNDLES)
-def test_a_refusal_for_a_repeat_the_call_does_not_have_is_disproved(version):
-    with pytest.raises(offline.Finding) as caught:
-        _walk(*_ticket_journal(version, "refuse", "deny", "repeated_argument", content=_b64(b'{"title":"a"}')))
-    assert (caught.value.verdict, caught.value.code) == ("disproved", "OFFLINE_JOURNAL_DECISION_NOT_GIVEN")
+def test_a_refusal_for_a_repeat_the_call_does_not_have_is_not_reproduced(version):
+    walk = _walk(*_ticket_journal(version, "refuse", "deny", "repeated_argument", content=_b64(b'{"title":"a"}')))
+    assert walk["unreproduced_refusals"] == [1]
 
 
 def test_a_v3_site_may_not_allow_a_repeated_argument():
@@ -390,12 +396,14 @@ def test_decision_not_given_by_policy_disproved(tmp_path):
     assert claims["offline.journal.v1"]["reason_code"] == "OFFLINE_JOURNAL_DECISION_NOT_GIVEN"
     assert claims["offline.accounting.v1"]["verdict"] == "insufficient_evidence"
 
-    # A refusal blamed on the policy when the policy allows the call is also not given by it.
+    # A refusal blamed on the policy when the policy allows the call is not confirmed. It gives nobody anything,
+    # so it does not disprove the journal either.
     journal = fx.Journal(lease)
     journal.refuse("deny", "policy_denied", "database.rows.read", {"table": "orders", "row_limit": 10},
                    at=T + 10_000, rule_index=1)
     claim = _claims(_verify(fx.export([bundle], [journal], fx.Ledger()), tmp_path))["offline.journal.v1"]
-    assert claim["reason_code"] == "OFFLINE_JOURNAL_DECISION_NOT_GIVEN"
+    assert (claim["verdict"], claim["reason_code"]) == ("insufficient_evidence", "OFFLINE_JOURNAL_REFUSAL_NOT_REPRODUCED")
+    assert claim["epistemic_state"]["refusals_not_reproduced"] == "1"
 
 
 @pytest.mark.parametrize("tamper,code", [
@@ -791,8 +799,8 @@ def test_ledger_claim_unchanged_with_hold_and_release_entries(tmp_path):
     assert {row["transition"] for row in with_holds["budget_allocation_events"]} >= {"reserve", "release"}
     without = ledger.document([row for row in ledger.rows if row["transition"] not in {"reserve", "release"}])
     source = str(fx.write_manifest(tmp_path))
-    first = verifier._adjudicate_budget_partition_ledger_v2(with_holds, key_manifest_source=source)
-    second = verifier._adjudicate_budget_partition_ledger_v2(without, key_manifest_source=source)
+    first = verifier._adjudicate_budget_partition_ledger_v2(with_holds, key_manifest_source=as_trust_root(source))
+    second = verifier._adjudicate_budget_partition_ledger_v2(without, key_manifest_source=as_trust_root(source))
     assert len(first) == len(second) == 1
     assert first[0].to_dict() == second[0].to_dict()
     assert first[0].to_dict()["verdict"] == "supported"
@@ -804,7 +812,7 @@ def test_ledger_claim_unchanged_with_hold_and_release_entries(tmp_path):
 def _vector_result(case, manifest, tmp_path):
     source = tmp_path / "keel-keys.json"
     source.write_text(json.dumps(manifest), encoding="utf-8")
-    return offline.verify_offline_export(case["export"], issuer_keys=manifest["keys"], key_manifest_source=str(source))
+    return offline.verify_offline_export(case["export"], issuer_keys=manifest["keys"], key_manifest_source=as_trust_root(source))
 
 
 @pytest.mark.parametrize("name", ["witness", "execution"])
@@ -837,7 +845,7 @@ def test_unwitnessed_message_names_the_entries(tmp_path):
     for receipts, text in (([], "entries 1 to 4;"), ([fx.collection_receipt(journal.entries[2])], "entry 4;")):
         document["offline_leases"][0]["receipts"] = receipts
         source = str(fx.write_manifest(tmp_path))
-        result = offline.verify_offline_export(document, issuer_keys=_keys(), key_manifest_source=source)
+        result = offline.verify_offline_export(document, issuer_keys=_keys(), key_manifest_source=as_trust_root(source))
         assert text in _claims(result)["offline.journal.v1"]["message"]
         assert _claims(result)["offline.accounting.v1"]["verdict"] == "supported"  # the charges are still joined
 
@@ -849,7 +857,7 @@ def test_journal_without_calls_needs_keels_receipt(tmp_path):
     journal.install_revocation(at=T + 40_000)
     document = fx.export([bundle], [journal], fx.Ledger())
     source = str(fx.write_manifest(tmp_path))
-    claim = _claims(offline.verify_offline_export(document, issuer_keys=_keys(), key_manifest_source=source))[
+    claim = _claims(offline.verify_offline_export(document, issuer_keys=_keys(), key_manifest_source=as_trust_root(source)))[
         "offline.execution.v1"]
     assert (claim["verdict"], claim["reason_code"]) == ("insufficient_evidence", "OFFLINE_EXECUTION_NO_CALLS_SHOWN")
     assert _claims(_verify(document, tmp_path))["offline.execution.v1"]["verdict"] == "supported"
@@ -912,7 +920,7 @@ def test_offline_cli(tmp_path, capsys):
     path.write_text(json.dumps(document), encoding="utf-8")
     manifest = fx.write_manifest(tmp_path)
 
-    assert main(["offline", str(path), "--key-manifest", str(manifest)]) == 0
+    assert main(["offline", str(path), "--trust-root", str(manifest)]) == 0
     printed = json.loads(capsys.readouterr().out)
     assert [claim["name"] for claim in printed["claims"]] == list(offline.CLAIMS)
 
@@ -923,12 +931,12 @@ def test_offline_cli(tmp_path, capsys):
 
     open_bundle, open_journal, open_ledger = _open_scenario()
     path.write_text(json.dumps(fx.export([open_bundle], [open_journal], open_ledger)), encoding="utf-8")
-    assert main(["offline", str(path), "--key-manifest", str(manifest)]) == 2
+    assert main(["offline", str(path), "--trust-root", str(manifest)]) == 2
     capsys.readouterr()
 
     wrapped = {"body": document}
     path.write_text(json.dumps(wrapped), encoding="utf-8")
-    assert main(["offline", str(path), "--key-manifest", str(manifest)]) == 0
+    assert main(["offline", str(path), "--trust-root", str(manifest)]) == 0
 
 
 # --- Regressions from the 2026-12-17 review ----------------------------------
@@ -1378,7 +1386,7 @@ def test_rotation_vectors(case, tmp_path):
     source = tmp_path / "keel-keys.json"
     source.write_text(json.dumps(manifest), encoding="utf-8")
     result = offline.verify_offline_export(fx.witnessed(case["export"], signer="issuer_next"), issuer_keys=manifest["keys"],
-                                           key_manifest_source=str(source))
+                                           key_manifest_source=as_trust_root(source))
     got = {}
     for claim in result["claims"][:3]:  # the vectors are from before offline.execution.v1
         [subject] = claim["subjects"]
@@ -1540,11 +1548,11 @@ def test_offline_cli_reads_the_key_manifest_url_once(tmp_path, capsys, monkeypat
             fetches.append(source)
             if len(fetches) > 1:
                 raise OSError("timed out")  # a second fetch fails, as a flaky network would
-            return real(str(manifest))
+            source = str(manifest)
         return real(source)
 
     monkeypatch.setattr(verifier_module, "_load_key_manifest", load)
-    assert main(["offline", str(path), "--key-manifest-url", url]) == 0
+    assert main(["offline", str(path), "--key-manifest-url", url, "--trust-root", str(manifest)]) == 0
     printed = json.loads(capsys.readouterr().out)
     assert {claim["verdict"] for claim in printed["claims"]} == {"supported"}
     assert fetches == [url]

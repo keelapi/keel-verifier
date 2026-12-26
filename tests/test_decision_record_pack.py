@@ -383,3 +383,72 @@ def test_window_start_with_microseconds_is_floored_to_the_millisecond():
     assert _accepted_in_window(at, start, end)
     assert not _accepted_in_window(at - 1, start, end)
     assert _accepted_in_window(_ms("2026-12-17T15:00:00+00:00"), start, end)
+
+
+def _window_pack(state=None, **changes):
+    data = json.loads((Path(__file__).parent / "fixtures/decision_binding_v9.json").read_text())
+    decision = sign_payload(data["decision"]["canonical_payload"])
+    decision["resource_attributes_json"] = data["decision"]["resource_attributes_json"]
+    payload = decision["canonical_payload"]
+    record = {
+        "kind": "keel.decision_record_pack.v1", "key_id": payload["binding_key_id"],
+        "project_id": payload["project_id"], "from": payload["issued_at"], "to": payload["expires_at"],
+        "trust_roots": {"keys": []}, "related_decisions": {},
+        "records": [{
+            "id": payload["permit_id"], "kind": "decision", "coverage": "signed", "decision": decision,
+            "fact_openings": {}, "opening_coverage": "withheld", "approval": None, "attempts": [],
+            **({"current_state": state} if state is not None else {}),
+        }],
+        **changes,
+    }
+    return _sign_record(record)
+
+
+NOT_REVOKED = {"status": "evaluated", "decision": "allow", "revoked_at": None, "revocation_reason_code": None,
+               "revocation_canonical_hash": None, "revocation_signature": None}
+
+
+@pytest.mark.parametrize("state,status", [
+    (None, "not_recorded"), ({"status": "evaluated"}, "not_recorded"), (NOT_REVOKED, "not_revoked"),
+    ({**NOT_REVOKED, "revoked_at": "2026-05-07T12:00:00Z", "revocation_reason_code": "operator"}, "revoked"),
+    ({**NOT_REVOKED, "status": "revoked"}, "revoked"),
+    ({**NOT_REVOKED, "revocation_canonical_hash": "ab"}, "revoked"),
+])
+def test_pack_reports_revocation_without_failing_the_historical_decision(state, status):
+    pack, public = _window_pack(state)
+    result = verify_decision_record_pack(pack, public_key=public)
+    assert result.ok, result.error
+    assert result.artifact["records"][0]["revocation"]["status"] == status
+    assert result.artifact["revocation"][status] == 1
+    assert set(result.artifact["records"][0]["answers"]) == set(QUESTIONS)
+
+
+def test_revocation_is_in_the_human_output(tmp_path, run_cli):
+    pack, public = _window_pack({**NOT_REVOKED, "revoked_at": "2026-05-07T12:00:00Z", "revocation_reason_code": "op"})
+    path = tmp_path / "pack.json"
+    path.write_text(json.dumps(pack))
+    done = run_cli(str(path), "--public-key", public)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "REVOKED at 2026-05-07T12:00:00Z (reason: op)" in done.stdout
+
+
+def test_window_that_had_not_started_is_refused():
+    pack, public = _window_pack(**{"from": "2090-01-01T00:00:00Z", "to": "2099-01-01T00:00:00Z"})
+    assert not verify_decision_record_pack(pack, public_key=public).ok
+    pack, public = _window_pack(**{"from": "2090-01-01T00:00:00Z", "to": "2099-01-01T00:00:00Z", "records": [],
+                                   "generated_at": "2026-12-24T00:00:00Z"})
+    result = verify_decision_record_pack(pack, public_key=public)
+    assert not result.ok and "had not started" in result.error
+
+
+def test_window_past_generation_is_covered_only_up_to_it():
+    pack, public = _window_pack(to="2099-01-01T00:00:00Z", generated_at="2026-12-24T00:00:00Z")
+    result = verify_decision_record_pack(pack, public_key=public)
+    assert result.ok, result.error
+    assert result.artifact["covered_to"] == "2026-12-24T00:00:00Z"
+    assert "only" in result.artifact["window_note"]
+
+
+def test_unreadable_generation_time_is_refused():
+    pack, public = _window_pack(generated_at="soon")
+    assert not verify_decision_record_pack(pack, public_key=public).ok

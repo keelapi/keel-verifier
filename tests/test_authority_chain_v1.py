@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from conftest import keypair, write_json, write_signed_export
+from conftest import reseal, as_trust_root, keypair, write_json, write_signed_export
 from keel_verifier import semantics
 from keel_verifier.verdicts import verifier_version
 from keel_verifier.verifier import (
@@ -124,7 +124,7 @@ def _add_authority_pins(manifest_path: Path) -> None:
             _semantic_ref(semantics.AUTHORITY_ROOT_STATUS_TEMPORAL_ID),
         ],
     }
-    write_json(manifest_path, manifest)
+    reseal(manifest_path, manifest)
 
 
 def _signed_authority_edge(
@@ -561,7 +561,7 @@ def test_cli_full_verify_resolves_authority_claims_from_registry(
         "--json",
         str(export_file),
         str(manifest),
-        "--key-manifest",
+        "--trust-root",
         str(key_manifest),
         "--offline",
     )
@@ -646,7 +646,7 @@ def test_authority_root_status_temporal_suspended_root_is_disproved(
 
     claim = _adjudicate_authority_root_status_temporal_v1(
         export_document=input_doc,
-        key_manifest_source=str(key_manifest),
+        key_manifest_source=as_trust_root(key_manifest),
         trust_root=trust_root,
     )
 
@@ -669,7 +669,7 @@ def test_authority_root_status_temporal_missing_status_evidence_is_insufficient(
 
     claim = _adjudicate_authority_root_status_temporal_v1(
         export_document=input_doc,
-        key_manifest_source=str(key_manifest),
+        key_manifest_source=as_trust_root(key_manifest),
         trust_root=trust_root,
     )
 
@@ -700,7 +700,7 @@ def test_authority_root_status_temporal_v2_v1_pre_disable_event_supports(
 
     claim = _adjudicate_authority_root_status_temporal_v2(
         export_document=input_doc,
-        key_manifest_source=str(key_manifest),
+        key_manifest_source=as_trust_root(key_manifest),
         trust_root=trust_root,
     )
 
@@ -737,7 +737,7 @@ def test_authority_root_status_temporal_v2_disabled_at_resolution_is_disproved(
 
     claim = _adjudicate_authority_root_status_temporal_v2(
         export_document=input_doc,
-        key_manifest_source=str(key_manifest),
+        key_manifest_source=as_trust_root(key_manifest),
         trust_root=trust_root,
     )
 
@@ -780,7 +780,7 @@ def test_authority_root_status_temporal_v2_terminal_disable_cannot_be_masked_by_
 
     claim = _adjudicate_authority_root_status_temporal_v2(
         export_document=input_doc,
-        key_manifest_source=str(key_manifest),
+        key_manifest_source=as_trust_root(key_manifest),
         trust_root=trust_root,
     )
 
@@ -809,7 +809,7 @@ def test_authority_root_status_temporal_v2_disabled_after_resolution_is_supporte
 
     claim = _adjudicate_authority_root_status_temporal_v2(
         export_document=input_doc,
-        key_manifest_source=str(key_manifest),
+        key_manifest_source=as_trust_root(key_manifest),
         trust_root=trust_root,
     )
 
@@ -832,7 +832,7 @@ def test_authority_root_status_temporal_v2_missing_events_is_insufficient(
 
     claim = _adjudicate_authority_root_status_temporal_v2(
         export_document=input_doc,
-        key_manifest_source=str(key_manifest),
+        key_manifest_source=as_trust_root(key_manifest),
         trust_root=trust_root,
     )
 
@@ -861,7 +861,7 @@ def test_authority_root_status_temporal_v2_tampered_signature_is_insufficient(
 
     claim = _adjudicate_authority_root_status_temporal_v2(
         export_document=input_doc,
-        key_manifest_source=str(key_manifest),
+        key_manifest_source=as_trust_root(key_manifest),
         trust_root=trust_root,
     )
 
@@ -1071,7 +1071,7 @@ def test_authority_edge_revocation_revoked_before_resolution_is_disproved(
 
     claim = _adjudicate_authority_edge_revocation_v1(
         export_document=input_doc,
-        key_manifest_source=str(key_manifest),
+        key_manifest_source=as_trust_root(key_manifest),
         trust_root=trust_root,
     )
 
@@ -1096,7 +1096,7 @@ def test_authority_edge_revocation_no_revocation_is_supported(
 
     claim = _adjudicate_authority_edge_revocation_v1(
         export_document=input_doc,
-        key_manifest_source=str(key_manifest),
+        key_manifest_source=as_trust_root(key_manifest),
         trust_root=trust_root,
     )
 
@@ -1127,7 +1127,7 @@ def test_authority_edge_revocation_revoked_after_resolution_is_supported(
 
     claim = _adjudicate_authority_edge_revocation_v1(
         export_document=input_doc,
-        key_manifest_source=str(key_manifest),
+        key_manifest_source=as_trust_root(key_manifest),
         trust_root=trust_root,
     )
 
@@ -1160,7 +1160,7 @@ def test_authority_edge_revocation_tampered_signature_is_insufficient(
 
     claim = _adjudicate_authority_edge_revocation_v1(
         export_document=input_doc,
-        key_manifest_source=str(key_manifest),
+        key_manifest_source=as_trust_root(key_manifest),
         trust_root=trust_root,
     )
 
@@ -1191,7 +1191,7 @@ def test_authority_edge_revocation_event_hash_mismatch_is_insufficient(
 
     claim = _adjudicate_authority_edge_revocation_v1(
         export_document=input_doc,
-        key_manifest_source=str(key_manifest),
+        key_manifest_source=as_trust_root(key_manifest),
         trust_root=trust_root,
     )
 
@@ -1218,7 +1218,7 @@ def test_authority_edge_revocation_missing_chain_is_insufficient(
             "authority_edges": [],
             "resolution_time": "2026-06-01T00:00:00Z",
         },
-        key_manifest_source=str(key_manifest),
+        key_manifest_source=as_trust_root(key_manifest),
         trust_root={"keys": []},
     )
 

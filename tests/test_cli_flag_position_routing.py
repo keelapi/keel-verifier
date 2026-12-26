@@ -124,7 +124,6 @@ WORK_CHAIN_POSITIONS = {
     },
     # A value-taking option before the file: its value must not be routed on.
     "leading_trust_root": lambda f, t: ["--trust-root", t, "--json", f],
-    "leading_key_manifest_alias": lambda f, t: ["--key-manifest", t, f, "--json"],
     "abbreviated_leading_option": lambda f, t: ["--trust", t, "--json", f],
     "equals_form_leading_option": lambda f, t: [f"--trust-root={t}", "--json", f],
     "explicit_work_chain_leading_json": lambda f, t: ["--json", "work-chain", f, "--trust-root", t],
@@ -154,6 +153,15 @@ def test_explicit_export_of_work_chain_refuses_flags_it_cannot_honor(
 
     assert excinfo.value.code == 2
     assert "not supported for a work-chain pack: --walk-events" in capsys.readouterr().err
+
+
+def test_work_chain_key_manifest_does_not_vouch_for_itself(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pack, unsigned_list = _work_chain(tmp_path)
+
+    assert main(["--key-manifest", str(unsigned_list), str(pack), "--json"]) == 1
+    assert "key list is not signed" in capsys.readouterr().err
 
 
 def test_explicit_export_of_work_chain_refuses_both_trust_aliases(

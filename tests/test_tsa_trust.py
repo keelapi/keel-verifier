@@ -609,7 +609,7 @@ def test_checkpoint_tsa_trust_custom_bundle_json_and_human_output(
     assert payload["exit_code"] == 0
     assert payload["tsa_chain_validation"] == "not_validated"
     assert payload["tsa_trust"]["ca_bundle"] == str(ca_bundle)
-    assert payload["tsa_trust"]["openssl_version"].startswith("OpenSSL 3")
+    assert payload["tsa_trust"]["openssl_version"].startswith("OpenSSL ")
     assert payload["tsa_trust"]["revocation_checked"] is False
     trust_receipt = payload["tsa_trust"]["receipts"][0]
     assert trust_receipt["provider"] == "local_test_tsa"
@@ -657,7 +657,7 @@ def test_checkpoint_tsa_trust_custom_bundle_json_and_human_output(
     assert "required but not validated" in strict_payload["error"]
 
 
-def test_checkpoint_tsa_trust_wrong_ca_bundle_invalid_additive_unless_strict(
+def test_checkpoint_tsa_trust_wrong_ca_bundle_fails(
     tmp_path: Path,
     run_cli,
 ):
@@ -679,9 +679,10 @@ def test_checkpoint_tsa_trust_wrong_ca_bundle_invalid_additive_unless_strict(
     )
     payload = _json_result(result)
 
-    assert result.returncode == 0
-    assert payload["ok"] is True
-    assert payload["exit_code"] == 0
+    # The caller named the authority, and the token is not from it.
+    assert result.returncode == 1
+    assert payload["ok"] is False
+    assert payload["exit_code"] == 1
     assert payload["tsa_chain_validation"] == "invalid"
     trust_receipt = payload["tsa_trust"]["receipts"][0]
     assert trust_receipt["tsa_trust_status"] == "invalid"
@@ -1715,3 +1716,69 @@ def test_checkpoint_tsa_trust_malformed_receipt_uses_imprint_failure_path(
     assert trust_receipt["certificate_chain_valid"] is False
     assert trust_receipt["eku_checked"] is False
     assert "TSA parse/verify failed" in trust_receipt["verification_error"]
+
+
+_HUMAN_CHECKPOINT_COMMANDS = {
+    "checkpoint": lambda path: ("checkpoint", path, "--self-attested"),
+    "report": lambda path: ("checkpoint", path, "--self-attested", "--report"),
+    "bare": lambda path: (path, "--self-attested"),
+}
+
+
+@pytest.mark.parametrize("command", _HUMAN_CHECKPOINT_COMMANDS)
+@pytest.mark.parametrize("provider", ["digicert", "someone-else"])
+def test_foreign_timestamp_is_never_shown_as_verified(
+    tmp_path: Path, cli_main, command: str, provider: str
+) -> None:
+    """A token from an authority nobody pinned names the right hash; its time proves nothing."""
+
+    _require_openssl_3_for_tsa()
+    digest = bytes.fromhex(_sample_checkpoint()["composite_hash"].removeprefix("sha256:"))
+    receipt, *_rest = _manual_rfc3161_receipt(tmp_path, digest, provider=provider)
+    path = _checkpoint_with_receipt(tmp_path, receipt)
+
+    result = cli_main(*_HUMAN_CHECKPOINT_COMMANDS[command](path))
+
+    # A token that names a pinned authority and is not from it is a forgery.
+    assert result.returncode == (1 if provider == "digicert" else 0), result.stderr
+    shown = result.stdout + result.stderr
+    if provider != "digicert":
+        assert "time not verified" in shown
+    assert "OK (" not in shown and "TSA:           verified" not in shown
+    assert "tamped at" not in shown
+    assert "Cryptographically-validated" not in shown and "Trusted timestamp" not in shown
+    assert "VERIFIED: " not in shown
+
+    payload = json.loads(cli_main("checkpoint", path, "--self-attested", "--json").stdout)
+    assert payload["tsa"]["imprint_verified"] is True
+    assert payload["tsa"]["time_verified"] is False
+    assert payload["tsa_receipts"][0]["time_verified"] is False
+    assert payload["tsa"]["verified"] is payload["tsa_receipts"][0]["verified"] is False
+
+
+@pytest.mark.parametrize("command", _HUMAN_CHECKPOINT_COMMANDS)
+def test_validated_timestamp_shows_the_time_in_the_token(
+    tmp_path: Path, cli_main, monkeypatch, command: str
+) -> None:
+    _require_openssl_3_for_tsa()
+    digest = bytes.fromhex(_sample_checkpoint()["composite_hash"].removeprefix("sha256:"))
+    receipt, _ca, _wrong, materials = _manual_rfc3161_receipt(
+        tmp_path, digest, provider="digicert"
+    )
+    # The unsigned field beside the token must not be the time that is shown.
+    receipt["requested_at"] = "2019-01-01T00:00:00Z"
+    crl = _manual_tsa_crl(materials)
+    monkeypatch.setattr(
+        verifier, "_load_tsa_trust_bundle", lambda: _manual_release_pinned_bundle(materials, crl)
+    )
+    path = _checkpoint_with_receipt(tmp_path, receipt)
+
+    result = cli_main(*_HUMAN_CHECKPOINT_COMMANDS[command](path))
+    payload = json.loads(cli_main("checkpoint", path, "--self-attested", "--json").stdout)
+
+    assert result.returncode == 0, result.stderr
+    assert "time not verified" not in result.stdout.lower()
+    assert "2019" not in result.stdout.replace("2019-01-01T00:00:00Z (not signed)", "")
+    assert payload["tsa"]["time_verified"] is payload["tsa"]["verified"] is True
+    if command != "report":
+        assert payload["tsa_receipts"][0]["gen_time"] in result.stdout

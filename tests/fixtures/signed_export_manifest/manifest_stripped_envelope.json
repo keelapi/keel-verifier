@@ -1,0 +1,26 @@
+{
+  "claim_boundary": {},
+  "claim_set": {
+    "claims": [
+      {
+        "name": "export.integrity.v1",
+        "required": true
+      },
+      {
+        "name": "permit.decision.v1",
+        "required": true
+      }
+    ],
+    "version": "sample"
+  },
+  "content_hash": "sha256:bacb22d749919a714ae68bb4df2c9c722a136180739c24a6225de2dfa9e76701",
+  "export_type": "permits",
+  "format": "json",
+  "key_id": "sha256:3097e2dee2cb4a34b53840cdb705aed7",
+  "permit_id": "00000000-0000-0000-0000-000000000009",
+  "project_id": "00000000-0000-0000-0000-000000000001",
+  "public_key": "ed25519:IVL40Zt5HSRFMkLhXy6rbLfP+ntqXtMAl5YOBpiB2xI=",
+  "record_count": 1,
+  "signature": "ed25519:IThe9etZmC+wDcZNyiY9SQpAhVL1dMfRXjMNuzjRFq5RZcdiEnYZe/SrS+zUpdaA2jVJLyJOZVxre9NAb38HCg==",
+  "signed_at": "2026-12-23T12:00:00.123456+00:00"
+}

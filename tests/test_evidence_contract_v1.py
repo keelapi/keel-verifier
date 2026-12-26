@@ -9,6 +9,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import jsonschema
 import pytest
 
+from conftest import as_trust_root
 from keel_verifier.cli import main
 from scripts import generate_evidence_contract_v1 as vectors
 
@@ -18,7 +19,7 @@ REGISTRY = Path(__file__).parents[1] / "keel_verifier/data/permit_to_x/presentat
 
 def invoke(capsys, path, *options, manifest=None):
     trust = manifest or FIXTURES / "key_manifest.json"
-    code = main(["export", str(path), "--key-manifest", str(trust), "--json", *options])
+    code = main(["export", str(path), "--trust-root", str(trust), "--json", *options])
     report = json.loads(capsys.readouterr().out)
     assert report["exit_code"] == code
     return report
@@ -166,7 +167,7 @@ def test_legacy_layout_and_source(capsys):
         main(
             [
                 str(FIXTURES / "legacy/permit.json"),
-                "--key-manifest",
+                "--trust-root",
                 str(FIXTURES / "key_manifest.json"),
             ]
         )
@@ -187,7 +188,8 @@ def test_legacy_layout_and_source(capsys):
     assert [text.index(label) for label in labels] == sorted(text.index(label) for label in labels)
     assert "approval requirement: not established for this permit version" in text
     assert "Attested by Keel" not in next(line for line in text.splitlines() if line.startswith("Approval "))
-    assert "key manifest " in text
+    assert "trust root you supplied: " in text
+    assert "built-in trust root" not in text
     assert "not provided" not in text
 
 
@@ -261,7 +263,7 @@ def test_malformed_signed_requirement_returns_failure(tmp_path, capsys, field, v
     result = invoke(capsys, path, manifest=manifest)
     assert result["exit_code"] == 1
     assert result["verdict"] in ("INCOMPLETE", "UNSATISFIED", "UNSUPPORTED")
-    assert main(["export", str(path), "--key-manifest", str(manifest)]) == 1
+    assert main(["export", str(path), "--trust-root", str(manifest)]) == 1
 
 
 def test_opening_of_v2_field_alongside_older_pinned_fact(tmp_path, capsys):
@@ -307,7 +309,7 @@ def test_signed_payment_projection_and_human_values(capsys):
     path = FIXTURES / "verified/permit.json"
     report = invoke(capsys, path)
     assert report["artifact"]["permit"]["authorization_facts"]["amount_minor"] == 5000
-    assert main([str(path), "--key-manifest", str(FIXTURES / "key_manifest.json")]) == 0
+    assert main([str(path), "--trust-root", str(FIXTURES / "key_manifest.json")]) == 0
     text = capsys.readouterr().out
     assert "50.00 USD" in text and "Okta SSO" in text
     assert "okta_sso" not in text
@@ -316,7 +318,7 @@ def test_signed_payment_projection_and_human_values(capsys):
 @pytest.mark.parametrize("core", [True, False])
 def test_bare_and_export_without_envelope(core, capsys):
     path = FIXTURES / "disclosure_deleted/permit.json"
-    opts = [str(path), "--key-manifest", str(FIXTURES / "key_manifest.json"), "--json"]
+    opts = [str(path), "--trust-root", str(FIXTURES / "key_manifest.json"), "--json"]
     if core:
         opts.append("--core-only")
     expected = (0, "VERIFIED") if core else (1, "TAMPERED")
@@ -457,7 +459,7 @@ def test_keel_review_matches_a_named_principal_and_relies_on_keel_for_groups(
         },
         "verified_assurance": {"quorum": prior_quorum},
     }
-    args = Namespace(key_manifest=str(manifest))
+    args = Namespace(trust_root=as_trust_root(manifest))
     if accepted is None:
         _approval_key_or_transition(body, args, result, [])
         assert "keel_approval" not in result

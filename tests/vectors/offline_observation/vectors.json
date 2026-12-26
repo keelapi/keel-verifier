@@ -2042,9 +2042,9 @@
           "entry": "OFFLINE_OBSERVATION_ENTRY_MATCHED",
           "lease": "OFFLINE_OBSERVATION_LEASE_MATCHED",
           "record": "OFFLINE_OBSERVATION_SIGNED",
-          "rules": "OFFLINE_OBSERVATION_DECISION_NOT_GIVEN"
+          "rules": "OFFLINE_OBSERVATION_REFUSAL_NOT_REPRODUCED"
         },
-        "verdict": "disproved"
+        "verdict": "insufficient_evidence"
       },
       "input": {
         "entry": {
@@ -2356,9 +2356,9 @@
           "entry": "OFFLINE_OBSERVATION_ENTRY_MATCHED",
           "lease": "OFFLINE_OBSERVATION_LEASE_MATCHED",
           "record": "OFFLINE_OBSERVATION_SIGNED",
-          "rules": "OFFLINE_OBSERVATION_DECISION_NOT_GIVEN"
+          "rules": "OFFLINE_OBSERVATION_REFUSAL_NOT_REPRODUCED"
         },
-        "verdict": "disproved"
+        "verdict": "insufficient_evidence"
       },
       "input": {
         "entry": {
@@ -6299,9 +6299,9 @@
           "entry": "OFFLINE_OBSERVATION_ENTRY_MATCHED",
           "lease": "OFFLINE_OBSERVATION_LEASE_MATCHED",
           "record": "OFFLINE_OBSERVATION_SIGNED",
-          "rules": "OFFLINE_OBSERVATION_DECISION_NOT_GIVEN"
+          "rules": "OFFLINE_OBSERVATION_REFUSAL_NOT_REPRODUCED"
         },
-        "verdict": "disproved"
+        "verdict": "insufficient_evidence"
       },
       "input": {
         "entry": {
@@ -6620,9 +6620,9 @@
           "entry": "OFFLINE_OBSERVATION_ENTRY_MATCHED",
           "lease": "OFFLINE_OBSERVATION_LEASE_MATCHED",
           "record": "OFFLINE_OBSERVATION_SIGNED",
-          "rules": "OFFLINE_OBSERVATION_DECISION_NOT_GIVEN"
+          "rules": "OFFLINE_OBSERVATION_REFUSAL_NOT_REPRODUCED"
         },
-        "verdict": "disproved"
+        "verdict": "insufficient_evidence"
       },
       "input": {
         "entry": {

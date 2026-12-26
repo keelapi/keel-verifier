@@ -245,23 +245,24 @@ def parse_receipt_block(block: Any) -> StandingApprovalReceipt:
 
 def signs_standing_approval(canonical_payload: Mapping[str, Any]) -> bool:
     """True when the signed binding names the covering standing approval: every v8, and a v10
-    whose standing_approval_version_id is set (v10 carries both fields, null when uncovered)."""
+    or v11 whose standing_approval_version_id is set (both carry both fields, null when uncovered)."""
 
     version = canonical_payload.get("binding_version")
     return version == STANDING_APPROVAL_BINDING_VERSION or (
-        version == "v10" and canonical_payload.get("standing_approval_version_id") is not None
+        version in {"v10", "v11"} and canonical_payload.get("standing_approval_version_id") is not None
     )
 
 
 def signed_binding_error(canonical_payload: Mapping[str, Any]) -> str | None:
     """Return why a signed v8 payload is not a valid covered binding, if it isn't.
 
-    A v10 that names a standing approval is held to the same rules.
+    A v10 or v11 that names a standing approval is held to the same rules.
     """
 
-    if canonical_payload.get("binding_version") == "v10" and canonical_payload.get("terms_digest") is not None \
+    version = canonical_payload.get("binding_version")
+    if version in {"v10", "v11"} and canonical_payload.get("terms_digest") is not None \
             and canonical_payload.get("standing_approval_version_id") is None:
-        return "canonical_payload.standing_approval_version_id and terms_digest must be set together on v10"
+        return f"canonical_payload.standing_approval_version_id and terms_digest must be set together on {version}"
     if not signs_standing_approval(canonical_payload):
         return None
     if not _is_uuid(canonical_payload.get("standing_approval_version_id")):

@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import as_trust_root
 from test_authority_chain_v1 import _supported_authority_export
 from test_permit_v2_signature_envelope import _json, _path, _record
 
@@ -108,7 +109,7 @@ def _slot_claim(tmp_path: Path, fixture_id: str, adjudicate, purpose: str, overr
     return adjudicate(
         export_document=_json(_path(record, "export_file")),
         manifest=_json(_path(record, "manifest")),
-        key_manifest_source=str(key_manifest_path),
+        key_manifest_source=as_trust_root(key_manifest_path),
     )
 
 

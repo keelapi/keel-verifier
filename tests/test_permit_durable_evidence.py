@@ -100,7 +100,7 @@ def cli(directory, capsys, verdict, *options, ca=True):
     args = [
         "export",
         str(directory / "permit.json"),
-        "--key-manifest",
+        "--trust-root",
         str(directory / "key_manifest.json"),
     ]
     if ca:

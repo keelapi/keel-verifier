@@ -9,13 +9,18 @@ temporary surface while preserving the doctrine verdicts in its JSON report.
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
 import json
 import re
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -92,11 +97,38 @@ def _expected_semantics_mode(record: dict[str, Any], *, corpus_root: Path) -> st
     return "legacy_unpinned"
 
 
+def _sign_claim_evidence(evidence_file: Path, work_dir: Path) -> list[str]:
+    """Sign an unsigned claim vector with a throwaway key, as an export would be.
+
+    The vectors test how the claim is judged. The claim is supported only for
+    signed evidence, so the runner supplies the signature and its public key.
+    """
+    data = evidence_file.read_bytes()
+    private_key = Ed25519PrivateKey.generate()
+    public_bytes = private_key.public_key().public_bytes_raw()
+    public_key = "ed25519:" + base64.b64encode(public_bytes).decode()
+    content_hash = f"sha256:{hashlib.sha256(data).hexdigest()}"
+    signature = base64.b64encode(private_key.sign(content_hash.encode())).decode()
+    manifest = work_dir / "claim-manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "content_hash": content_hash,
+                "signature": f"ed25519:{signature}",
+                "public_key": public_key,
+            }
+        ),
+        encoding="utf-8",
+    )
+    return ["--manifest", str(manifest), "--expected-public-key", public_key]
+
+
 def _record_command_args(
     record: dict[str, Any],
     *,
     corpus_root: Path,
     as_json: bool = False,
+    work_dir: Path | None = None,
 ) -> list[str]:
     pack = record.get("pack")
     if not isinstance(pack, dict):
@@ -121,7 +153,7 @@ def _record_command_args(
         ]
         key_manifest = pack.get("key_manifest")
         if isinstance(key_manifest, str) and key_manifest:
-            args.extend(["--key-manifest", str(_abs(corpus_root, key_manifest))])
+            args.extend(["--trust-root", str(_abs(corpus_root, key_manifest))])
         if "walk_events" in features:
             args.append("--walk-events")
         if "verify_closure" in features:
@@ -141,7 +173,7 @@ def _record_command_args(
         ]
         key_manifest = pack.get("key_manifest")
         if isinstance(key_manifest, str) and key_manifest:
-            args.extend(["--key-manifest", str(_abs(corpus_root, key_manifest))])
+            args.extend(["--trust-root", str(_abs(corpus_root, key_manifest))])
         if as_json:
             args.insert(1, "--json")
         return args
@@ -159,6 +191,8 @@ def _record_command_args(
             "--evidence-file",
             str(_abs(corpus_root, evidence_file)),
         ]
+        if work_dir is not None:
+            args.extend(_sign_claim_evidence(_abs(corpus_root, evidence_file), work_dir))
         event_id = pack.get("event_id")
         if isinstance(event_id, str) and event_id:
             args.extend(["--event-id", event_id])
@@ -328,20 +362,22 @@ def _run_record(
     timeout_seconds: int,
 ) -> dict[str, Any]:
     request_json = target.profile == "public"
-    args = _record_command_args(
-        record,
-        corpus_root=corpus_root,
-        as_json=request_json,
-    )
-    command = [*target.command_prefix, *args]
-    completed = subprocess.run(
-        command,
-        cwd=str(target.cwd),
-        text=True,
-        capture_output=True,
-        check=False,
-        timeout=timeout_seconds,
-    )
+    with tempfile.TemporaryDirectory(prefix="keel-golden-") as work_dir:
+        args = _record_command_args(
+            record,
+            corpus_root=corpus_root,
+            as_json=request_json,
+            work_dir=Path(work_dir) if request_json else None,
+        )
+        command = [*target.command_prefix, *args]
+        completed = subprocess.run(
+            command,
+            cwd=str(target.cwd),
+            text=True,
+            capture_output=True,
+            check=False,
+            timeout=timeout_seconds,
+        )
     structured = _structured_report(completed.stdout)
     claim_result = _claim_result(completed.stdout)
     actual_outcome = "PASS" if completed.returncode == 0 else "FAIL"

@@ -1,0 +1,5978 @@
+{
+ "version": "keel.offline_schema_cases.v1",
+ "cases": [
+  {
+   "name": "^[a-z]+$ takes 'abc'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[a-z]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^[a-z]+$ refuses 'ABC'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[a-z]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"ABC\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[a-z]+$ refuses ''",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[a-z]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[a-z]+$ refuses 'abc\\n'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[a-z]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\\n\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[a-z]+$ refuses '\\nabc'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[a-z]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\nabc\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[a-z]+$ refuses 'abc\\nabc'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[a-z]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\\nabc\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^\\d+$ takes '0123'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\d+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"0123\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^\\d+$ refuses '\\u0661\\u0662'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\d+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\u0661\\u0662\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^\\d+$ refuses '12\\n'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\d+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"12\\n\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^\\d+$ refuses '\\uff11'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\d+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\uff11\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[A-Z]+-\\d+$ takes 'ORD-12'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[A-Z]+-\\d+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"ORD-12\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^[A-Z]+-\\d+$ refuses 'bad!'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[A-Z]+-\\d+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"bad!\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[A-Z]+-\\d+$ refuses 'ORD-12\\n'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[A-Z]+-\\d+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"ORD-12\\n\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[A-Z]+-\\d+$ refuses 'ORD-\\u0661\\u0662'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[A-Z]+-\\d+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"ORD-\\u0661\\u0662\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^\\w+$ takes 'aZ_9'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\w+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"aZ_9\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^\\w+$ refuses '\\xe9'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\w+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\u00e9\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^\\w+$ refuses 'a-b'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\w+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a-b\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^\\w+$ refuses '\\u0130'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\w+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\u0130\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^\\s$ takes ' '",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\s$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\" \"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^\\s$ takes '\\t'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\s$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\t\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^\\s$ takes '\\n'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\s$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\n\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^\\s$ takes '\\x0c'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\s$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\f\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^\\s$ takes '\\r'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\s$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\r\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^\\s$ refuses '\\x0b'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\s$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\u000b\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^\\s$ refuses '\\xa0'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\s$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\u00a0\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^\\s$ refuses '\\u2028'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\s$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\u2028\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^\\s$ refuses '\\x85'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\s$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\u0085\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^\\s$ refuses '\\x1c'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\s$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\u001c\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^\\S+$ takes '\\x0b'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\S+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\u000b\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^\\S+$ takes '\\xa0'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\S+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\u00a0\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^\\S+$ takes 'abc'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\S+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^\\S+$ refuses 'a b'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\S+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a b\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^\\S+$ refuses ''",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\S+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "pattern '^(?!admin).+$' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^(?!admin).+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '^(a)\\\\1$' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^(a)\\1$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '^[a-z]+\\\\z' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[a-z]+\\z"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '^[a-z]+\\\\Z' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[a-z]+\\Z"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '\\\\A[a-z]+' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "\\A[a-z]+"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '^[[:alpha:]]+$' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[[:alpha:]]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '(?i)^k$' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "(?i)^k$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '(?i:k)' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "(?i:k)"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '^\\\\p{L}+$' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\p{L}+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '\\\\bword\\\\b' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "\\bword\\b"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '\\\\Bx' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "\\Bx"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '(?P<name>a)' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "(?P<name>a)"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '(?<name>a)' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "(?<name>a)"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '(?=a)' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "(?=a)"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '(?#x)a' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "(?#x)a"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '(?m)^a$' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "(?m)^a$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '\\\\x41' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "\\x41"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '\\\\u0041' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "\\u0041"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '\\\\101' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "\\101"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '\\\\Qa.b\\\\E' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "\\Qa.b\\E"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '\\\\C' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "\\C"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '\\\\a' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "\\a"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '\\\\e' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "\\e"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '\\\\q' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "\\q"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '\\\\' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "\\"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "[a-z]+ takes 'abc\\n'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "[a-z]+"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\\n\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "[a-z]+ takes '1a2'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "[a-z]+"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"1a2\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "[a-z]+ refuses '123'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "[a-z]+"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"123\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "[a-z]+ refuses ''",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "[a-z]+"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^a*?$ takes ''",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^a*?$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^a*?$ takes 'aaa'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^a*?$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"aaa\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^a*?$ refuses 'b'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^a*?$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"b\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^a+?b??$ takes 'a'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^a+?b??$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^a+?b??$ takes 'aab'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^a+?b??$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"aab\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^a+?b??$ refuses 'b'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^a+?b??$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"b\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^a{2}$ takes 'aa'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^a{2}$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"aa\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^a{2}$ refuses 'a'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^a{2}$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^a{2}$ refuses 'aaa'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^a{2}$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"aaa\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^a{2,}$ takes 'aa'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^a{2,}$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"aa\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^a{2,}$ takes 'aaaa'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^a{2,}$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"aaaa\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^a{2,}$ refuses 'a'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^a{2,}$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^a{1,3}$ takes 'a'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^a{1,3}$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^a{1,3}$ takes 'aaa'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^a{1,3}$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"aaa\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^a{1,3}$ refuses ''",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^a{1,3}$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^a{1,3}$ refuses 'aaaa'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^a{1,3}$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"aaaa\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^a{0}$ takes ''",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^a{0}$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^a{0}$ refuses 'a'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^a{0}$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^(?:ab|c)+$ takes 'abc'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^(?:ab|c)+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^(?:ab|c)+$ takes 'cab'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^(?:ab|c)+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"cab\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^(?:ab|c)+$ refuses ''",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^(?:ab|c)+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^(?:ab|c)+$ refuses 'ba'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^(?:ab|c)+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"ba\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^(a|b|)$ takes 'a'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^(a|b|)$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^(a|b|)$ takes ''",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^(a|b|)$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^(a|b|)$ refuses 'ab'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^(a|b|)$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"ab\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^(|a)*b$ takes 'b'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^(|a)*b$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"b\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^(|a)*b$ takes 'aab'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^(|a)*b$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"aab\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^(|a)*b$ refuses 'a'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^(|a)*b$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^(a*)*$ takes ''",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^(a*)*$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^(a*)*$ takes 'aaaa'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^(a*)*$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"aaaa\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^(a*)*$ refuses 'aab'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^(a*)*$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"aab\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "a|^b$ takes 'xa'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a|^b$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"xa\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "a|^b$ takes 'b'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a|^b$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"b\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "a|^b$ refuses 'bb'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a|^b$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"bb\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "(^a|b)c takes 'ac'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "(^a|b)c"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"ac\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "(^a|b)c takes 'xbc'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "(^a|b)c"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"xbc\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "(^a|b)c refuses 'xac'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "(^a|b)c"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"xac\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "a$b refuses 'ab'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a$b"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"ab\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "a$b refuses 'a\\nb'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a$b"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\\nb\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^$ takes ''",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^$ refuses '\\n'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\n\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^$ refuses ' '",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\" \"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "$ takes ''",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "$ takes 'anything'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"anything\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": " takes ''",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": ""
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": " takes 'anything'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": ""
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"anything\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": ". takes 'a'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "."
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": ". takes '\\r'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "."
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\r\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": ". takes '\\u2028'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "."
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\u2028\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": ". takes '\\U0001f600'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "."
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\ud83d\\ude00\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": ". refuses '\\n'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "."
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\n\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": ". refuses ''",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "."
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^.{2}$ takes '\\U0001f600a'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^.{2}$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\ud83d\\ude00a\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^.{2}$ takes 'e\\u0301'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^.{2}$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"e\\u0301\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^.{2}$ refuses '\\U0001f600'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^.{2}$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\ud83d\\ude00\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^\u00e9+$ takes '\\xe9\\xe9'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\u00e9+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\u00e9\\u00e9\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^\u00e9+$ refuses 'e\\u0301'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\u00e9+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"e\\u0301\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^\u00e9+$ refuses '\\xc9'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\u00e9+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\u00c9\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^((a{1,2}){1,2}){1,2}$ takes 'a'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^((a{1,2}){1,2}){1,2}$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^((a{1,2}){1,2}){1,2}$ takes 'aaaaaaaa'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^((a{1,2}){1,2}){1,2}$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"aaaaaaaa\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^((a{1,2}){1,2}){1,2}$ refuses 'aaaaaaaaa'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^((a{1,2}){1,2}){1,2}$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"aaaaaaaaa\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "pattern 'a**' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a**"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern 'a+*' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a+*"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern 'a*{2}' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a*{2}"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern 'a{2}{3}' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a{2}{3}"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern 'a{1}?+' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a{1}?+"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '*a' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "*a"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '+' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "+"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '?' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "?"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '(*a)' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "(*a)"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern 'a|*' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a|*"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '^*' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^*"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '$+' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "$+"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '^{2}' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^{2}"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern 'a{' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a{"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern 'a{,5}' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a{,5}"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern 'a{1' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a{1"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern 'a{x}' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a{x}"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern 'a{2,1}' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a{2,1}"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern 'a{1001}' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a{1001}"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern 'a{01}' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a{01}"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern 'a{ 1}' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a{ 1}"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '(a{100}){100}' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "(a{100}){100}"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern 'a{600}b{600}' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a{600}b{600}"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern 'a{600}|b{600}' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a{600}|b{600}"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern 'a}' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a}"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern 'a]' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a]"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '(a' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "(a"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern 'a)' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a)"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '()(' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "()("
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern 'a\\nb' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a\nb"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern 'a\\tb' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a\tb"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern 'a\\x7f' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "a\u007f"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '((((((((((((((((((((((((((((((((((((((((a))))))))))))))))))))))))))))))))))))))))' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "((((((((((((((((((((((((((((((((((((((((a))))))))))))))))))))))))))))))))))))))))"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "^[A-Za-z0-9_.-]+$ takes 'a.b-c_9'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a.b-c_9\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^[A-Za-z0-9_.-]+$ refuses 'a b'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a b\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[A-Za-z0-9_.-]+$ refuses 'a/b'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a/b\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[-a]+$ takes '-a'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[-a]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"-a\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^[-a]+$ refuses 'b'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[-a]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"b\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[a-]+$ takes '-a'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[a-]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"-a\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^[a-]+$ refuses 'b'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[a-]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"b\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[^/]+$ takes 'a\\nb'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[^/]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\\nb\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^[^/]+$ takes '\\xe9'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[^/]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\u00e9\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^[^/]+$ refuses 'a/b'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[^/]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a/b\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[^-a]$ takes 'b'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[^-a]$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"b\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^[^-a]$ refuses '-'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[^-a]$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"-\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[^-a]$ refuses 'a'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[^-a]$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[\\w.-]+$ takes 'a.b-c'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[\\w.-]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a.b-c\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^[\\w.-]+$ refuses '\\xe9'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[\\w.-]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\u00e9\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[\\w.-]+$ refuses 'a b'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[\\w.-]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a b\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[\\d\\s]+$ takes '1 2\\n'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[\\d\\s]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"1 2\\n\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^[\\d\\s]+$ refuses '\\x0b'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[\\d\\s]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\u000b\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[\\d\\s]+$ refuses 'a'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[\\d\\s]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[^\\d\\s]+$ takes '\\x0b\\u0661ab'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[^\\d\\s]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\u000b\\u0661ab\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^[^\\d\\s]+$ refuses '1'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[^\\d\\s]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"1\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[^\\d\\s]+$ refuses 'a b'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[^\\d\\s]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a b\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[\\D]$ takes 'a'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[\\D]$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^[\\D]$ takes '\\u0661'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[\\D]$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\u0661\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^[\\D]$ refuses '1'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[\\D]$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"1\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[^\\D]$ takes '1'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[^\\D]$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"1\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^[^\\D]$ refuses 'a'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[^\\D]$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[^\\D]$ refuses '\\u0661'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[^\\D]$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\u0661\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[\\]\\[\\\\^-]+$ takes '[]\\\\^-'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[\\]\\[\\\\^-]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"[]\\\\^-\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^[\\]\\[\\\\^-]+$ refuses 'a'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[\\]\\[\\\\^-]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[\\--/]+$ takes '-./'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[\\--/]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"-./\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^[\\--/]+$ refuses '+'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[\\--/]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"+\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[\\--/]+$ refuses '0'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[\\--/]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"0\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[\\t-\\r]$ takes '\\x0b'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[\\t-\\r]$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\u000b\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^[\\t-\\r]$ takes '\\n'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[\\t-\\r]$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\n\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^[\\t-\\r]$ refuses ' '",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[\\t-\\r]$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\" \"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[a^]$ takes '^'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[a^]$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"^\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^[a^]$ takes 'a'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[a^]$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^[a^]$ refuses 'b'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[a^]$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"b\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[\u00e0-\u00ff]$ takes '\\xe9'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[\u00e0-\u00ff]$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\u00e9\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^[\u00e0-\u00ff]$ refuses '\\xc9'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[\u00e0-\u00ff]$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\u00c9\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[\u00e0-\u00ff]$ refuses 'e'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[\u00e0-\u00ff]$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"e\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^[&~|.*+?(){}$]+$ takes '&~|.*+?(){}$'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[&~|.*+?(){}$]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"&~|.*+?(){}$\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^[&~|.*+?(){}$]+$ refuses 'a'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[&~|.*+?(){}$]+$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^\\_\\/\\-\\ \\.\\$$ takes '_/- .$'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\_\\/\\-\\ \\.\\$$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"_/- .$\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^\\_\\/\\-\\ \\.\\$$ refuses '_/- .'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\_\\/\\-\\ \\.\\$$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"_/- .\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "^\\t\\n\\r\\f\\v$ takes '\\t\\n\\r\\x0c\\x0b'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\t\\n\\r\\f\\v$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\t\\n\\r\\f\\u000b\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "^\\t\\n\\r\\f\\v$ refuses 'tnrfv'",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\\t\\n\\r\\f\\v$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"tnrfv\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "pattern '[]a]' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "[]a]"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '[]' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "[]"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '[^]' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "[^]"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '[a' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "[a"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '[b-a]' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "[b-a]"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '[\\\\d-a]' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "[\\d-a]"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '[a-\\\\d]' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "[a-\\d]"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '[\\\\w-.]' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "[\\w-.]"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '[a-b-c]' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "[a-b-c]"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '[--a]' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "[--a]"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '[a[b]' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "[a[b]"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '[[a]]' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "[[a]]"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '[\\\\b]' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "[\\b]"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '[\\\\x41]' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "[\\x41]"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '[a\\n]' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "[a\n]"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '[[.a.]]' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "[[.a.]]"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern '[a-[b]' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "[a-[b]"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"abc\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "integer 5",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":5}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "integer -5",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":-5}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "integer 0",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":0}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "integer -0",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":-0}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "integer 9007199254740993",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":9007199254740993}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "integer 9223372036854775807",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":9223372036854775807}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "integer 9223372036854775808",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":9223372036854775808}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "integer -9223372036854775808",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":-9223372036854775808}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "integer -9223372036854775809",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":-9223372036854775809}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "integer 100000000000000000000000",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "integer 5.0",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":5.0}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "integer 5e0",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":5e0}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "integer 9e1",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":9e1}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "integer 1e400",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":1e400}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "integer true",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":true}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "integer null",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":null}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "integer \"5\"",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"5\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "2^63 with a minimum only",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer",
+      "minimum": 1
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":9223372036854775808}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "within bounds",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":10}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "above the maximum",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":11}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "below the minimum",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer",
+      "minimum": -1,
+      "maximum": 10
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":-2}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "largest bound",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer",
+      "maximum": 9007199254740991
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":9007199254740992}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "maximum 9007199254740992 is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer",
+      "maximum": 9007199254740992
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":1}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "minimum -9007199254740992 is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer",
+      "minimum": -9007199254740992
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":1}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "maximum 1.5 is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer",
+      "maximum": 1.5
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":1}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "minimum '1' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer",
+      "minimum": "1"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":1}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "maximum True is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer",
+      "maximum": true
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":1}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "maximum None is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer",
+      "maximum": null
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":1}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "one character outside the BMP",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "maxLength": 1
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\ud83d\\ude00\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "half a surrogate pair is one character",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "maxLength": 1
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\ud800\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "two halves are two characters",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "maxLength": 1
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\ud800\\ud800\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "half a surrogate pair reads as U+FFFD",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "enum": [
+       "\ufffd"
+      ]
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\ud800\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "half a surrogate pair in a pattern",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^\ufffd$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\udfff\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "half a surrogate pair is not a letter",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": "^[a-z]$"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"\\ud800\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "null is not text",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":null}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "choice",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "enum": [
+       "a",
+       "b"
+      ]
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"b\"}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "not a choice",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "enum": [
+       "a",
+       "b"
+      ]
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"B\"}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "whole number choice",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer",
+      "enum": [
+       0,
+       5
+      ]
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":5}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "minus zero is zero",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer",
+      "enum": [
+       0
+      ]
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":-0}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "a choice of another kind",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer",
+      "enum": [
+       1
+      ]
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":true}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "choices [] are outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "enum": []
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "choices 'ab' are outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "enum": "ab"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "choices [1.5] are outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "enum": [
+       1.5
+      ]
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "choices [True] are outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "enum": [
+       true
+      ]
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "choices [None] are outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "enum": [
+       null
+      ]
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "choices [{}] are outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "enum": [
+       {}
+      ]
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "choices ['a', 1] are outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "enum": [
+       "a",
+       1
+      ]
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "choices None are outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "enum": null
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "list",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "array",
+      "items": {
+       "type": "integer"
+      },
+      "minItems": 1,
+      "maxItems": 3,
+      "uniqueItems": true
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":[1,2,3]}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "list too long",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "array",
+      "items": {
+       "type": "integer"
+      },
+      "minItems": 1,
+      "maxItems": 3,
+      "uniqueItems": true
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":[1,2,3,4]}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "list too short",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "array",
+      "items": {
+       "type": "integer"
+      },
+      "minItems": 1,
+      "maxItems": 3,
+      "uniqueItems": true
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":[]}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "list repeats an item",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "array",
+      "items": {
+       "type": "integer"
+      },
+      "minItems": 1,
+      "maxItems": 3,
+      "uniqueItems": true
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":[1,1]}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "list repeats zero",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "array",
+      "items": {
+       "type": "integer"
+      },
+      "minItems": 1,
+      "maxItems": 3,
+      "uniqueItems": true
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":[0,-0]}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "list holds another kind",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "array",
+      "items": {
+       "type": "integer"
+      },
+      "minItems": 1,
+      "maxItems": 3,
+      "uniqueItems": true
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":[1,\"1\"]}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "items need not be unique",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "array",
+      "items": {
+       "type": "integer"
+      },
+      "minItems": 1,
+      "maxItems": 3,
+      "uniqueItems": false
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":[1,1]}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "uniqueItems 1 is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "array",
+      "items": {
+       "type": "integer"
+      },
+      "minItems": 1,
+      "maxItems": 3,
+      "uniqueItems": 1
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":[1]}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "minItems -1 is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "array",
+      "items": {
+       "type": "integer"
+      },
+      "minItems": -1,
+      "maxItems": 3,
+      "uniqueItems": true
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":[1]}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "maxItems 1.0 is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "array",
+      "items": {
+       "type": "integer"
+      },
+      "minItems": 1,
+      "maxItems": 1.0,
+      "uniqueItems": true
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":[1]}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "items [{'type': 'integer'}] is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "array",
+      "items": [
+       {
+        "type": "integer"
+       }
+      ],
+      "minItems": 1,
+      "maxItems": 3,
+      "uniqueItems": true
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":[1]}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "items True is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "array",
+      "items": true,
+      "minItems": 1,
+      "maxItems": 3,
+      "uniqueItems": true
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":[1]}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "minLength -1 is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "minLength": -1
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "maxLength '5' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "maxLength": "5"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "maxLength None is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "maxLength": null
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "pattern 5 is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "pattern": 5
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "format 'email' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "format": "email"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "const 'a' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "const": "a"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "$ref '#' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "$ref": "#"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "exclusiveMinimum 0 is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string",
+      "exclusiveMinimum": 0
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":\"a\"}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "type 'number' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "number"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":1}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "type 'boolean' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":1}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "type 'null' is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "null"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":1}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "type ['string'] is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": [
+       "string"
+      ]
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":1}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "type None is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": null
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":1}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "object",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "object",
+      "properties": {
+       "a": {
+        "type": "string"
+       },
+       "b": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "a"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":{\"a\":\"x\"}}",
+   "supported": true,
+   "conforms": true
+  },
+  {
+   "name": "object without a required field",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "object",
+      "properties": {
+       "a": {
+        "type": "string"
+       },
+       "b": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "a"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":{\"b\":\"x\"}}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "object with a null required field",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "object",
+      "properties": {
+       "a": {
+        "type": "string"
+       },
+       "b": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "a"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":{\"a\":null}}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "object with an unknown field",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "object",
+      "properties": {
+       "a": {
+        "type": "string"
+       },
+       "b": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "a"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":{\"a\":\"x\",\"c\":\"y\"}}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "object with a null optional field",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "object",
+      "properties": {
+       "a": {
+        "type": "string"
+       },
+       "b": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "a"
+      ],
+      "additionalProperties": false
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":{\"a\":\"x\",\"b\":null}}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "open object is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "object",
+      "properties": {
+       "a": {
+        "type": "string"
+       },
+       "b": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "a"
+      ],
+      "additionalProperties": true
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":{\"a\":\"x\"}}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "object without properties is outside the subset",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "object",
+      "additionalProperties": false
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":{}}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "required is not a list",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "object",
+      "properties": {
+       "a": {
+        "type": "string"
+       },
+       "b": {
+        "type": "string"
+       }
+      },
+      "required": "a",
+      "additionalProperties": false
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":{\"a\":\"x\"}}",
+   "supported": false,
+   "conforms": false
+  },
+  {
+   "name": "NaN",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":NaN}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "Infinity",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":-Infinity}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "trailing text",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":1}{}",
+   "supported": true,
+   "conforms": false
+  },
+  {
+   "name": "nested far deeper than the schema",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "v": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "v"
+    ],
+    "additionalProperties": false
+   },
+   "arguments": "{\"v\":}",
+   "supported": true,
+   "conforms": false,
+   "nest": 60000
+  }
+ ]
+}

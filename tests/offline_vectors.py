@@ -941,7 +941,7 @@ def _execution_case(name: str, note: str, expected: tuple[str, str], write, *, c
 def execution() -> dict:
     """offline.execution.v1: the receiver's records in a journal, held to its allow entries."""
 
-    confirmed = ("supported", "OFFLINE_EXECUTION_CONFIRMED")
+    confirmed = ("supported", "OFFLINE_EXECUTION_RECORDS_MATCH")  # these leases are in file mode
     unconfirmed = ("insufficient_evidence", "OFFLINE_EXECUTION_UNCONFIRMED")
     invalid, unjournaled, disorder = (("disproved", f"OFFLINE_EXECUTION_{kind}") for kind in (
         "RECORD_INVALID", "CALL_NOT_JOURNALED", "ORDER"))

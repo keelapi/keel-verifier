@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from conftest import keypair, write_json, write_signed_export
+from conftest import reseal, keypair, write_signed_export
 from keel_verifier import semantics, verifier
 from test_authority_chain_v1 import (
     _key_manifest_for_authority_export,
@@ -59,8 +59,8 @@ def _public_cli(tmp_path, run_cli, document, root):
         _semantic_ref(semantics.EXPORT_MANIFEST_INTEGRITY_ID),
         _semantic_ref(semantics.PERMIT_AUTHORITY_CHAIN_ID),
     ]}
-    write_json(manifest, m)
-    result = run_cli("export", str(export), str(manifest), "--key-manifest", str(keys), "--json")
+    reseal(manifest, m)
+    result = run_cli("export", str(export), str(manifest), "--trust-root", str(keys), "--json")
     report = json.loads(result.stdout)
     claim = next(c for c in report["claims"] if c["name"] == "permit.authority_chain.v1")
     return result, report, claim

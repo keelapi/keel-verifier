@@ -127,7 +127,7 @@ _COVERAGE = (
     ("Dispatch", ("closure.dispatch_binding.v1",)),
     ("Closure", ("closure.signature.v1",)),
     ("Revocation", ("permit.revoked.v1",)),
-    ("Timestamp", ("checkpoint.tsa_imprint.v1",)),
+    ("Timestamp", ("checkpoint.tsa_chain.v1",)),
 )
 
 #: Coverage rows whose label alone would overstate what the claim adjudicates.
@@ -247,9 +247,9 @@ def _evidence_state(
 ) -> tuple[str, str | None]:
     """Reduce claims[] + trust mode to (evidence_state, qualifier).
 
-    Mirrors ``header_reduction.evidence_line`` precedence. Violation claims are
-    excluded here -- a disproved violation claim is authentic evidence of a
-    real-world violation and surfaces in the Finding line, not as TAMPERED.
+    Mirrors ``header_reduction.evidence_line`` precedence. A disproved violation
+    claim is authentic evidence of a real-world violation, so it is neither
+    TAMPERED nor VERIFIED; the Finding line says what happened.
     Whether a disproved claim reads as TAMPERED (forged/altered) vs INVALID is
     driven by ``integrity_claims``, independent of the display dimension.
     """
@@ -261,29 +261,41 @@ def _evidence_state(
     integrity_claims = set(presentation.get("integrity_claims", []))
     claims = report.get("claims", [])
 
-    required_disproved = [
-        c
-        for c in claims
-        if c.get("required")
-        and c.get("verdict") == "disproved"
-        and c.get("name") not in violation_claims
-    ]
-    if any(c.get("name") in integrity_claims for c in required_disproved):
+    disproved = [c for c in claims if c.get("verdict") == "disproved"]
+    contradicted = [c for c in disproved if c.get("name") not in violation_claims]
+    if any(c.get("required") and c.get("name") in integrity_claims for c in contradicted):
         return "TAMPERED", None
-    if required_disproved:
+    if contradicted:
         return "INVALID", None
     if trust_mode and trust_mode.get("id") == "untrusted_signer":
         return "UNTRUSTED SIGNER", None
-    if report.get("error"):
-        return "INCOMPLETE", None
+    if disproved:
+        return "VIOLATION FOUND", None
+    partial = any(c.get("verdict") == "unverifiable_scope" for c in claims)
+    if report.get("error") or report.get("ok") is False:
+        return "INCOMPLETE", "partial coverage" if partial else None
     if any(
         c.get("required") and c.get("verdict") == "insufficient_evidence"
         for c in claims
     ):
         return "INCOMPLETE", None
-    if any(c.get("verdict") == "unverifiable_scope" for c in claims):
+    if partial:
         return "VERIFIED", "partial coverage"
+    if _details_unauthenticated(report, "manifest_details"):
+        return "VERIFIED", "contents only; manifest details not authenticated"
+    if _details_unauthenticated(report, "checkpoint_details"):
+        return "VERIFIED", "chain heads only; id and times not authenticated"
+    if any(
+        c.get("name") == "checkpoint.tsa_chain.v1" and c.get("verdict") != "supported"
+        for c in claims
+    ):
+        return "VERIFIED", "time not verified"
     return "VERIFIED", None
+
+
+def _details_unauthenticated(report: dict[str, Any], name: str) -> bool:
+    details = (report.get("artifact") or {}).get(name)
+    return isinstance(details, dict) and details.get("status") == "unauthenticated"
 
 
 def _finding(
@@ -331,7 +343,8 @@ def _finding(
     elif kind == "other":
         parts.append(str(findings["other"]).format(decision=decision))
     if verdicts.get("closure.dispatch_binding.v1") == "supported":
-        parts.append("Recorded action matched the permit.")
+        parts.append("The closure names the same request as the permit.")
+    parts.extend(_outcome_sentences(artifact))
     if verdicts.get("permit.revoked.v1") == "supported":
         if verdicts.get("permit.dispatch_absence_after_revocation.v1") == "supported":
             parts.append("Revoked; no dispatch after revocation.")
@@ -340,6 +353,30 @@ def _finding(
     if not parts:
         parts.append("See checks below.")
     return " ".join(parts)
+
+
+def _outcome_sentences(artifact: dict[str, Any]) -> list[str]:
+    """How the recorded executions ended, when that is not simply "closed"."""
+    outcomes = artifact.get("execution_outcomes")
+    if not isinstance(outcomes, dict):
+        return []
+    sentences: list[str] = []
+    statuses = outcomes.get("closure_statuses") or {}
+    if any(status != "closed" for status in statuses):
+        listed = ", ".join(f"{status} ({count})" for status, count in statuses.items())
+        sentences.append(f"Closure outcomes: {listed}.")
+    for key, text in (
+        ("denied_permits_with_execution", "⚠ Execution recorded under a denied permit"),
+        ("executions_without_closure", "⚠ Execution recorded without a closure"),
+        ("conflicting_closures", "⚠ More than one closure for the same execution"),
+        ("failed_provider_events", "⚠ The provider recorded a failure"),
+    ):
+        permits = outcomes.get(key) or []
+        if permits:
+            shown = ", ".join(str(item) for item in permits[:5])
+            more = f" and {len(permits) - 5} more" if len(permits) > 5 else ""
+            sentences.append(f"{text}: {shown}{more}.")
+    return sentences
 
 
 def _next_step(
@@ -371,7 +408,7 @@ def _next_step(
             f"Refresh the cached trust root{location}, then retry: "
             "keel-verify refresh-keys --source api"
         )
-    if evidence_state == "INCOMPLETE":
+    if evidence_state == "INCOMPLETE" and qualifier is None:
         return "Provide the missing evidence listed under the incomplete checks."
     if qualifier == "partial coverage":
         return (
@@ -435,8 +472,14 @@ def _artifact_identity_lines(
             if value in (None, ""):
                 value = report.get(key)
             if value not in (None, ""):
+                signed = key == "composite_hash" or not _details_unauthenticated(
+                    report, "checkpoint_details"
+                )
                 lines.append(
-                    ReportLine(f"  {label}: {value}", provenance="SIGNED_FIELD")
+                    ReportLine(
+                        f"  {label}: {value}" + ("" if signed else " (not signed)"),
+                        provenance="SIGNED_FIELD" if signed else "SESSION_VALUE",
+                    )
                 )
         return lines
 
@@ -759,10 +802,40 @@ def build_report_lines(
                 f"Finding:   {finding}", provenance="DERIVED_VERIFICATION_RESULT"
             )
         )
+    if evidence_state not in {"VERIFIED", "INCOMPLETE"} and report.get("error"):
+        reason = " ".join(str(report["error"]).split())
+        reason = "".join(char if char.isprintable() else "?" for char in reason)
+        lines.append(
+            ReportLine(f"Reason:    {reason}", provenance="DERIVED_VERIFICATION_RESULT")
+        )
     if trust_mode and not trust_mode.get("trusted") and trust_mode.get("warning"):
         lines.append(
             ReportLine(
                 f"  ⚠ {trust_mode['warning']}", provenance="SESSION_VALUE"
+            )
+        )
+
+    for name in ("manifest_details", "checkpoint_details"):
+        if _details_unauthenticated(report, name):
+            lines.append(
+                ReportLine(
+                    f"  ⚠ {artifact[name]['message']}", provenance="DERIVED_VERIFICATION_RESULT"
+                )
+            )
+    if artifact.get("unlisted_claims"):
+        lines.append(
+            ReportLine(
+                "  ⚠ The signed export carries evidence the manifest does not list, and it "
+                f"could not be checked: {', '.join(artifact['unlisted_claims'])}.",
+                provenance="DERIVED_VERIFICATION_RESULT",
+            )
+        )
+    if artifact.get("profile_not_adjudicated"):
+        lines.append(
+            ReportLine(
+                "  ⚠ Only the signature was checked. This verifier does not check the "
+                f"contents of profile {artifact['profile_not_adjudicated']}.",
+                provenance="DERIVED_VERIFICATION_RESULT",
             )
         )
 
@@ -817,6 +890,22 @@ def build_report_lines(
             lines.append(ReportLine("", structural=True))
             lines.append(ReportLine("Evidence coverage", structural=True))
             lines.extend(coverage)
+
+    # What a supported event walk leaves open, so that "unbroken" is not read as more.
+    walk_limits = [
+        limit
+        for claim in report.get("claims", [])
+        if claim.get("name") == "governance_chain.local_continuity.v1"
+        and claim.get("verdict") == "supported"
+        for limit in claim.get("does_not_establish") or []
+    ]
+    if walk_limits:
+        lines.append(ReportLine("", structural=True))
+        lines.append(ReportLine("Not checked by the event walk", structural=True))
+        lines.extend(
+            ReportLine(f"  — {limit}", provenance="DERIVED_VERIFICATION_RESULT")
+            for limit in walk_limits
+        )
 
     if evidence_state == "INCOMPLETE":
         incomplete = _incomplete_check_lines(report)

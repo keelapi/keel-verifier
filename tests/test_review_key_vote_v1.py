@@ -41,7 +41,7 @@ def _cli(document: dict, manifest: dict, tmp_path: Path, capsys) -> tuple[int, d
     keys = tmp_path / "keys.json"
     keys.write_text(json.dumps(manifest), encoding="utf-8")
     capsys.readouterr()
-    code = main([str(path), "--key-manifest", str(keys), "--json"])
+    code = main([str(path), "--trust-root", str(keys), "--json"])
     return code, json.loads(capsys.readouterr().out)
 
 

@@ -25,5 +25,7 @@
     "requested_at": "2026-04-15T12:00:01Z",
     "receipt_b64": "MIGRBgkqhkiG9w0BBwKggYMwgYACAQMxDzANBglghkgBZQMEAgEFADBoBgsqhkiG9w0BCRABBKBZBFcwVQIBAQYJKwYBBAGGjR8BMDEwDQYJYIZIAWUDBAIBBQAEIFmRQ/okU74CYE8/n8kuHbNSTqPcPoVqg44uW8QRS4KmAgEBGA8yMDI2MDQxNTEyMDAwMVoxAA==",
     "receipt_hash": "sha256:c9bd78b79b4069d567153222eff6d66ea40bce151771199d2364e3e5f3fb6cd1"
-  }
+  },
+  "identity_version": "keel.integrity_checkpoint.identity.v1",
+  "identity_signature": "ed25519:kKue+K8xlR5jP8y5pNJD77WczlrOHbmaRjTUSyqqnREWyWUkv1F/zjfrslLRxxD+lLE8qQQM7erzZV+X3qQgCw=="
 }
