@@ -17,4 +17,9 @@ LOAD_ORDER = (
     "claims",
     "tsa",
     "bundle",
+    "scope",
+    "checkpoint",
+    "chain_walk",
+    "key_status",
+    "export_closures",
 )
