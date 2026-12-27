@@ -1,0 +1,15 @@
+"""The checks behind ``keel_verifier.verifier``, one subject per file.
+
+Import public functions from ``keel_verifier`` or ``keel_verifier.verifier``.
+A file here may import only from files earlier in ``LOAD_ORDER``.
+"""
+
+LOAD_ORDER = (
+    "constants",
+    "documents",
+    "signatures",
+    "record_hash",
+    "authority_envelope",
+    "artifact_ref",
+    "claims",
+)

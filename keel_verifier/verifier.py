@@ -61,6 +61,10 @@ Exit codes:
      the command line is not valid.
 """
 
+# This file is the front door: the code lives in ``keel_verifier/checks/``. Names are
+# imported here so that existing imports keep working, which is why some look unused.
+# ruff: noqa: F401
+
 from __future__ import annotations
 
 import argparse
@@ -166,28 +170,225 @@ except ImportError:
     )
     sys.exit(2)
 
+from keel_verifier import _front_door
+
+if _front_door.is_reload(__name__):
+    _front_door.reload_checks()
+
+from keel_verifier.checks.constants import (
+    CACHED_TRUST_ROOT_PATH,
+    _SIGNED_KEY_MANIFEST_TRUST_ROOT,
+    _UNAUTHENTICATED_KEY_LIST,
+    UNAUTHENTICATED_KEY_LIST_TRUST_SOURCE,
+    UNAUTHENTICATED_KEY_LIST_WARNING,
+    KEELAPI_CHECKPOINT_PUBLIC_KEY_URL,
+    GITHUB_TRUST_ROOT_URL,
+    SELF_ATTESTING_BUNDLE_SCHEMA_VERSION,
+    SELF_ATTESTING_BUNDLE_SCHEMA_VERSION_V2,
+    SUPPORTED_SELF_ATTESTING_BUNDLE_SCHEMA_VERSIONS,
+    QUOTA_RESERVATION_LINKAGE_CLAIM_NAME,
+    BUDGET_PARTITION_LEDGER_V2_CLAIM_NAME,
+    UNTRUSTED_BUNDLE_SIGNER_TRUST_SOURCE,
+    WALK_UNKNOWN_CHAIN_FORMAT,
+    WALK_CLOSURE_SIGNATURE_INVALID,
+    WALK_CLOSURE_DIGEST_MISMATCH,
+    WALK_CLOSURE_DIGEST_MISSING,
+    WALK_CLOSURE_DISPATCH_DIGEST_MISMATCH,
+    WALK_CHECKPOINT_INVALID,
+    WALK_END_NOT_CONFIRMED,
+    WALK_LIMIT_PAYLOADS,
+    WALK_LIMIT_END,
+    WORKFLOW_EVIDENCE_SCHEMA_INVALID,
+    WORKFLOW_SIGNATURE_INVALID,
+    WORKFLOW_AMENDMENT_ORDER_INVALID,
+    WORKFLOW_EFFECTIVE_INTENT_HASH_MISMATCH,
+    INCIDENT_MANIFEST_SCHEMA_INVALID,
+    INCIDENT_UNKNOWN_MANIFEST_VERSION,
+    PERMIT_BINDING_SIGNING_PURPOSE,
+    PERMIT_BOUNDED_USE_SIGNING_PURPOSE,
+    DELEGATE_CHILD_LINKAGE_SIGNING_PURPOSE,
+    EVIDENCE_SCHEMA,
+    WORKFLOW_EVIDENCE_SCHEMA,
+    LEGACY_VANTA_WORKFLOW_EVIDENCE_SCHEMA,
+    WORKFLOW_EVIDENCE_SCHEMAS,
+    INCIDENT_WORKFLOW_DECLARATIONS_SCHEMA,
+    INCIDENT_WORKFLOW_AMENDMENTS_SCHEMA,
+    CLOSURE_STATUS_CLOSED,
+    CLOSURE_STATUS_MISSING_CLOSURE,
+    PERMIT_DECISION_CLAIM_NAME,
+    PERMIT_REVIEW_TRANSITION_CLAIM_NAME,
+    PERMIT_REVOKED_CLAIM_NAME,
+    PERMIT_DISPATCH_ABSENCE_CLAIM_NAME,
+    PERMIT_AUTHORITY_CHAIN_CLAIM_NAME,
+    AUTHORITY_REVOCATION_TEMPORAL_CLAIM_NAME,
+    AUTHORITY_ROOT_STATUS_TEMPORAL_CLAIM_NAME,
+    AUTHORITY_ROOT_STATUS_TEMPORAL_V2_CLAIM_NAME,
+    AUTHORITY_EDGE_REVOCATION_CLAIM_NAME,
+    RAIL_SETTLEMENT_RECONCILED_CLAIM_NAME,
+    PERMIT_OPERATOR_APPROVAL_CLAIM_NAME,
+    PERMIT_COUNTER_SIGNATURE_CLAIM_NAME,
+    PERMIT_AUDIT_ATTESTATION_CLAIM_NAME,
+    PERMIT_CO_SIGNATURE_CLAIM_NAME,
+    PERMIT_CO_SIGNATURE_V2_CLAIM_NAME,
+    PERMIT_CO_SIGNATURE_QUORUM_CLAIM_NAME,
+    PERMIT_CO_SIGNATURE_PROFILE_V1,
+    SUPPORTED_CO_SIGNATURE_PROFILES,
+    PERMIT_OPERATOR_APPROVAL_V2_CLAIM_NAME,
+    PERMIT_COUNTER_SIGNATURE_V2_CLAIM_NAME,
+    PERMIT_AUDIT_ATTESTATION_V2_CLAIM_NAME,
+    PERMIT_OPERATOR_APPROVED_CLAIM_NAME,
+    PERMIT_COUNTER_SIGNED_CLAIM_NAME,
+    PERMIT_AUDIT_ATTESTED_CLAIM_NAME,
+    KEY_STATUS_COMPLETENESS_CLAIM_NAME,
+    KEY_STATUS_EVENT_TYPE,
+    PERMIT_DECISION_ARTIFACT_TYPE,
+    DISPATCH_EGRESS_BOUND_EVENT_TYPE,
+    PERMIT_OPERATOR_APPROVAL_PAYLOAD_TYPE,
+    PERMIT_COUNTER_SIGNATURE_PAYLOAD_TYPE,
+    PERMIT_AUDIT_ATTESTATION_PAYLOAD_TYPE,
+    PERMIT_V2_OPERATOR_KEY_PURPOSES,
+    PERMIT_V2_BUYER_KEY_PURPOSES,
+    AUTHORITY_EDGE_VERSION,
+    AUTHORITY_CHAIN_DIRECT_SUBJECT_TYPES,
+    _PERMIT_DECISION_REQUIRED_CANONICAL_FIELDS,
+    _PERMIT_DECISION_V2_CANONICAL_FIELDS,
+    _PERMIT_DECISION_V3_CANONICAL_FIELDS,
+    _PERMIT_DECISION_V4_CANONICAL_FIELDS,
+    _PERMIT_DECISION_V6_CANONICAL_FIELDS,
+    _PERMIT_DECISION_V7_CANONICAL_FIELDS,
+    _PERMIT_DECISION_V8_CANONICAL_FIELDS,
+    _PERMIT_REVOKED_ACTOR_KINDS,
+    _SHA256_HEX_RE,
+    _RECORD_HASH_V2,
+    AUTHORITY_ENVELOPE_VERSION,
+    _INTEGRITY_DIGEST_V2_FIELDS,
+    EXIT_NOT_PROVEN,
+    SCOPE_PREDICATE_VERSION,
+    TSA_CHAIN_VALIDATED,
+    TSA_CHAIN_NOT_VALIDATED,
+    TSA_CHAIN_INVALID,
+    CHECKPOINT_TSA_CHAIN_FAILED,
+)
+from keel_verifier.checks.documents import (
+    _content_hash,
+    _EMAIL_RE,
+    _is_self_attesting_bundle,
+    _parse_iso_or_none,
+    _walk_fail,
+    _entry_id,
+    _required_str,
+    _optional_str,
+    _required_int,
+    _optional_sequence_number,
+    _decode_export_json_payload,
+    _export_json_ambiguity,
+    _load_export_json_document,
+    _entry_payload,
+    _entry_payload_any,
+    _iter_export_entries,
+    _string_field,
+    _is_uuid_text,
+    _actor_id_has_pii_shape,
+    _raw_ed25519_signature_b64,
+    _permit_v2_sha256_hexish,
+    _permit_v2_envelope_version,
+    _entry_permit_id,
+    _digest_value,
+    _digest_candidates,
+    _prefixed_sha256,
+    _hash_bytes,
+    _is_hash,
+    _is_nonempty_str,
+    _is_uuid_str,
+    _is_nonbool_int,
+    _exact_keys,
+    _first_present,
+    _json_or_none,
+)
+from keel_verifier.checks.signatures import (
+    _verify_ed25519,
+    _digest_signature_problem,
+    _public_key_fingerprint,
+    _canonical_json,
+    _canonical_json_bytes,
+    _bundle_canonical_json_bytes,
+    _compute_canonical_binding_hash,
+    _binding_key_id_from_public_key,
+)
+from keel_verifier.checks.record_hash import (
+    _parse_record_hash_timestamp,
+    _compute_record_hash_v1,
+    _RECORD_HASH_V2_TIMESTAMP,
+    _LOWER_SHA256,
+    _chain_format_version,
+    _record_hash_v2_timestamp,
+    _chain_format_marker,
+    _compute_record_hash_v2,
+    _early_record_hash_v2_problem,
+    _refuse_restated_v1,
+    _compute_record_hash,
+    _event_payload,
+    _string_or_none,
+    _governance_event_integrity_material,
+    _compute_governance_event_integrity_hash,
+    _governance_event_integrity_material_v2,
+    _compute_governance_event_integrity_hash_v2,
+    _EVENT_INTEGRITY_HASHERS,
+    _unstated_integrity_fields,
+    _judge_event_integrity_hash,
+    _compute_integrity_batch_hash,
+    AmbiguousChainHeadsError,
+    _CHAIN_SCOPE_RE,
+    _CHAIN_HEAD_HASH_RE,
+    _composite_hash,
+)
+from keel_verifier.checks.authority_envelope import (
+    AUTHORITY_ENVELOPE_SET_FIELDS,
+    AUTHORITY_ENVELOPE_FIELDS,
+    AuthorityEnvelopeError,
+    UnsupportedAuthorityEnvelopeVersion,
+    AuthorityEnvelopeComparison,
+    _normalize_authority_envelope_version,
+    _ensure_supported_authority_envelope_version,
+    _plain_authority_mapping,
+    _canonical_authority_set,
+    _parse_authority_datetime,
+    _rfc3339_utc,
+    canonical_authority_envelope,
+    compare_authority_envelopes,
+)
+from keel_verifier.checks.artifact_ref import (
+    LEGACY_ARTIFACT_REF_WARNING,
+    LEGACY_VANTA_SCHEMA_WARNING,
+    _artifact_ref_to_dict,
+    _emit_legacy_artifact_ref_warning_once,
+    _emit_legacy_vanta_schema_warning_once,
+    _artifact_ref_from_bundle,
+    _artifact_ref_from_export_data,
+    _emit_legacy_artifact_ref_warning_for_path,
+    _captured_check,
+    _warn_legacy_split_export,
+)
+from keel_verifier.checks.claims import (
+    RESERVATION_LINKAGE_TRUST_ORDER,
+    _subject,
+    _single_subject_claim,
+    _merge_claims,
+    _apply_semantics_to_claims,
+    _semantic_failure_claims,
+    _report_diagnostics,
+    _missing_required_claim,
+    _reservation_linkage_grade_satisfies,
+    _minimum_grade_failure_claims,
+    _enforce_required_claims,
+    _permit_claim,
+)
+
 
 DEFAULT_TRUST_ROOT_PATH = Path(__file__).resolve().parent / "data" / "trust_root.json"
-CACHED_TRUST_ROOT_PATH = Path.home() / ".keel-verifier" / "trust-root.json"
-# A caller-supplied trust root (``--trust-root``) that replaces the bundled Keel
-# trust root for this run: it pins the signer of a signed key list and is itself
-# the key source when no key list is given.
-_SIGNED_KEY_MANIFEST_TRUST_ROOT: contextvars.ContextVar[str | None] = (
-    contextvars.ContextVar("signed_key_manifest_trust_root", default=None)
-)
 # Key material this process already authenticated and wrote to a temporary file.
 _AUTHENTICATED_KEY_SNAPSHOT: contextvars.ContextVar[str | None] = (
     contextvars.ContextVar("authenticated_key_snapshot", default=None)
-)
-# ``--unauthenticated-key-list``: the caller asked to check against a list that
-# nothing vouches for. No result of such a run is ever reported as verified.
-_UNAUTHENTICATED_KEY_LIST: contextvars.ContextVar[str | None] = (
-    contextvars.ContextVar("unauthenticated_key_list", default=None)
-)
-UNAUTHENTICATED_KEY_LIST_TRUST_SOURCE = "UNAUTHENTICATED KEY LIST"
-UNAUTHENTICATED_KEY_LIST_WARNING = (
-    "nothing vouches for the key list given with --unauthenticated-key-list, and "
-    "anyone can make one: this does not show that Keel signed anything"
 )
 USER_TRUST_ROOT_TRUST_SOURCE = "trust root you supplied"
 
@@ -242,49 +443,12 @@ VOICE_ATTESTATION_CHAIN_GENESIS_HASH = (
 )
 _VOICE_ATTESTATION_SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 KEELAPI_COMPLIANCE_KEYS_URL = "https://api.keelapi.com/v1/compliance/keys"
-KEELAPI_CHECKPOINT_PUBLIC_KEY_URL = "https://api.keelapi.com/v1/integrity/checkpoint-public-key"
-GITHUB_TRUST_ROOT_URL = (
-    "https://raw.githubusercontent.com/keelapi/keel-verifier/main/"
-    "keel_verifier/data/trust_root.json"
-)
 REFRESH_KEYS_SOURCES: tuple[tuple[str, str, str], ...] = (
     # (slug, display_name, url)
     ("api", "Keel API", KEELAPI_COMPLIANCE_KEYS_URL),
     ("github", "GitHub", GITHUB_TRUST_ROOT_URL),
 )
-LEGACY_ARTIFACT_REF_WARNING = (
-    "Bundle uses legacy schema without artifact_ref. New bundles include stable URN "
-    "identity; legacy bundles remain verifiable but lose the URN identity layer."
-)
-LEGACY_VANTA_SCHEMA_WARNING = (
-    "Bundle uses legacy Vanta-prefixed evidence schema names. "
-    "Use keel.evidence/v1 and keel.workflow_evidence/v1; legacy names remain "
-    "verifiable during the 3.x transition and will be removed in keel-verifier 4.0."
-)
-_legacy_artifact_ref_warning_printed = False
-_legacy_vanta_schema_warning_printed = False
-SELF_ATTESTING_BUNDLE_SCHEMA_VERSION = "keel.evidence_bundle/v1"
-# v2 is byte-identical in shape to v1 and differs only in what it obliges a
-# verifier to do: the body declares a profile that MUST be adjudicated, and a
-# verifier that does not recognise it must fail closed rather than report the
-# envelope alone as verified. Emitting co-signature evidence under v2 is what
-# makes an older CLI refuse the file instead of returning a bare green.
-SELF_ATTESTING_BUNDLE_SCHEMA_VERSION_V2 = "keel.evidence_bundle/v2"
-SUPPORTED_SELF_ATTESTING_BUNDLE_SCHEMA_VERSIONS = frozenset(
-    {
-        SELF_ATTESTING_BUNDLE_SCHEMA_VERSION,
-        SELF_ATTESTING_BUNDLE_SCHEMA_VERSION_V2,
-    }
-)
-_LEGACY_SPLIT_EXPORT_WARNING_EMITTED = False
-QUOTA_RESERVATION_LINKAGE_CLAIM_NAME = "quota.reservation_linkage.v1"
 BUDGET_PARTITION_LEDGER_CLAIM_NAME = "budget.partition_ledger.v1"
-BUDGET_PARTITION_LEDGER_V2_CLAIM_NAME = "budget.partition_ledger.v2"
-RESERVATION_LINKAGE_TRUST_ORDER = {
-    "keel_self_signed_unanchored": 10,
-    "keel_attested_unsigned": 20,
-    "signed_identity": 30,
-}
 
 
 @dataclass(frozen=True)
@@ -298,11 +462,6 @@ class BundleTrustContext:
     tsa_imprint_status: str
     artifact_ref_digest_valid: bool
     signer_trust_source: str = ""
-
-
-UNTRUSTED_BUNDLE_SIGNER_TRUST_SOURCE = (
-    "untrusted signer (embedded public_key is not anchored to a trusted key)"
-)
 
 
 def _bundle_signer_untrusted(claims: Collection[ClaimVerdict]) -> bool:
@@ -323,417 +482,14 @@ class BundleSignerTrust:
     self_attested: bool = False
 
 
-def _content_hash(data: bytes) -> str:
-    return f"sha256:{hashlib.sha256(data).hexdigest()}"
-
-
-def _artifact_ref_to_dict(artifact_ref: ArtifactRef) -> dict[str, Any]:
-    return artifact_ref.model_dump()
-
-
-def _emit_legacy_artifact_ref_warning_once() -> None:
-    global _legacy_artifact_ref_warning_printed
-    if _legacy_artifact_ref_warning_printed:
-        return
-    print(f"WARNING: {LEGACY_ARTIFACT_REF_WARNING}", file=sys.stderr)
-    _legacy_artifact_ref_warning_printed = True
-
-
-def _emit_legacy_vanta_schema_warning_once() -> None:
-    global _legacy_vanta_schema_warning_printed
-    if _legacy_vanta_schema_warning_printed:
-        return
-    print(f"WARNING: {LEGACY_VANTA_SCHEMA_WARNING}", file=sys.stderr)
-    _legacy_vanta_schema_warning_printed = True
-
-
-def _artifact_ref_from_bundle(bundle: Mapping[str, Any]) -> ArtifactRef | None:
-    return parse_artifact_ref(bundle)
-
-
-def _artifact_ref_from_export_data(export_data: bytes) -> ArtifactRef | None:
-    try:
-        bundle = _load_export_json_document(export_data)
-    except Exception:
-        return None
-    if not isinstance(bundle, Mapping):
-        return None
-    return _artifact_ref_from_bundle(bundle)
-
-
-def _emit_legacy_artifact_ref_warning_for_path(path: str | Path) -> None:
-    try:
-        data = Path(path).read_bytes()
-        artifact_ref = _artifact_ref_from_export_data(data)
-    except Exception:
-        return
-    if artifact_ref is None:
-        _emit_legacy_artifact_ref_warning_once()
-
-
-def _subject(
-    *,
-    subject_type: str,
-    subject_id: str | None,
-    verdict: str,
-    reason_code: str | None,
-    message: str,
-    evidence: list[str] | None = None,
-) -> VerdictSubject:
-    return VerdictSubject(
-        type=subject_type,
-        id=subject_id,
-        verdict=verdict_value(verdict),
-        reason_code=reason_code,
-        message=message,
-        evidence=list(evidence or []),
-    )
-
-
-def _single_subject_claim(
-    name: str,
-    *,
-    subject_type: str,
-    subject_id: str | None,
-    verdict: str,
-    reason_code: str | None,
-    message: str,
-    evidence: list[str] | None = None,
-    required: bool = True,
-    semantics: list[dict[str, Any]] | None = None,
-    epistemic_state: dict[str, str] | None = None,
-) -> ClaimVerdict:
-    return ClaimVerdict(
-        name=name,
-        required=required,
-        subjects=[
-            _subject(
-                subject_type=subject_type,
-                subject_id=subject_id,
-                verdict=verdict,
-                reason_code=reason_code,
-                message=message,
-                evidence=evidence,
-            )
-        ],
-        reason_code=reason_code,
-        message=message,
-        evidence=list(evidence or []),
-        semantics=semantics,
-        epistemic_state=epistemic_state,
-    )
-
-
-def _merge_claims(claims: list[ClaimVerdict]) -> list[ClaimVerdict]:
-    merged: dict[str, ClaimVerdict] = {}
-    order: list[str] = []
-    for claim in claims:
-        existing = merged.get(claim.name)
-        if existing is None:
-            merged[claim.name] = claim
-            order.append(claim.name)
-            continue
-        merged[claim.name] = ClaimVerdict(
-            name=claim.name,
-            subjects=[*existing.subjects, *claim.subjects],
-            required=existing.required or claim.required,
-            semantics=existing.semantics if existing.semantics is not None else claim.semantics,
-            evidence=[*existing.evidence, *claim.evidence],
-            does_not_establish=(
-                existing.does_not_establish
-                if existing.does_not_establish is not None
-                else claim.does_not_establish
-            ),
-            epistemic_state={
-                **(existing.epistemic_state or {}),
-                **(claim.epistemic_state or {}),
-            }
-            or None,
-            reason_code=existing.reason_code or claim.reason_code,
-            message=existing.message or claim.message,
-            diagnostics=[*existing.diagnostics, *claim.diagnostics],
-        )
-    return [merged[name] for name in order]
-
-
-def _apply_semantics_to_claims(
-    claims: list[ClaimVerdict],
-    semantics: ResolvedSemantics,
-) -> list[ClaimVerdict]:
-    applied: list[ClaimVerdict] = []
-    requested = semantics.requested_names()
-    for claim in claims:
-        required = (
-            semantics.required_for(claim.name)
-            if semantics.mode == "pinned" and claim.name in requested
-            else claim.required
-        )
-        applied.append(
-            replace(
-                claim,
-                required=required,
-                semantics=semantics.semantics_for_claim(claim.name),
-            )
-        )
-    return applied
-
-
-def _semantic_failure_claims(
-    semantics: ResolvedSemantics,
-    *,
-    default_claim_names: tuple[str, ...],
-    subject_type: str,
-    subject_id: str | None,
-    evidence: list[str],
-) -> list[ClaimVerdict]:
-    failure = semantics.failure
-    if failure is None:
-        return []
-    claim_names = failure.claim_names or default_claim_names
-    return _apply_semantics_to_claims(
-        [
-            _single_subject_claim(
-                name,
-                subject_type=subject_type,
-                subject_id=subject_id,
-                verdict=failure.verdict,
-                reason_code=failure.reason_code,
-                message=failure.message,
-                evidence=evidence,
-                required=semantics.required_for(name),
-            )
-            for name in claim_names
-            if name in CLAIM_SEMANTICS
-        ],
-        semantics,
-    )
-
-
-def _report_diagnostics(
-    diagnostics: list[str] | None,
-    semantics: ResolvedSemantics | None,
-) -> list[str]:
-    merged = list(diagnostics or [])
-    if semantics is not None:
-        for diagnostic in semantics.diagnostics:
-            if diagnostic not in merged:
-                merged.append(diagnostic)
-    return merged
-
-
-def _missing_required_claim(
-    name: str,
-    *,
-    semantics: ResolvedSemantics,
-    subject_type: str,
-    subject_id: str | None,
-    evidence: list[str],
-) -> ClaimVerdict:
-    if name in CLAIM_SEMANTICS:
-        verdict = "insufficient_evidence"
-        reason_code = "REQUIRED_CLAIM_NOT_ADJUDICATED"
-        message = (
-            "claim_set declared this claim required, but no evidence or verifier "
-            "path produced an adjudication"
-        )
-    else:
-        verdict = "unverifiable_scope"
-        reason_code = "REQUIRED_CLAIM_UNVERIFIABLE_SCOPE"
-        message = (
-            "claim_set declared this claim required, but this verifier cannot "
-            "resolve an adjudication path for the claim"
-        )
-    return ClaimVerdict(
-        name=name,
-        required=True,
-        verdict=verdict,
-        semantics=semantics.semantics_for_claim(name),
-        subjects=[
-            _subject(
-                subject_type=subject_type,
-                subject_id=subject_id,
-                verdict=verdict,
-                reason_code=reason_code,
-                message=message,
-                evidence=evidence,
-            )
-        ],
-        reason_code=reason_code,
-        message=message,
-        evidence=evidence,
-    )
-
-
-def _reservation_linkage_grade_satisfies(
-    actual: str | None,
-    minimum: str | None,
-) -> bool:
-    if minimum is None:
-        return True
-    actual_rank = RESERVATION_LINKAGE_TRUST_ORDER.get(str(actual or ""))
-    minimum_rank = RESERVATION_LINKAGE_TRUST_ORDER.get(str(minimum))
-    if actual_rank is None or minimum_rank is None:
-        return False
-    return actual_rank >= minimum_rank
-
-
-def _minimum_grade_failure_claims(
-    claims: list[ClaimVerdict],
-    semantics: ResolvedSemantics,
-    *,
-    subject_type: str,
-    subject_id: str | None,
-    evidence: list[str],
-) -> list[ClaimVerdict]:
-    failures: list[ClaimVerdict] = []
-    by_name = {claim.name: claim for claim in claims}
-    for request in semantics.requested_claims:
-        if (
-            request.name != QUOTA_RESERVATION_LINKAGE_CLAIM_NAME
-            or request.minimum_trust_grade is None
-        ):
-            continue
-        claim = by_name.get(request.name)
-        if claim is None or claim.aggregate_verdict != verdict_value("supported"):
-            continue
-        epistemic = claim.epistemic_state or {}
-        actual = epistemic.get("trust_grade") or epistemic.get("attestation_grade")
-        if _reservation_linkage_grade_satisfies(
-            actual,
-            request.minimum_trust_grade,
-        ):
-            continue
-        failures.append(
-            ClaimVerdict(
-                name=request.name,
-                required=request.required,
-                verdict="insufficient_evidence",
-                semantics=semantics.semantics_for_claim(request.name),
-                subjects=[
-                    _subject(
-                        subject_type=subject_type,
-                        subject_id=subject_id,
-                        verdict="insufficient_evidence",
-                        reason_code="RESERVATION_LINKAGE_TRUST_GRADE_BELOW_MINIMUM",
-                        message=(
-                            "quota reservation linkage support grade "
-                            f"{actual or 'unknown'} is below required minimum "
-                            f"{request.minimum_trust_grade}"
-                        ),
-                        evidence=evidence,
-                    )
-                ],
-                epistemic_state={
-                    "trust_grade": str(actual or ""),
-                    "minimum_trust_grade": request.minimum_trust_grade,
-                },
-                reason_code="RESERVATION_LINKAGE_TRUST_GRADE_BELOW_MINIMUM",
-                message=(
-                    "quota reservation linkage support grade "
-                    f"{actual or 'unknown'} is below required minimum "
-                    f"{request.minimum_trust_grade}"
-                ),
-                evidence=evidence,
-            )
-        )
-    return failures
-
-
-def _enforce_required_claims(
-    *,
-    claims: list[ClaimVerdict],
-    semantics: ResolvedSemantics | None,
-    ok: bool,
-    exit_code: int | None,
-    error: str | None,
-    subject_type: str,
-    subject_id: str | None,
-    evidence: list[str],
-) -> tuple[list[ClaimVerdict], bool, int | None, str | None]:
-    if semantics is not None:
-        claims = _apply_semantics_to_claims(claims, semantics)
-    merged = _merge_claims(claims)
-    if semantics is None or semantics.mode != "pinned":
-        return merged, ok, exit_code, error
-
-    required_names = [request.name for request in semantics.requested_claims if request.required]
-    if not required_names:
-        return merged, ok, exit_code, error
-
-    emitted = {claim.name for claim in merged}
-    missing = [
-        _missing_required_claim(
-            name,
-            semantics=semantics,
-            subject_type=subject_type,
-            subject_id=subject_id,
-            evidence=evidence,
-        )
-        for name in required_names
-        if name not in emitted
-    ]
-    if missing:
-        merged = _merge_claims([*merged, *missing])
-
-    grade_failures = _minimum_grade_failure_claims(
-        merged,
-        semantics,
-        subject_type=subject_type,
-        subject_id=subject_id,
-        evidence=evidence,
-    )
-    if grade_failures:
-        merged = _merge_claims([*merged, *grade_failures])
-
-    unsupported = [
-        claim.name
-        for claim in merged
-        if claim.name in required_names
-        and claim.required
-        and claim.aggregate_verdict != verdict_value("supported")
-    ]
-    if unsupported:
-        ok = False
-        if exit_code in (None, 0):
-            exit_code = 1
-        if error is None:
-            error = "required claims not supported: " + ", ".join(sorted(unsupported))
-    return merged, ok, exit_code, error
-
-
 WALK_RECORD_HASH_MISMATCH = "WALK_RECORD_HASH_MISMATCH"
 WALK_PREV_HASH_DISCONTINUITY = "WALK_PREV_HASH_DISCONTINUITY"
 WALK_SEQUENCE_INVERSION = "WALK_SEQUENCE_INVERSION"
-WALK_UNKNOWN_CHAIN_FORMAT = "WALK_UNKNOWN_CHAIN_FORMAT"
-WALK_CLOSURE_SIGNATURE_INVALID = "WALK_CLOSURE_SIGNATURE_INVALID"
-WALK_CLOSURE_DIGEST_MISMATCH = "WALK_CLOSURE_DIGEST_MISMATCH"
-WALK_CLOSURE_DIGEST_MISSING = "WALK_CLOSURE_DIGEST_MISSING"
-WALK_CLOSURE_DISPATCH_DIGEST_MISMATCH = "WALK_CLOSURE_DISPATCH_DIGEST_MISMATCH"
 WALK_UNKNOWN_CLOSURE_FORMAT = "WALK_UNKNOWN_CLOSURE_FORMAT"
 WALK_NO_CHAIN_ENTRIES = "WALK_NO_CHAIN_ENTRIES"
 WALK_CHECKPOINT_MISMATCH = "WALK_CHECKPOINT_MISMATCH"
-WALK_CHECKPOINT_INVALID = "WALK_CHECKPOINT_INVALID"
-WALK_END_NOT_CONFIRMED = "WALK_END_NOT_CONFIRMED"
-WALK_LIMIT_PAYLOADS = (
-    "that event payloads are unchanged: the chain hashes cover each event's id, type, resource, "
-    "outcome, severity, time and position, not its payload"
-)
-WALK_LIMIT_END = (
-    "that no later events are missing: the walk cannot see where the chain really ends. Give a "
-    "checkpoint with --checkpoint to compare the end"
-)
 CLOSURE_NO_CHAIN_ENTRIES = "CLOSURE_NO_CHAIN_ENTRIES"
 _NO_CHAIN_ENTRIES_MARKER = "bundle has no chain entries"
-WORKFLOW_EVIDENCE_SCHEMA_INVALID = "WORKFLOW_EVIDENCE_SCHEMA_INVALID"
-WORKFLOW_SIGNATURE_INVALID = "WORKFLOW_SIGNATURE_INVALID"
-WORKFLOW_AMENDMENT_ORDER_INVALID = "WORKFLOW_AMENDMENT_ORDER_INVALID"
-WORKFLOW_EFFECTIVE_INTENT_HASH_MISMATCH = "WORKFLOW_EFFECTIVE_INTENT_HASH_MISMATCH"
-INCIDENT_MANIFEST_SCHEMA_INVALID = "INCIDENT_MANIFEST_SCHEMA_INVALID"
-INCIDENT_UNKNOWN_MANIFEST_VERSION = "INCIDENT_UNKNOWN_MANIFEST_VERSION"
-
-PERMIT_BINDING_SIGNING_PURPOSE = "permit_binding_signing"
-PERMIT_BOUNDED_USE_SIGNING_PURPOSE = "permit_bounded_use_signing"
-DELEGATE_CHILD_LINKAGE_SIGNING_PURPOSE = "delegate_child_linkage_signing"
 _PERMIT_EXACT_CHILD_TRUST_PURPOSE_ALIASES = {
     # Bounded-use transitions are runtime child evidence issued by the same
     # Keel Permit-binding authority. The artifact's version and signature
@@ -744,15 +500,7 @@ _PERMIT_EXACT_CHILD_TRUST_PURPOSE_ALIASES = {
 }
 WORKFLOW_DECLARATION_BINDING_VERSION = "workflow_declaration.v1"
 WORKFLOW_AMENDMENT_BINDING_VERSION = "workflow_amendment.v1"
-EVIDENCE_SCHEMA = "keel.evidence/v1"
 LEGACY_VANTA_EVIDENCE_SCHEMA = "keel.vanta.evidence/v1"
-WORKFLOW_EVIDENCE_SCHEMA = "keel.workflow_evidence/v1"
-LEGACY_VANTA_WORKFLOW_EVIDENCE_SCHEMA = "keel.vanta.workflow_evidence/v1"
-WORKFLOW_EVIDENCE_SCHEMAS = frozenset(
-    {WORKFLOW_EVIDENCE_SCHEMA, LEGACY_VANTA_WORKFLOW_EVIDENCE_SCHEMA}
-)
-INCIDENT_WORKFLOW_DECLARATIONS_SCHEMA = "keel.workflow_declarations/v1"
-INCIDENT_WORKFLOW_AMENDMENTS_SCHEMA = "keel.workflow_amendments/v1"
 INCIDENT_V2_REQUIRED_FILES = {
     "admin_actions.jsonl": "keel.admin_actions/v1",
     "bracket_checkpoints.json": "keel.bracket_checkpoints/v1",
@@ -766,8 +514,6 @@ INCIDENT_V2_REQUIRED_FILES = {
 DISPATCH_REQUEST_DIGEST_SEMANTICS = "approved_request_body_bytes_at_dispatch_time"
 PROVIDER_RESPONSE_DIGEST_SEMANTICS = "provider_bytes_received_by_keel"
 CLIENT_RESPONSE_DIGEST_SEMANTICS = "response_bytes_handed_to_asgi_not_tcp_receipt"
-CLOSURE_STATUS_CLOSED = "closed"
-CLOSURE_STATUS_MISSING_CLOSURE = "missing_closure"
 
 
 def _warn_if_legacy_evidence_schema(schema: Any) -> None:
@@ -833,33 +579,7 @@ _SIGNED_CLOSURE_V2_REQUIRED_KEYS = (
     "binding_key_id",
 )
 _SIGNED_CLOSURE_V2_OPTIONAL_KEYS = ("usage_reported_at",)
-PERMIT_DECISION_CLAIM_NAME = "permit.decision.v1"
-PERMIT_REVIEW_TRANSITION_CLAIM_NAME = "permit.review_transition.v1"
-PERMIT_REVOKED_CLAIM_NAME = "permit.revoked.v1"
-PERMIT_DISPATCH_ABSENCE_CLAIM_NAME = "permit.dispatch_absence_after_revocation.v1"
-PERMIT_AUTHORITY_CHAIN_CLAIM_NAME = "permit.authority_chain.v1"
-AUTHORITY_REVOCATION_TEMPORAL_CLAIM_NAME = "authority.revocation_temporal.v1"
-AUTHORITY_ROOT_STATUS_TEMPORAL_CLAIM_NAME = "authority.root_status_temporal.v1"
-AUTHORITY_ROOT_STATUS_TEMPORAL_V2_CLAIM_NAME = "authority.root_status_temporal.v2"
-AUTHORITY_EDGE_REVOCATION_CLAIM_NAME = "authority.edge_revocation.v1"
-RAIL_SETTLEMENT_RECONCILED_CLAIM_NAME = "rail.settlement_reconciled.v1"
-PERMIT_OPERATOR_APPROVAL_CLAIM_NAME = "permit.operator_approval.v1"
-PERMIT_COUNTER_SIGNATURE_CLAIM_NAME = "permit.counter_signature.v1"
-PERMIT_AUDIT_ATTESTATION_CLAIM_NAME = "permit.audit_attestation.v1"
-PERMIT_CO_SIGNATURE_CLAIM_NAME = "permit.co_signature.v1"
-PERMIT_CO_SIGNATURE_V2_CLAIM_NAME = "permit.co_signature.v2"
-PERMIT_CO_SIGNATURE_QUORUM_CLAIM_NAME = "permit.co_signature.quorum.v1"
-PERMIT_CO_SIGNATURE_PROFILE_V1 = "keel.permit_co_signature/v1"
-SUPPORTED_CO_SIGNATURE_PROFILES = frozenset({PERMIT_CO_SIGNATURE_PROFILE_V1})
 PERMIT_EXACT_ACTION_CLAIM_NAME = "permit.exact_action.v1"
-PERMIT_OPERATOR_APPROVAL_V2_CLAIM_NAME = "permit.operator_approval.v2"
-PERMIT_COUNTER_SIGNATURE_V2_CLAIM_NAME = "permit.counter_signature.v2"
-PERMIT_AUDIT_ATTESTATION_V2_CLAIM_NAME = "permit.audit_attestation.v2"
-PERMIT_OPERATOR_APPROVED_CLAIM_NAME = "permit.operator_approved.v1"
-PERMIT_COUNTER_SIGNED_CLAIM_NAME = "permit.counter_signed.v1"
-PERMIT_AUDIT_ATTESTED_CLAIM_NAME = "permit.audit_attested.v1"
-KEY_STATUS_COMPLETENESS_CLAIM_NAME = "key.status.completeness.v1"
-KEY_STATUS_EVENT_TYPE = "key.status.v1"
 KEY_STATUS_MANIFEST_TYPE = "permit_v2.key_status_manifest.v1"
 KEY_STATUS_MANIFEST_CANONICALIZATION_PROFILE = "keel.canonical_json.payload.v1"
 KEY_STATUS_MANIFEST_SCOPES = (
@@ -890,10 +610,8 @@ KEY_STATUS_COMPLETENESS_PREDICATE = {
     "equals": {"event_type": KEY_STATUS_EVENT_TYPE},
     "ranges": {},
 }
-PERMIT_DECISION_ARTIFACT_TYPE = "permit_decision_binding"
 PERMIT_DECISION_ARTIFACT_VERSION = "permit.decision.v1"
 PERMIT_REVOKED_EVENT_TYPE = "permit.revoked"
-DISPATCH_EGRESS_BOUND_EVENT_TYPE = "dispatch.egress_bound"
 PERMIT_V2_FORMAT_VERSION = "v2"
 PERMIT_OPERATOR_APPROVAL_SLOT = "operator_approval"
 PERMIT_COUNTER_SIGNATURE_SLOT = "counter_signature"
@@ -905,23 +623,10 @@ PERMIT_V2_SIGNATURE_SLOTS = (
     PERMIT_AUDIT_ATTESTATION_SLOT,
     "provider_attestation",
 )
-PERMIT_OPERATOR_APPROVAL_PAYLOAD_TYPE = "permit.operator_approval.v1"
-PERMIT_COUNTER_SIGNATURE_PAYLOAD_TYPE = "permit.counter_signature.v1"
 PERMIT_COUNTER_SIGNATURE_EXECUTION_INTENT_PAYLOAD_TYPE = (
     "permit.counter_signature.execution_intent.v1"
 )
-PERMIT_AUDIT_ATTESTATION_PAYLOAD_TYPE = "permit.audit_attestation.v1"
-PERMIT_V2_OPERATOR_KEY_PURPOSES = frozenset({"permit_v2_operator", "operator", "operator_approval"})
-PERMIT_V2_BUYER_KEY_PURPOSES = frozenset(
-    {
-        "permit_v2_buyer_principal",
-        "buyer_principal",
-        "counter_signature",
-        "audit_attestation",
-    }
-)
 AUTHORITY_CHAIN_VERSION = "authority_chain.v1"
-AUTHORITY_EDGE_VERSION = "authority_edge.v1"
 AUTHORITY_CHAIN_SUPPORTED_CODE = "AUTHORITY_CHAIN_SUPPORTED"
 AUTHORITY_REVOCATION_TEMPORAL_SUPPORTED_CODE = "AUTHORITY_REVOCATION_TEMPORAL_SUPPORTED"
 AUTHORITY_ROOT_STATUS_TEMPORAL_SUPPORTED_CODE = "AUTHORITY_ROOT_STATUS_TEMPORAL_SUPPORTED"
@@ -939,7 +644,6 @@ AUTHORITY_CHAIN_CONSTRAINT_KEYS = frozenset(
         "tools",
     }
 )
-AUTHORITY_CHAIN_DIRECT_SUBJECT_TYPES = frozenset({"user", "service_principal", "system"})
 AUTHORITY_CHAIN_AGENT_SUBJECT_TYPE = "agent"
 AUTHORITY_CHAIN_CODE_VERDICTS = {
     "authority_chain.typed_absence": "unverifiable_scope",
@@ -998,64 +702,6 @@ RAIL_SETTLEMENT_SUPPORTED_SOURCE_CLASSES = frozenset({RAIL_SETTLEMENT_FACILITATO
 # rail (e.g. stripe_mpp with no on-chain settlement) resolves to
 # ``unverifiable_scope``.
 RAIL_SETTLEMENT_SUPPORTED_RAILS = frozenset({"x402"})
-_PERMIT_DECISION_REQUIRED_CANONICAL_FIELDS = (
-    "binding_version",
-    "permit_id",
-    "project_id",
-    "parent_permit_id",
-    "decision",
-    "reason",
-    "provider",
-    "model",
-    "operation",
-    "action_name",
-    "request_fingerprint",
-    "constraints",
-    "routing",
-    "policy_id",
-    "policy_version",
-    "policy_snapshot_hash",
-    "issued_at",
-    "expires_at",
-    "is_dry_run",
-    "binding_key_id",
-    "final_request_hash",
-)
-_PERMIT_DECISION_V2_CANONICAL_FIELDS = (
-    *_PERMIT_DECISION_REQUIRED_CANONICAL_FIELDS,
-    "binding_session_id",
-    "binding_session_event_hash",
-    "binding_project_anchor_hash",
-    "permit_chain_role",
-    "inherits_from",
-    "authority_delta",
-)
-_PERMIT_DECISION_V3_CANONICAL_FIELDS = (
-    *_PERMIT_DECISION_V2_CANONICAL_FIELDS,
-    "spend_scope_hash",
-)
-_PERMIT_DECISION_V4_CANONICAL_FIELDS = (
-    *_PERMIT_DECISION_V3_CANONICAL_FIELDS,
-    "delegation_policy_hash",
-)
-_PERMIT_DECISION_V6_CANONICAL_FIELDS = (
-    *_PERMIT_DECISION_V4_CANONICAL_FIELDS,
-    "resource_attributes_canonical_hash",
-)
-_PERMIT_DECISION_V7_CANONICAL_FIELDS = (
-    *_PERMIT_DECISION_V6_CANONICAL_FIELDS,
-    "authority_chain_digest",
-    "quota_reservation_id",
-    "subject_id",
-    "subject_type",
-    "account_id",
-    "org_id",
-)
-_PERMIT_DECISION_V8_CANONICAL_FIELDS = (
-    *_PERMIT_DECISION_V7_CANONICAL_FIELDS,
-    "standing_approval_version_id",
-    "terms_digest",
-)
 _PERMIT_DECISION_CANONICAL_FIELDS_BY_VERSION = {
     "v1": _PERMIT_DECISION_REQUIRED_CANONICAL_FIELDS,
     "v2": _PERMIT_DECISION_V2_CANONICAL_FIELDS,
@@ -1095,7 +741,6 @@ _PERMIT_REVOKED_REQUIRED_FIELDS = (
     "effective_at",
     "signature",
 )
-_PERMIT_REVOKED_ACTOR_KINDS = {"user", "service_account", "system", "api_key"}
 _ROOT_STATUS_REQUIRED_FIELDS = (
     "project_id",
     "root_principal_type",
@@ -1161,8 +806,6 @@ _EDGE_STATUS_REQUIRED_FIELDS = (
     "signature",
 )
 _REASON_CODE_RE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$")
-_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-_SHA256_HEX_RE = re.compile(r"^[a-f0-9]{64}$")
 _PERMIT_V2_UTC_MICROSECOND_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$")
 
 
@@ -1266,271 +909,8 @@ PERMIT_V2_SLOT_V2_SPECS = {
 }
 
 
-def _verify_ed25519(pub_b64: str, signed_message: bytes, sig_b64: str) -> bool:
-    try:
-        pub_bytes = base64.b64decode(pub_b64.removeprefix("ed25519:"), validate=True)
-        sig_bytes = base64.b64decode(sig_b64.removeprefix("ed25519:"), validate=True)
-        pub_key = Ed25519PublicKey.from_public_bytes(pub_bytes)
-        pub_key.verify(sig_bytes, signed_message)
-        return True
-    except Exception:
-        return False
-
-
-def _digest_signature_problem(
-    holder: Mapping[str, Any],
-    *,
-    name: str,
-    digest: str,
-    public_key: str,
-    signature: Any,
-    signed_at: datetime | None = None,
-    old_message: bytes | None = None,
-) -> SignatureProblem | None:
-    """Check a signature over a digest for the document type the caller expects."""
-
-    return _signature_message.check_digest_signature(
-        holder,
-        name=name,
-        digest=digest,
-        public_key=public_key,
-        signature=signature,
-        verify=_verify_ed25519,
-        signed_at=signed_at,
-        old_message=old_message,
-    )
-
-
-def _public_key_fingerprint(pub_b64: str) -> str:
-    raw = base64.b64decode(pub_b64.removeprefix("ed25519:"))
-    return f"sha256:{hashlib.sha256(raw).hexdigest()[:32]}"
-
-
-def _parse_record_hash_timestamp(value: Any) -> datetime:
-    if isinstance(value, datetime):
-        return value
-    if not isinstance(value, str):
-        raise TypeError("created_at must be an ISO-8601 string")
-    text = value.strip()
-    if text.endswith("Z"):
-        text = text[:-1] + "+00:00"
-    return datetime.fromisoformat(text)
-
-
-def _compute_record_hash_v1(
-    *,
-    event_id: str,
-    event_type: str,
-    resource_type: str | None,
-    resource_id: str | None,
-    outcome: str | None,
-    severity: str,
-    created_at: Any,
-    prev_hash: str,
-    sequence_number: int,
-) -> str:
-    normalized_ts = _parse_record_hash_timestamp(created_at)
-    normalized_ts = normalized_ts.replace(tzinfo=None) if normalized_ts.tzinfo else normalized_ts
-    ts_str = normalized_ts.strftime("%Y-%m-%dT%H:%M:%S.%f")
-    parts = "|".join(
-        [
-            event_id,
-            event_type,
-            resource_type or "",
-            resource_id or "",
-            outcome or "",
-            severity,
-            ts_str,
-            prev_hash,
-            str(sequence_number),
-        ]
-    )
-    return hashlib.sha256(parts.encode("utf-8")).hexdigest()
-
-
-_RECORD_HASH_V2 = "v2"
-_RECORD_HASH_V2_TIMESTAMP = re.compile(
-    r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)?"
-)
-_LOWER_SHA256 = re.compile(r"[0-9a-f]{64}")
-
-
-def _chain_format_version(entry: Mapping[str, Any]) -> Any:
-    """The record-hash version an entry states. An entry that states none is v1."""
-    version = entry.get("chain_format_version")
-    return "v1" if version is None else version
-
-
-def _record_hash_v2_timestamp(value: Any) -> str:
-    text = value.strip() if isinstance(value, str) else ""
-    if _RECORD_HASH_V2_TIMESTAMP.fullmatch(text) is None:
-        raise ValueError(f"unreadable event time {value!r}")
-    parsed = _parse_record_hash_timestamp(text)
-    if parsed.tzinfo is not None:
-        parsed = parsed.astimezone(timezone.utc)
-    return parsed.strftime("%Y-%m-%dT%H:%M:%S.%f") + "Z"
-
-
-def _chain_format_marker(payload: Any) -> Any:
-    """What an event's payload says about its own record-hash version, or None."""
-    parent = payload.get("system_revision") if isinstance(payload, Mapping) else None
-    return parent.get("chain_format") if isinstance(parent, Mapping) else None
-
-
-def _compute_record_hash_v2(entry: Mapping[str, Any]) -> str:
-    """Recompute the v2 record hash, which covers an event's full contents.
-
-    The hash covers the selectors, the chain scope and two digests: one of the
-    payload, one of the other recorded columns. When the entry discloses the
-    whole payload, the payload must have the digest and must name this version,
-    project and Permit. Raises ``ValueError`` when the entry contradicts itself.
-    """
-    for name in ("payload_digest", "metadata_digest"):
-        value = entry.get(name)
-        if not isinstance(value, str) or _LOWER_SHA256.fullmatch(value) is None:
-            raise ValueError(f"{name} is missing or is not a SHA-256 digest")
-    complete = entry.get("payload_complete")
-    if not isinstance(complete, bool):
-        raise ValueError("payload_complete is missing or is not true or false")
-    occurred_at = _record_hash_v2_timestamp(entry.get("created_at") or entry.get("occurred_at"))
-    if (
-        entry.get("occurred_at") is not None
-        and _record_hash_v2_timestamp(entry["occurred_at"]) != occurred_at
-    ):
-        raise ValueError("created_at and occurred_at differ")
-    if complete:
-        payload = entry.get("payload_json")
-        if payload is None:
-            payload = entry.get("payload")
-        elif entry.get("payload") not in (None, payload):
-            raise ValueError("payload and payload_json differ")
-        digest = hashlib.sha256(_bundle_canonical_json_bytes(payload)).hexdigest()
-        if digest != entry["payload_digest"]:
-            raise ValueError("the payload does not match payload_digest")
-        marker = _chain_format_marker(payload)
-        if not isinstance(marker, Mapping) or marker.get("version") != _RECORD_HASH_V2:
-            raise ValueError("the payload does not name record hash version v2")
-        for name in ("project_id", "permit_id"):
-            if entry.get(name) is not None and entry[name] != marker.get(name):
-                raise ValueError(f"{name} differs from the one recorded in the payload")
-    material = {
-        "chain_format_version": _RECORD_HASH_V2,
-        "chain_scope": _required_str(entry, "chain_scope"),
-        "event_id": _required_str(entry, "event_id"),
-        "event_type": _required_str(entry, "event_type"),
-        "resource_type": _optional_str(entry, "resource_type"),
-        "resource_id": _optional_str(entry, "resource_id"),
-        "outcome": _optional_str(entry, "outcome"),
-        "severity": _required_str(entry, "severity"),
-        "occurred_at": occurred_at,
-        "prev_hash": _required_str(entry, "prev_hash"),
-        "sequence_number": _required_int(entry, "sequence_number"),
-        "payload_digest": entry["payload_digest"],
-        "metadata_digest": entry["metadata_digest"],
-    }
-    return hashlib.sha256(_bundle_canonical_json_bytes(material)).hexdigest()
-
-
-def _early_record_hash_v2_problem(entry: Mapping[str, Any]) -> str | None:
-    """Why a v2 entry with a verified hash has the shape v2 had before its release.
-
-    A released v2 event covers a random value and names its organization. Only a
-    whole payload can be judged: a part of one, or an erased one, shows neither.
-    """
-    if entry.get("payload_complete") is not True:
-        return None
-    payload = entry.get("payload_json")
-    marker = _chain_format_marker(entry.get("payload") if payload is None else payload)
-    nonce = marker.get("nonce")
-    if not isinstance(nonce, str) or _LOWER_SHA256.fullmatch(nonce) is None:
-        missing = "nonce"
-    elif "org_id" not in marker or not isinstance(marker["org_id"], (str, type(None))):
-        missing = "org_id"
-    else:
-        return None
-    return (
-        "this event has an early form of record hash v2, which Keel never released: "
-        f"its payload has no valid {missing} in system_revision.chain_format"
-    )
-
-
-def _refuse_restated_v1(entry: Mapping[str, Any]) -> None:
-    """An entry given as v1 must not carry a payload that names another version."""
-    for name in ("payload_json", "payload"):
-        marker = _chain_format_marker(entry.get(name))
-        if marker is not None and (
-            not isinstance(marker, Mapping) or marker.get("version") != "v1"
-        ):
-            raise ValueError("the entry is given as v1 but its payload names another version")
-
-
 _GENESIS_HASH = hashlib.sha256(b"keel-audit-chain-genesis-v1").hexdigest()
 DELEGATION_DENIED_CLAIM_NAME = "permit_chain.delegation_denied_correctly.v1"
-
-AUTHORITY_ENVELOPE_VERSION = "authority-envelope.v0"
-AUTHORITY_ENVELOPE_SET_FIELDS = (
-    "actions",
-    "tools",
-    "providers",
-    "models",
-    "data_classes",
-    "regions",
-)
-AUTHORITY_ENVELOPE_FIELDS = (*AUTHORITY_ENVELOPE_SET_FIELDS, "expires_at")
-
-
-class AuthorityEnvelopeError(ValueError):
-    """Raised when an authority envelope cannot be interpreted under v0."""
-
-
-class UnsupportedAuthorityEnvelopeVersion(AuthorityEnvelopeError):
-    """Raised when a caller asks for unsupported envelope semantics."""
-
-
-class AuthorityEnvelopeComparison:
-    __slots__ = ("allowed", "child", "details", "failed_fields", "parent")
-
-    def __init__(
-        self,
-        *,
-        allowed: bool,
-        failed_fields: tuple[str, ...],
-        parent: dict[str, Any],
-        child: dict[str, Any],
-        details: dict[str, Any],
-    ) -> None:
-        self.allowed = allowed
-        self.failed_fields = failed_fields
-        self.parent = parent
-        self.child = child
-        self.details = details
-
-
-def _canonical_json(value: Any) -> str:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-
-
-def _canonical_json_bytes(value: Any) -> bytes:
-    return _canonical_json(value).encode("utf-8")
-
-
-def _bundle_canonical_json_bytes(value: Any) -> bytes:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    ).encode("utf-8")
-
-
-def _is_self_attesting_bundle(value: Any) -> bool:
-    return (
-        isinstance(value, dict)
-        and value.get("schema_version") in SUPPORTED_SELF_ATTESTING_BUNDLE_SCHEMA_VERSIONS
-        and isinstance(value.get("body"), dict)
-        and isinstance(value.get("signature_envelope"), dict)
-    )
 
 
 def _artifact_ref_digest_for_body(value: Any) -> str:
@@ -2909,262 +2289,6 @@ def _adjudicate_budget_partition_ledger_v2(
     )
 
 
-def _compute_record_hash(
-    *,
-    event_id: str,
-    event_type: str,
-    resource_type: str | None,
-    resource_id: str | None,
-    outcome: str | None,
-    severity: str,
-    occurred_at: Any,
-    prev_hash: str,
-    sequence_number: int,
-) -> str:
-    return _compute_record_hash_v1(
-        event_id=event_id,
-        event_type=event_type,
-        resource_type=resource_type,
-        resource_id=resource_id,
-        outcome=outcome,
-        severity=severity,
-        created_at=occurred_at,
-        prev_hash=prev_hash,
-        sequence_number=sequence_number,
-    )
-
-
-def _event_payload(event: dict[str, Any]) -> dict[str, Any]:
-    payload = event.get("payload_json")
-    if payload is None:
-        payload = event.get("payload")
-    return payload if isinstance(payload, dict) else {}
-
-
-def _string_or_none(value: Any) -> str | None:
-    if value is None:
-        return None
-    return str(value)
-
-
-def _governance_event_integrity_material(event: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "event_id": event.get("event_id"),
-        "project_id": _string_or_none(event.get("project_id")),
-        "project_name": event.get("project_name"),
-        "request_id": event.get("request_id"),
-        "permit_id": _string_or_none(event.get("permit_id")),
-        "category": event.get("category"),
-        "event_type": event.get("event_type"),
-        "severity": event.get("severity"),
-        "payload_json": _event_payload(event),
-        "source_stage": event.get("source_stage"),
-        "lineage_type": event.get("lineage_type"),
-        "provider": event.get("provider"),
-        "model": event.get("model"),
-        "operation": event.get("operation"),
-        "decision": event.get("decision"),
-        "surface": event.get("surface"),
-        "trace_id": event.get("trace_id"),
-        "span_id": event.get("span_id"),
-        "occurred_at": event.get("occurred_at"),
-        "schema_version": event.get("schema_version"),
-        "actor_id": event.get("actor_id"),
-        "actor_type": event.get("actor_type"),
-        "outcome": event.get("outcome"),
-        "resource_type": event.get("resource_type"),
-        "resource_id": event.get("resource_id"),
-    }
-
-
-def _compute_governance_event_integrity_hash(event: dict[str, Any]) -> str:
-    return hashlib.sha256(
-        _canonical_json_bytes(_governance_event_integrity_material(event))
-    ).hexdigest()
-
-
-# Recipe v2 also hashes these two. Keel has done so since 2026-05-23.
-_INTEGRITY_DIGEST_V2_FIELDS = ("session_id", "caller_event_id")
-
-
-def _governance_event_integrity_material_v2(event: dict[str, Any]) -> dict[str, Any]:
-    material = _governance_event_integrity_material(event)
-    return {**material, **{name: event.get(name) for name in _INTEGRITY_DIGEST_V2_FIELDS}}
-
-
-def _compute_governance_event_integrity_hash_v2(event: dict[str, Any]) -> str:
-    return hashlib.sha256(
-        _canonical_json_bytes(_governance_event_integrity_material_v2(event))
-    ).hexdigest()
-
-
-_EVENT_INTEGRITY_HASHERS: dict[str, Callable[[dict[str, Any]], str]] = {
-    GOVERNANCE_EVENT_INTEGRITY_DIGEST_ID: _compute_governance_event_integrity_hash,
-    GOVERNANCE_EVENT_INTEGRITY_DIGEST_V2_ID: _compute_governance_event_integrity_hash_v2,
-}
-
-
-def _unstated_integrity_fields(event: dict[str, Any]) -> list[str]:
-    """Hashed fields this record leaves out. One stated as null is not left out."""
-    return [
-        name
-        for name in _governance_event_integrity_material_v2({})
-        if name not in event and not (name == "payload_json" and "payload" in event)
-    ]
-
-
-def _judge_event_integrity_hash(
-    event: dict[str, Any], stated: str, hashers: Mapping[str, Callable[[dict[str, Any]], str]]
-) -> tuple[str, str | None, str | None]:
-    """Compare a stored event hash with the recipes to check: status, detail, recipe."""
-    for recipe in reversed(_EVENT_INTEGRITY_HASHERS):
-        if recipe in hashers and hashers[recipe](event) == stated:
-            return "supported", None, recipe
-    for recipe, hasher in _EVENT_INTEGRITY_HASHERS.items():
-        if recipe not in hashers and hasher(event) == stated:
-            # The event is what Keel recorded. The evidence names the wrong recipe.
-            return "insufficient_evidence", "payload_integrity_recipe_mismatch", recipe
-    unstated = _unstated_integrity_fields(event)
-    if unstated and GOVERNANCE_EVENT_INTEGRITY_DIGEST_V2_ID in hashers:
-        return "insufficient_evidence", f"payload_integrity_fields:{','.join(unstated)}", None
-    return "disproved", "payload_integrity_mismatch", None
-
-
-def _compute_integrity_batch_hash(covered_events: list[dict[str, str]]) -> str:
-    return hashlib.sha256(_canonical_json_bytes(covered_events)).hexdigest()
-
-
-def _normalize_authority_envelope_version(version: str | None) -> str:
-    normalized = str(version or "").strip()
-    return normalized or AUTHORITY_ENVELOPE_VERSION
-
-
-def _ensure_supported_authority_envelope_version(version: str | None) -> str:
-    normalized = _normalize_authority_envelope_version(version)
-    if normalized != AUTHORITY_ENVELOPE_VERSION:
-        raise UnsupportedAuthorityEnvelopeVersion(
-            f"Unsupported authority envelope version: {normalized}"
-        )
-    return normalized
-
-
-def _plain_authority_mapping(value: Any) -> dict[str, Any]:
-    if value is None:
-        raise AuthorityEnvelopeError("authority_envelope is required")
-    if not isinstance(value, dict):
-        raise AuthorityEnvelopeError("authority_envelope must be an object")
-    return dict(value)
-
-
-def _canonical_authority_set(raw: Any, *, field: str) -> list[str]:
-    if raw is None:
-        return []
-    if not isinstance(raw, (list, tuple, set, frozenset)):
-        raise AuthorityEnvelopeError(f"{field} must be a list of strings")
-    values: set[str] = set()
-    for item in raw:
-        if not isinstance(item, str):
-            raise AuthorityEnvelopeError(f"{field} members must be strings")
-        values.add(item)
-    return sorted(values)
-
-
-def _parse_authority_datetime(raw: Any, *, field: str) -> datetime | None:
-    if raw is None:
-        return None
-    if isinstance(raw, datetime):
-        parsed = raw
-    elif isinstance(raw, str):
-        normalized = raw.strip()
-        if not normalized:
-            return None
-        try:
-            parsed = datetime.fromisoformat(normalized.replace("Z", "+00:00"))
-        except ValueError as exc:
-            raise AuthorityEnvelopeError(f"{field} must be an RFC 3339 timestamp") from exc
-    else:
-        raise AuthorityEnvelopeError(f"{field} must be an RFC 3339 timestamp")
-    if parsed.tzinfo is None:
-        raise AuthorityEnvelopeError(f"{field} must include a timezone offset")
-    return parsed.astimezone(timezone.utc)
-
-
-def _rfc3339_utc(value: datetime | None) -> str | None:
-    if value is None:
-        return None
-    if value.tzinfo is None:
-        raise AuthorityEnvelopeError("timestamp must include a timezone offset")
-    return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
-
-
-def canonical_authority_envelope(value: Any) -> dict[str, Any]:
-    raw = _plain_authority_mapping(value)
-    unknown_fields = sorted(set(raw) - set(AUTHORITY_ENVELOPE_FIELDS))
-    if unknown_fields:
-        raise AuthorityEnvelopeError(
-            "authority_envelope contains unsupported fields: " + ", ".join(unknown_fields)
-        )
-    canonical: dict[str, Any] = {
-        field: _canonical_authority_set(raw.get(field), field=field)
-        for field in AUTHORITY_ENVELOPE_SET_FIELDS
-    }
-    canonical["expires_at"] = _rfc3339_utc(
-        _parse_authority_datetime(raw.get("expires_at"), field="expires_at")
-    )
-    return canonical
-
-
-def compare_authority_envelopes(
-    *,
-    parent: Any,
-    child: Any,
-    version: str | None,
-) -> AuthorityEnvelopeComparison:
-    _ensure_supported_authority_envelope_version(version)
-    parent_canonical = canonical_authority_envelope(parent)
-    child_canonical = canonical_authority_envelope(child)
-
-    failed: list[str] = []
-    details: dict[str, Any] = {}
-    for field in AUTHORITY_ENVELOPE_SET_FIELDS:
-        parent_set = set(parent_canonical[field])
-        child_set = set(child_canonical[field])
-        extra = sorted(child_set - parent_set)
-        if extra:
-            failed.append(field)
-            details[field] = {
-                "extra_child_members": extra,
-                "parent": parent_canonical[field],
-                "child": child_canonical[field],
-            }
-
-    parent_expires = _parse_authority_datetime(parent_canonical["expires_at"], field="expires_at")
-    child_expires = _parse_authority_datetime(child_canonical["expires_at"], field="expires_at")
-    if parent_expires is None or child_expires is None:
-        if parent_expires != child_expires:
-            failed.append("expires_at")
-            details["expires_at"] = {
-                "parent": parent_canonical["expires_at"],
-                "child": child_canonical["expires_at"],
-                "violation": "missing_comparable_timestamp",
-            }
-    elif child_expires > parent_expires:
-        failed.append("expires_at")
-        details["expires_at"] = {
-            "parent": parent_canonical["expires_at"],
-            "child": child_canonical["expires_at"],
-            "violation": "child_expires_after_parent",
-        }
-
-    return AuthorityEnvelopeComparison(
-        allowed=not failed,
-        failed_fields=tuple(failed),
-        parent=parent_canonical,
-        child=child_canonical,
-        details=details,
-    )
-
-
 def _json_result(
     *,
     status: str,
@@ -3745,42 +2869,6 @@ def _adjudicate_delegation_denied_correctly(
         failed_fields=sorted(expected_failed),
         comparison_details=comparison.details,
     )
-
-
-def _compute_canonical_binding_hash(payload: dict[str, Any]) -> str:
-    return str(digest_or_no_canonical_form(_canonical_permit_binding_hash, payload))
-
-
-def _binding_key_id_from_public_key(public_key: str) -> str:
-    raw = base64.b64decode(public_key.removeprefix("ed25519:"))
-    return hashlib.sha256(raw).hexdigest()[:16]
-
-
-# ─── Key manifest loading ──────────────────────────────────────────
-
-
-def _parse_iso_or_none(value: Any) -> datetime | None:
-    """Parse an ISO-8601 timestamp. Returns None if missing or unparseable.
-
-    Accepts ``Z`` and ``+00:00`` suffixes; bare strings without an
-    explicit zone are assumed UTC. Used for both artifact signing times
-    (``signed_at`` / ``computed_at``) and manifest entry windows
-    (``valid_from`` / ``valid_to``).
-    """
-    if not isinstance(value, str):
-        return None
-    text = value.strip()
-    if not text:
-        return None
-    if text.endswith("Z"):
-        text = text[:-1] + "+00:00"
-    try:
-        dt = datetime.fromisoformat(text)
-    except ValueError:
-        return None
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt
 
 
 # Keel signed exports and checkpoints with this key from 2026-04-13, and began
@@ -4753,45 +3841,6 @@ def _key_manifest_source_for_args(args: argparse.Namespace) -> str | None:
     return getattr(args, "trust_root", None) or _pinned_key_manifest_source()
 
 
-class AmbiguousChainHeadsError(ValueError):
-    """Chain heads whose signed text can be read as other heads."""
-
-
-_CHAIN_SCOPE_RE = re.compile(r'[^\x00-\x20\x7f",{\[][^\x00-\x20\x7f",]{0,255}')
-_CHAIN_HEAD_HASH_RE = re.compile(r"(?:sha256:)?[0-9a-f]{64}")
-
-
-def _composite_hash(chain_heads: dict[str, dict[str, Any]]) -> str:
-    """Hash the heads as ``scope:sequence:record_hash`` lines.
-
-    The signed text has no escaping, so a line break inside a name or a hash,
-    or a further colon inside a hash, lets one text stand for different heads:
-    a scope could be folded into its neighbour and vanish under a valid
-    signature. Text that Keel signed as something else, such as a row of an
-    export, could be cut into a scope, number and hash the same way. Heads that
-    do not have the form of chain heads are refused. Keel never writes them.
-    """
-
-    parts: list[str] = []
-    for scope_key in sorted(chain_heads.keys()):
-        head = chain_heads[scope_key]
-        sequence, record_hash = head["sequence_number"], head["last_record_hash"]
-        if (
-            not _CHAIN_SCOPE_RE.fullmatch(scope_key)
-            or type(sequence) is not int
-            or sequence < 0
-            or not isinstance(record_hash, str)
-            or not _CHAIN_HEAD_HASH_RE.fullmatch(record_hash)
-        ):
-            raise AmbiguousChainHeadsError(
-                f"chain_heads[{scope_key!r}] has a form that can be read as other chain heads "
-                "or as another signed text"
-            )
-        parts.append(f"{scope_key}:{sequence}:{record_hash}")
-    combined = "\n".join(parts)
-    return f"sha256:{hashlib.sha256(combined.encode('utf-8')).hexdigest()}"
-
-
 # Keel signs exports, checkpoints, key lists and export envelopes the same way:
 # a bare "sha256:<hex>" string that does not say which one it is, today with
 # one key. Until the signed message carries a type, each reader refuses bytes
@@ -4828,14 +3877,6 @@ def _export_signed_as_other_type(export_data: bytes) -> str | None:
     return None
 
 
-# ─── Mode 1: export ────────────────────────────────────────────────
-
-
-def _walk_fail(code: str, message: str) -> int:
-    print(f"FAILED: {code}: {message}", file=sys.stderr)
-    return 1
-
-
 def _walk_structure_fail(message: str) -> int:
     print(f"FAILED: {message}", file=sys.stderr)
     return 1
@@ -4843,38 +3884,6 @@ def _walk_structure_fail(message: str) -> int:
 
 def _scope_label(chain_scope: Any) -> str:
     return "<none>" if chain_scope is None else str(chain_scope)
-
-
-def _entry_id(entry: dict[str, Any]) -> str:
-    event_id = entry.get("event_id")
-    return event_id if isinstance(event_id, str) and event_id else "<unknown>"
-
-
-def _required_str(entry: dict[str, Any], field: str) -> str:
-    value = entry.get(field)
-    if not isinstance(value, str) or value == "":
-        raise TypeError(f"{field} must be a non-empty string")
-    return value
-
-
-def _optional_str(entry: dict[str, Any], field: str) -> str | None:
-    value = entry.get(field)
-    if value is None or isinstance(value, str):
-        return value
-    raise TypeError(f"{field} must be a string or null")
-
-
-def _required_int(entry: dict[str, Any], field: str) -> int:
-    value = entry.get(field)
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise TypeError(f"{field} must be an integer")
-    return value
-
-
-def _optional_sequence_number(entry: dict[str, Any]) -> int | None:
-    if entry.get("sequence_number") is None:
-        return None
-    return _required_int(entry, "sequence_number")
 
 
 def _sequence_sort_key(entry: dict[str, Any]) -> tuple[bool, int]:
@@ -4945,75 +3954,6 @@ def _walk_duplicate_sequence_fail(
     return None
 
 
-def _decode_export_json_payload(export_data: bytes) -> bytes:
-    if export_data.startswith(b"\x1f\x8b"):
-        try:
-            return gzip.decompress(export_data)
-        except OSError as exc:
-            raise ValueError(f"gzip decompression failed: {exc}") from exc
-    return export_data
-
-
-def _export_json_ambiguity(export_data: bytes) -> str | None:
-    """Why a JSON or JSON Lines export payload cannot be read one way, or None."""
-    try:
-        text = _decode_export_json_payload(export_data).decode("utf-8")
-    except Exception:
-        return None
-    try:
-        strict_json.loads(text)
-        return None
-    except strict_json.AmbiguousJSONError as exc:
-        return str(exc)
-    except ValueError:
-        pass
-    for line in text.splitlines():
-        try:
-            if line.strip():
-                strict_json.loads(line)
-        except strict_json.AmbiguousJSONError as exc:
-            return str(exc)
-        except ValueError:
-            return None
-    return None
-
-
-def _load_export_json_document(export_data: bytes) -> Any:
-    decoded = _decode_export_json_payload(export_data).decode("utf-8")
-    try:
-        return strict_json.loads(decoded)
-    except json.JSONDecodeError as exc:
-        records: list[dict[str, Any]] = []
-        for line_number, line in enumerate(decoded.splitlines(), start=1):
-            if not line.strip():
-                continue
-            try:
-                record = strict_json.loads(line)
-            except json.JSONDecodeError as line_exc:
-                raise ValueError(
-                    f"JSONL line {line_number} is not valid JSON: {line_exc}"
-                ) from line_exc
-            if not isinstance(record, dict):
-                raise ValueError(f"JSONL line {line_number} must be a JSON object")
-            records.append(record)
-        if not records:
-            raise exc
-        project_id = next(
-            (
-                record.get("project_id")
-                for record in records
-                if isinstance(record.get("project_id"), str) and record.get("project_id")
-            ),
-            None,
-        )
-        return {
-            "schema": "keel.governance_events/v1",
-            "project_id": project_id,
-            "record_count": len(records),
-            "records": records,
-        }
-
-
 def _load_audit_export_bundle_for_optional_check(
     export_data: bytes,
     *,
@@ -5080,13 +4020,6 @@ def _entry_inline_permit_id(entry: dict[str, Any]) -> str | None:
         if isinstance(value, str) and value:
             return value
     return None
-
-
-def _entry_payload(entry: dict[str, Any]) -> dict[str, Any]:
-    payload = entry.get("payload_json")
-    if isinstance(payload, dict):
-        return payload
-    return {}
 
 
 def _flatten_chain_entries(
@@ -5916,31 +4849,6 @@ def _verify_closure_v2_signature(
             f"permit_id={permit_id} Ed25519 signature invalid ({trust_source})",
         )
     return True, trust_source
-
-
-def _permit_claim(
-    name: str,
-    *,
-    subject_type: str,
-    subject_id: str | None,
-    verdict: str,
-    reason_code: str | None,
-    message: str,
-    evidence: list[str] | None = None,
-    epistemic_state: dict[str, str] | None = None,
-) -> ClaimVerdict:
-    claim = _single_subject_claim(
-        name,
-        subject_type=subject_type,
-        subject_id=subject_id,
-        verdict=verdict,
-        reason_code=reason_code,
-        message=message,
-        evidence=evidence or ["export"],
-    )
-    if epistemic_state is None:
-        return claim
-    return replace(claim, epistemic_state=epistemic_state)
 
 
 def _authority_rfc8785_bytes(value: Any) -> bytes:
@@ -6875,16 +5783,6 @@ def _adjudicate_authority_revocation_temporal_v1(
         reason_code=AUTHORITY_REVOCATION_TEMPORAL_SUPPORTED_CODE,
         message="authority edge signatures predate signing-key revocation and compromise instants",
     )
-
-
-def _entry_payload_any(entry: dict[str, Any]) -> dict[str, Any]:
-    payload = entry.get("payload_json")
-    if isinstance(payload, dict):
-        return payload
-    payload = entry.get("payload")
-    if isinstance(payload, dict):
-        return payload
-    return {}
 
 
 def _root_status_event_from_payload(payload: dict[str, Any]) -> dict[str, Any] | None:
@@ -8133,59 +7031,6 @@ def _adjudicate_rail_settlement_reconciled_v1(
     )
 
 
-def _iter_export_entries(document: dict[str, Any]) -> list[dict[str, Any]]:
-    entries: list[dict[str, Any]] = []
-    bundle_entries = document.get("chain_entries")
-    if isinstance(bundle_entries, list):
-        entries.extend(entry for entry in bundle_entries if isinstance(entry, dict))
-    records = document.get("records")
-    if isinstance(records, list):
-        for record in records:
-            if not isinstance(record, dict):
-                continue
-            chain_entries = record.get("chain_entries")
-            if isinstance(chain_entries, list):
-                entries.extend(entry for entry in chain_entries if isinstance(entry, dict))
-            else:
-                entries.append(record)
-    return entries
-
-
-def _string_field(*values: Any) -> str | None:
-    for value in values:
-        if isinstance(value, str) and value:
-            return value
-    return None
-
-
-def _is_uuid_text(value: Any) -> bool:
-    if not isinstance(value, str):
-        return False
-    try:
-        uuid.UUID(value)
-    except (TypeError, ValueError):
-        return False
-    return True
-
-
-def _actor_id_has_pii_shape(value: Any) -> bool:
-    if not isinstance(value, str):
-        return False
-    text = value.strip()
-    if not text:
-        return False
-    return _EMAIL_RE.fullmatch(text) is not None or "@" in text or bool(re.search(r"\s", text))
-
-
-def _raw_ed25519_signature_b64(value: Any) -> bool:
-    if not isinstance(value, str) or value.startswith("ed25519:"):
-        return False
-    try:
-        return len(base64.b64decode(value, validate=True)) == 64
-    except Exception:
-        return False
-
-
 def _permit_v2_slot_claim(
     spec: PermitV2SlotSpec,
     *,
@@ -8312,15 +7157,6 @@ def _permit_v2_sha256_hex(value: Any) -> str | None:
     return text if _SHA256_HEX_RE.fullmatch(text) else None
 
 
-def _permit_v2_sha256_hexish(value: Any) -> str | None:
-    if not isinstance(value, str):
-        return None
-    text = value.strip().lower()
-    if text.startswith("sha256:"):
-        text = text.removeprefix("sha256:")
-    return text if _SHA256_HEX_RE.fullmatch(text) else None
-
-
 def _permit_v2_text(value: Any) -> str | None:
     if not isinstance(value, str):
         return None
@@ -8351,13 +7187,6 @@ def _permit_v2_public_key_b64(public_key: str) -> str | None:
 
 def _permit_v2_payload_hash(payload_bytes: bytes) -> str:
     return hashlib.sha256(payload_bytes).hexdigest()
-
-
-def _permit_v2_envelope_version(permit: dict[str, Any]) -> str | None:
-    value = permit.get("binding_version")
-    if isinstance(value, str) and value.strip():
-        return value.strip()
-    return None
 
 
 def _permit_v2_canonical_bytes(
@@ -11254,35 +10083,6 @@ def _recorded_dispatch_violation(
     return [replace(claim, required=False) for claim in found if claim.name not in present], None
 
 
-def _entry_permit_id(context: dict[str, Any]) -> str | None:
-    entry = context["entry"]
-    payload = _entry_payload(entry)
-    permit_id = payload.get("permit_id")
-    if isinstance(permit_id, str) and permit_id:
-        return permit_id
-    return context.get("record_permit_id")
-
-
-def _digest_value(value: Any) -> str | None:
-    if isinstance(value, str) and value.strip():
-        return value.strip()
-    return None
-
-
-def _digest_candidates(
-    contexts: list[dict[str, Any]],
-    *,
-    permit_id: str,
-    event_types: tuple[str, ...],
-) -> list[dict[str, Any]]:
-    accepted = set(event_types)
-    return [
-        context
-        for context in contexts
-        if _entry_permit_id(context) == permit_id and context["entry"].get("event_type") in accepted
-    ]
-
-
 def _verify_closure_digest_reference(
     *,
     closure_payload: dict[str, Any],
@@ -12867,18 +11667,6 @@ def _validate_manifest_payload(payload: dict[str, Any]) -> int:
     return len(keys)
 
 
-def _captured_check(callable_, *args, **kwargs) -> tuple[int | None, str, str]:
-    global _legacy_vanta_schema_warning_printed
-    stdout = io.StringIO()
-    stderr = io.StringIO()
-    shown = _legacy_vanta_schema_warning_printed
-    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-        result = callable_(*args, **kwargs)
-    # A once-only warning that went into the buffer has not been shown yet.
-    _legacy_vanta_schema_warning_printed = shown
-    return result, stdout.getvalue(), stderr.getvalue()
-
-
 def _failure_from_output(stdout: str, stderr: str) -> tuple[str, str]:
     text = f"{stderr}\n{stdout}"
     match = re.search(r"FAILED:\s+([A-Z][A-Z0-9_]+):\s*(.*)", text)
@@ -13267,7 +12055,6 @@ UNSIGNED_MANIFEST_MESSAGE = (
     "MANIFEST_SIGNATURE_MISSING: the manifest is unsigned. The export matches the hash "
     "in the manifest, but nothing shows that Keel produced either file"
 )
-EXIT_NOT_PROVEN = 2
 
 
 def _hold_back_unproven_success(report: VerificationReport) -> VerificationReport:
@@ -13463,7 +12250,6 @@ def _export_must_have_envelope(document: Any) -> bool:
 
 SCOPE_FAITHFULNESS_VERSION = "keel.export_scope_faithfulness.v1"
 SCOPE_STATE_SIDECAR_VERSION = "checkpoint_scope_state.v1"
-SCOPE_PREDICATE_VERSION = "keel.scope_predicate.v1"
 SCOPE_DECLARATION_VERSION = "keel.scope_declaration.v1"
 PRESENTATION_POLICY_VERSION = "keel.presentation_policy.v1"
 SCOPE_EMPTY_TREE_HASH = "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -13624,41 +12410,6 @@ def _export_scope_claim(
         message=message,
         evidence=evidence or ["export.scope_faithfulness"],
     )
-
-
-def _prefixed_sha256(data: bytes) -> str:
-    return f"sha256:{hashlib.sha256(data).hexdigest()}"
-
-
-def _hash_bytes(value: str) -> bytes:
-    text = value.removeprefix("sha256:")
-    return bytes.fromhex(text)
-
-
-def _is_hash(value: Any) -> bool:
-    return isinstance(value, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", value) is not None
-
-
-def _is_nonempty_str(value: Any) -> bool:
-    return isinstance(value, str) and bool(value)
-
-
-def _is_uuid_str(value: Any) -> bool:
-    if not isinstance(value, str):
-        return False
-    try:
-        uuid.UUID(value)
-    except ValueError:
-        return False
-    return True
-
-
-def _is_nonbool_int(value: Any) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
-
-
-def _exact_keys(value: Any, keys: set[str]) -> bool:
-    return isinstance(value, dict) and set(value.keys()) == keys
 
 
 def _load_bundled_semantic(relative_path: str) -> dict[str, Any]:
@@ -15829,13 +14580,6 @@ def _scope_export_declaration_present(export_data: bytes) -> bool:
         and isinstance(document.get("scope_faithfulness"), dict)
         and document["scope_faithfulness"].get("version") == SCOPE_FAITHFULNESS_VERSION
     )
-
-
-def _first_present(mapping: dict[str, Any], *keys: str) -> Any:
-    for key in keys:
-        if key in mapping:
-            return mapping[key]
-    return None
 
 
 def _normalize_scope_record(record: Any) -> Any:
@@ -19105,13 +17849,6 @@ def _core_permit_report(args, bundle, artifact):
     )
 
 
-def _json_or_none(data: bytes) -> Any:
-    try:
-        return _load_export_json_document(data)
-    except Exception:
-        return None
-
-
 def _chain_checks_requested(args: argparse.Namespace) -> bool:
     return bool(getattr(args, "walk_events", False) or getattr(args, "verify_closure", False))
 
@@ -21527,18 +20264,6 @@ def cmd_refresh_keys(args: argparse.Namespace) -> int:
     return 1
 
 
-def _warn_legacy_split_export() -> None:
-    global _LEGACY_SPLIT_EXPORT_WARNING_EMITTED
-    if _LEGACY_SPLIT_EXPORT_WARNING_EMITTED:
-        return
-    _LEGACY_SPLIT_EXPORT_WARNING_EMITTED = True
-    print(
-        "WARNING: legacy split-file export input is deprecated; "
-        "use a single keel.evidence_bundle/v1 file when available.",
-        file=sys.stderr,
-    )
-
-
 def _human_report_session(
     input_path: str | None,
     *,
@@ -22072,9 +20797,6 @@ TSA_TRUST_REVOCATION_NOTE = (
     "Release-pinned DigiCert and GlobalSign CRL snapshots are checked at the "
     "RFC 3161 genTime when the bundled TSA trust store validates the chain."
 )
-TSA_CHAIN_VALIDATED = "validated"
-TSA_CHAIN_NOT_VALIDATED = "not_validated"
-TSA_CHAIN_INVALID = "invalid"
 TSA_CHAIN_VALIDATION_VALUES = {
     TSA_CHAIN_VALIDATED,
     TSA_CHAIN_NOT_VALIDATED,
@@ -24131,9 +22853,6 @@ def _tsa_chain_undecided(receipt: Mapping[str, Any]) -> bool:
     return reason.startswith("not_validated_") or reason == "tsa_chain_validation_timeout"
 
 
-CHECKPOINT_TSA_CHAIN_FAILED = "CHECKPOINT_TSA_CHAIN_INVALID"
-
-
 def _fail_on_disproved_tsa_chain(result: VerifyResult) -> None:
     """A timestamp from an authority that does not check out fails the checkpoint."""
     if not result.ok:
@@ -25625,6 +24344,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     _check_key_source_flags(parser, args)
     return args.func(args)
+
+# Flags that the code in ``checks/`` changes while it runs. An imported copy would go
+# stale, so these are read from the file that owns them.
+_LIVE_FLAGS = {
+    "_LEGACY_SPLIT_EXPORT_WARNING_EMITTED": "artifact_ref",
+    "_legacy_artifact_ref_warning_printed": "artifact_ref",
+    "_legacy_vanta_schema_warning_printed": "artifact_ref",
+}
+_front_door.install(__name__, _LIVE_FLAGS)
 
 
 if __name__ == "__main__":
