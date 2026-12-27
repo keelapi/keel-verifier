@@ -16,6 +16,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
+from keel_verifier.checks import tsa
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BUNDLE_PATH = REPO_ROOT / "keel_verifier" / "data" / "tsa_trust" / "tsa_trust_bundle_v1.json"
 
@@ -304,11 +306,11 @@ def _refresh_workspace(ca: dict, tmp_path: Path, monkeypatch, fetched) -> dict:
     _seed_series(ca, _crl(ca, t0))
     bundle_path = ca["trust_dir"] / "tsa_trust_bundle_v1.json"
     bundle_path.write_text(json.dumps(ca["bundle"], indent=2, sort_keys=True) + "\n")
-    verifier_path = tmp_path / "verifier.py"
+    verifier_path = tmp_path / "tsa.py"
     verifier_path.write_text('TSA_TRUST_BUNDLE_V1_HASH = (\n    "sha256:old"\n)\n')
     monkeypatch.setattr(refresh, "TSA_TRUST", ca["trust_dir"])
     monkeypatch.setattr(refresh, "BUNDLE", bundle_path)
-    monkeypatch.setattr(refresh, "VERIFIER", verifier_path)
+    monkeypatch.setattr(refresh, "HASH_PIN", verifier_path)
     monkeypatch.setattr(refresh, "CANDIDATE_URLS", {"test/ca": ["http://crl.test/ca.crl"]})
     monkeypatch.setattr(
         refresh, "_fetch", lambda url: fetched.public_bytes(serialization.Encoding.DER)
@@ -376,3 +378,9 @@ def test_failed_import_leaves_no_snapshot_files_behind(
     assert refresh.import_crls([good, forged], dry_run=False) == 1
     assert _snapshot_files(ca) == []
     assert paths["bundle"].read_bytes() == before
+
+
+def test_the_refresh_script_updates_the_hash_the_verifier_reads() -> None:
+    source = refresh.HASH_PIN.read_text(encoding="utf-8")
+    assert source.count("TSA_TRUST_BUNDLE_V1_HASH = (") == 1
+    assert Path(tsa.__file__).resolve() == refresh.HASH_PIN

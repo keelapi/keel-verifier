@@ -10,6 +10,11 @@ LOAD_ORDER = (
     "signatures",
     "record_hash",
     "authority_envelope",
+    "key_trust",
+    "closures",
+    "allowlist",
     "artifact_ref",
     "claims",
+    "tsa",
+    "bundle",
 )
