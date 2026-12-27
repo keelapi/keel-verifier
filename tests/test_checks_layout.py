@@ -63,6 +63,7 @@ def test_packaged_files_are_found() -> None:
     assert constants.PACKAGE_ROOT == Path(keel_verifier.__file__).resolve().parent
     assert verifier.DEFAULT_TRUST_ROOT_PATH == constants.PACKAGE_ROOT / "data" / "trust_root.json"
     assert verifier.DEFAULT_TRUST_ROOT_PATH.is_file()
+    assert verifier.TSA_TRUST_BUNDLE_V1_PATH.is_file()
 
 
 def test_the_front_file_holds_the_same_objects() -> None:
@@ -72,3 +73,31 @@ def test_the_front_file_holds_the_same_objects() -> None:
         for node in tree.body:
             if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
                 assert getattr(verifier, node.name) is getattr(module, node.name), node.name
+
+
+# Files already over the limit, at the size they had when verifier.py was split. If one
+# has to grow, raise its number here and say why in the commit.
+LARGE_FILES = {
+    "authority_status": 1014,
+    "checkpoint": 1237,
+    "co_signature": 1126,
+    "export": 2377,
+    "export_report": 1021,
+    "key_trust": 1117,
+    "permit_decision": 1073,
+    "permit_report": 1188,
+    "permit_v2_slots": 1564,
+    "scope": 1998,
+    "tsa": 1290,
+    "workflow": 1224,
+}
+LIMIT = 1000
+
+
+def test_files_stay_small_enough_to_read() -> None:
+    folder = Path(checks.__file__).resolve().parent
+    for name in checks.LOAD_ORDER:
+        lines = len((folder / f"{name}.py").read_text(encoding="utf-8").splitlines())
+        allowed = LARGE_FILES.get(name, LIMIT)
+        assert lines <= allowed, f"checks/{name}.py has {lines} lines, over {allowed}"
+        assert lines > LIMIT or name not in LARGE_FILES, f"take {name} off LARGE_FILES"
