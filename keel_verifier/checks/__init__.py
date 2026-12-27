@@ -24,6 +24,11 @@ LOAD_ORDER = (
     "checkpoint",
     "chain_walk",
     "key_status",
+    "permit_decision",
+    "co_signature",
     "export_closures",
+    "revocation",
+    "permit_v2_slots",
+    "exact_and_review",
     "rail_settlement",
 )
