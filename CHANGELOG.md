@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Read refund checks (`keel.refund_outcome_check.v1`): Keel's signed records of what Stripe's record of one Keel-sent refund showed later, read through the customer's connector. They arrive as their own record kind, `refund_outcome_checks`, in a decision record pack. The verifier checks every signature, that each check belongs to this Permit, dispatch attempt and connector, that no check in the middle is missing, that the approved facts are the signed ones, and that each answer follows from the facts recorded in it. It reports "Record is intact" and "Answer recorded" on two lines: an intact record of a refund that doesn't match verifies, and exits 0, as a record. It does not show that Stripe said this, that the connector was honest, that no newer check exists or that the customer was paid.
+- **Release order:** this release must be out before keel-api serves refund checks. Verifier 3.53.0 reports the kind as unsupported and the pack as not fully verified; it never passes it.
+
 ## 3.53.0
 
 This release makes `VERIFIED` and exit code `0` stricter. Good evidence verifies as before. Entries marked **Verdict change** can turn an exit `0` into a `1` or `2`; the exit codes are listed in the README.

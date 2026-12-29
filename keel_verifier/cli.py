@@ -1770,7 +1770,10 @@ def _signed_outcome_suffix(artifact: dict) -> str:
 
 def _print_human(result: VerifyResult, export_path: str, stream) -> None:
     if result.artifact.get("kind") == "decision_record_pack":
-        status = ("verified" if result.ok
+        refund_checks = (result.artifact.get("counts") or {}).get("refund_checks")
+        # A pack that holds refund checks never ends in one "verified": its answers may say "doesn't match".
+        status = ("records intact; read the refund answers below" if result.ok and refund_checks
+                  else "verified" if result.ok
                   else "not fully verified" if result.artifact.get("integrity_verified") else "failed")
         print(f"Decision record pack: {status}", file=stream)
         if result.error:
@@ -1788,6 +1791,13 @@ def _print_human(result: VerifyResult, export_path: str, stream) -> None:
                   f"{offline.get('invalid', 0)} invalid; {offline.get('positions_without_observation', 0)} accepted "
                   "actions without an observation)", file=stream)
             print(f"Unsupported: {counts['unsupported']['records']} records", file=stream)
+            if refund_checks:
+                from .refund_checks import ANSWER_LABELS
+
+                answers = ", ".join(f"{count} {ANSWER_LABELS[answer]}" for answer, count in refund_checks["answers"].items())
+                print(f"Refund checks: {refund_checks['records']} ({refund_checks['intact']} with an intact record, "
+                      f"{refund_checks['invalid']} invalid). Answers recorded: {answers or 'none'}. An intact record "
+                      "is not a matching refund.", file=stream)
         stated = result.artifact.get("revocation")
         if stated:
             print(f"Revoked after the decision: {stated['revoked']} ({stated['not_revoked']} not revoked, "
@@ -1795,6 +1805,14 @@ def _print_human(result: VerifyResult, export_path: str, stream) -> None:
         for record in result.artifact.get("records", []):
             mode = f", {record['mode']}" if record.get("mode") else ""
             print(f"  {record['id']} ({record['coverage']}{mode})", file=stream)
+            check = record.get("refund_check")
+            if check:
+                print(f"    Record is intact: {'yes' if check['record_intact'] else 'NO. ' + check['error']}", file=stream)
+                if check["record_intact"]:
+                    why = f" ({', '.join(check['reasons'])})" if check["reasons"] else ""
+                    print(f"    Answer recorded: {check['answer_label']}{why}, provider read at "
+                          f"{check['read_at'] or 'no time: not read'}, through the customer's connector", file=stream)
+                    print(f"    Not checked: {', '.join(check['not_checked'])}", file=stream)
             revocation = record.get("revocation") or {}
             if revocation.get("status") == "revoked":
                 print(f"    REVOKED at {revocation['revoked_at']} (reason: {revocation['reason_code']})", file=stream)
