@@ -1770,9 +1770,9 @@ def _signed_outcome_suffix(artifact: dict) -> str:
 
 def _print_human(result: VerifyResult, export_path: str, stream) -> None:
     if result.artifact.get("kind") == "decision_record_pack":
-        refund_checks = (result.artifact.get("counts") or {}).get("refund_checks")
-        # A pack that holds refund checks never ends in one "verified": its answers may say "doesn't match".
-        status = ("records intact; read the refund answers below" if result.ok and refund_checks
+        outcome_checks = (result.artifact.get("counts") or {}).get("outcome_checks")
+        # A pack that holds outcome checks never ends in one "verified": its answers may say "doesn't match".
+        status = ("records intact; read the outcome answers below" if result.ok and outcome_checks
                   else "verified" if result.ok
                   else "not fully verified" if result.artifact.get("integrity_verified") else "failed")
         print(f"Decision record pack: {status}", file=stream)
@@ -1791,13 +1791,13 @@ def _print_human(result: VerifyResult, export_path: str, stream) -> None:
                   f"{offline.get('invalid', 0)} invalid; {offline.get('positions_without_observation', 0)} accepted "
                   "actions without an observation)", file=stream)
             print(f"Unsupported: {counts['unsupported']['records']} records", file=stream)
-            if refund_checks:
-                from .refund_checks import ANSWER_LABELS
+            if outcome_checks:
+                from .outcome_checks import ANSWER_LABELS
 
-                answers = ", ".join(f"{count} {ANSWER_LABELS[answer]}" for answer, count in refund_checks["answers"].items())
-                print(f"Refund checks: {refund_checks['records']} ({refund_checks['intact']} with an intact record, "
-                      f"{refund_checks['invalid']} invalid). Answers recorded: {answers or 'none'}. An intact record "
-                      "is not a matching refund.", file=stream)
+                answers = ", ".join(f"{count} {ANSWER_LABELS[answer]}" for answer, count in outcome_checks["answers"].items())
+                print(f"Outcome checks: {outcome_checks['records']} ({outcome_checks['intact']} with an intact record, "
+                      f"{outcome_checks['unsupported']} unsupported, {outcome_checks['invalid']} invalid). Answers recorded: {answers or 'none'}. An intact record "
+                      "is not a matching outcome.", file=stream)
         stated = result.artifact.get("revocation")
         if stated:
             print(f"Revoked after the decision: {stated['revoked']} ({stated['not_revoked']} not revoked, "
@@ -1805,7 +1805,7 @@ def _print_human(result: VerifyResult, export_path: str, stream) -> None:
         for record in result.artifact.get("records", []):
             mode = f", {record['mode']}" if record.get("mode") else ""
             print(f"  {record['id']} ({record['coverage']}{mode})", file=stream)
-            check = record.get("refund_check")
+            check = record.get("outcome_check")
             if check:
                 print(f"    Record is intact: {'yes' if check['record_intact'] else 'NO. ' + check['error']}", file=stream)
                 if check["record_intact"]:
