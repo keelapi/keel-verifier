@@ -9,7 +9,7 @@ from typing import Any
 
 import rfc8785
 
-from keel_verifier import outcome_checks, standing_approval
+from keel_verifier import outcome_checks, outcome_windows, standing_approval
 from keel_verifier.verifier import (
     PERMIT_BINDING_SIGNING_PURPOSE,
     VerifyResult,
@@ -638,7 +638,9 @@ def _verify_records(record, public_key, artifact, authority_keys):
             signed_observations += verified is True
             continue
         if mode == "later_check":
-            coverage, summary = outcome_checks.verify_checks(
+            of_a_window = entry.get("subject_type") == outcome_windows.SUBJECT_WINDOW
+            verify = outcome_windows.verify_window_check if of_a_window else outcome_checks.verify_checks
+            coverage, summary = verify(
                 entry, project_id=record["project_id"], key_for=key_for, verify_decision=verify_decision,
                 signed=_signed, times=_parse_iso_or_none,
             )
@@ -651,10 +653,12 @@ def _verify_records(record, public_key, artifact, authority_keys):
             if intact:
                 result["answers"]["tamper_evidence"] = _answer(
                     True, "Keel signed every check, and each answer follows from the facts recorded in it.")
+                relayed = ("a list read through " + summary["read_through"] if of_a_window
+                           else "the provider's record through the customer's connector")
                 # Never "verified": the record is intact, and what it says is reported beside it.
                 result["answers"]["outcome"] = _answer(
-                    False, f"Answer recorded: {summary['answer_label']}. Keel relayed the provider's record through "
-                    "the customer's connector; this does not show that the provider said it.", summary)
+                    False, f"Answer recorded: {summary['answer_label']}. Keel relayed {relayed}; "
+                    "this does not show that the provider said it.", summary)
             continue
         if mode is None or mode == "offline":
             if mode == "offline":

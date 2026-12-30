@@ -1792,9 +1792,10 @@ def _print_human(result: VerifyResult, export_path: str, stream) -> None:
                   "actions without an observation)", file=stream)
             print(f"Unsupported: {counts['unsupported']['records']} records", file=stream)
             if outcome_checks:
-                from .outcome_checks import ANSWER_LABELS
+                from . import outcome_checks as one, outcome_windows as many
 
-                answers = ", ".join(f"{count} {ANSWER_LABELS[answer]}" for answer, count in outcome_checks["answers"].items())
+                labels = {**many.ANSWER_LABELS, **one.ANSWER_LABELS}
+                answers = ", ".join(f"{count} {labels[answer]}" for answer, count in outcome_checks["answers"].items())
                 print(f"Outcome checks: {outcome_checks['records']} ({outcome_checks['intact']} with an intact record, "
                       f"{outcome_checks['unsupported']} unsupported, {outcome_checks['invalid']} invalid). Answers recorded: {answers or 'none'}. An intact record "
                       "is not a matching outcome.", file=stream)
@@ -1808,7 +1809,18 @@ def _print_human(result: VerifyResult, export_path: str, stream) -> None:
             check = record.get("outcome_check")
             if check:
                 print(f"    Record is intact: {'yes' if check['record_intact'] else 'NO. ' + check['error']}", file=stream)
-                if check["record_intact"]:
+                if check["record_intact"] and check.get("subject") == "system_window":
+                    why = f" ({', '.join(check['reasons'])})" if check["reasons"] else ""
+                    print(f"    Answer recorded: {check['answer_label']}{why}", file=stream)
+                    if check["window"]:
+                        window, counts = check["window"], check["counts"]
+                        print(f"    {check['system']}, {window['from']} to {window['to']}, list "
+                              f"{'complete' if window['complete'] else 'NOT complete'}, read through "
+                              f"{check['read_through']}: "
+                              + (", ".join(f"{count} {name}" for name, count in counts.items() if count) or "no entries"),
+                              file=stream)
+                    print(f"    Only Keel's word: {'; '.join(check['only_keels_word'])}", file=stream)
+                elif check["record_intact"]:
                     why = f" ({', '.join(check['reasons'])})" if check["reasons"] else ""
                     print(f"    Answer recorded: {check['answer_label']}{why}, provider read at "
                           f"{check['read_at'] or 'no time: not read'}, through the customer's connector", file=stream)
