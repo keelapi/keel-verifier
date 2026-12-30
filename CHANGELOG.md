@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.54.0
 
 Internal reorganisation. The checks, messages, exit codes and output fields are the same as in 3.53.0.
 
