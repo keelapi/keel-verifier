@@ -42,7 +42,7 @@ def _record(decision, items, **window):
         "kind": "keel.outcome_check.v1", "key_id": payload["binding_key_id"], "project_id": payload["project_id"],
         "subject": {
             "type": "system_window", "id": "sha256:" + hashlib.sha256(rfc8785.dumps(subject)).hexdigest(),
-            "system": "github", "scope": scope, "scope_decision_digest": "sha256:" + decision["binding_canonical_hash"],
+            "system": "github", "scope": scope, "scope_from": "signed_permit", "scope_name": None, "scope_decision_digest": "sha256:" + decision["binding_canonical_hash"],
             "scope_permit_id": payload["permit_id"],
         },
         "semantic_id": None, "fact_profile": None,
@@ -66,6 +66,18 @@ def _record(decision, items, **window):
         },
         "does_not_establish": list(LISTED["does_not_establish"]),
     }
+    return _answered(record)
+
+
+def _by_name(record, **subject):
+    """The same record, as if an admin had named the place and no Permit had."""
+
+    named = LISTED["named_scope"]
+    record["subject"].update(scope_from="named_by_admin", scope_decision_digest=None, scope_permit_id=None,
+                             scope_name=_commit("5"))
+    record["subject"].update(subject)
+    record["lookup"].update(by=named["by"], id=record["subject"]["scope"])
+    record["does_not_establish"] = LISTED["does_not_establish"] + named["does_not_establish"]
     return _answered(record)
 
 
@@ -151,7 +163,55 @@ def test_a_check_that_read_nothing_verifies(sent):
     assert result.ok and entry["outcome_check"]["answer_recorded"] == "cannot_be_checked"
 
 
+def test_a_named_scope_is_reported_apart_and_an_empty_list_never_passes(sent):
+    decision, attempt = sent
+    covered = _item(matched=_matched(decision, attempt, "reference"))
+    finding = _item("2", result="no_permit_found", pull_request=7)
+    for items, decisions, attempts, answer, reasons in (
+        ([finding], [], [], "some_have_no_permit", ["no_permit_found"]),
+        ([covered], [decision], [attempt], "all_have_permits", []),
+        ([], [], [], "not_finished", ["nothing_listed"]),
+    ):
+        result, entry = _verify(_entry(_by_name(_record(decision, items)), *decisions, attempts=attempts))
+        check = entry["outcome_check"]
+        assert result.ok and (check["answer_recorded"], check["reasons"]) == (answer, reasons), check
+        assert check["scope_from"] == "named_by_admin" and "not stated by any signed Permit" in check["scope_source"]
+        assert "that this place is a test one" in check["only_keels_word"]
+    passes = _by_name(_record(decision, []))
+    passes.update(answer="all_have_permits", reasons=[])
+    assert not _verify(_entry(passes))[0].ok
+    signed = _verify(_entry(_record(decision, [covered]), decision, attempts=[attempt]))[1]["outcome_check"]
+    assert signed["scope_source"] == "stated by a signed Permit"
+
+
+def test_a_named_scope_cannot_borrow_from_signed_evidence(sent):
+    decision, _ = sent
+    items = [_item("2", result="no_permit_found", pull_request=7)]
+    payload = decision["canonical_payload"]
+    for change in ({"scope_from": "signed_permit"}, {"scope_permit_id": payload["permit_id"]}, {"scope_name": None},
+                   {"scope_name": "keelapi/shop"}, {"scope_decision_digest": "sha256:" + decision["binding_canonical_hash"]}):
+        assert not _verify(_entry(_by_name(_record(decision, items), **change), decision))[0].ok, change
+    record = _by_name(_record(decision, items))
+    for change in ({"approved_environment": "provider_live"}, {"does_not_establish": LISTED["does_not_establish"]}):
+        assert not _verify(_entry({**deepcopy(record), **change}))[0].ok, change
+    result, entry = _verify(_entry(_by_name(_record(decision, items), scope_from="agent"), decision))
+    assert not result.ok and entry["coverage"] == "unsupported"
+
+
+def test_a_name_that_was_never_resolved_has_no_scope(sent):
+    decision, _ = sent
+    for scope, ok in ((None, True), (_commit("a"), False)):
+        record = _record(decision, [], complete=False, pages_read=0, settled_until=None, history_starts_at=None)
+        subject = {"list": LISTED["id"], "reader_id": SERVER, "scope": scope}
+        record["read"] = {"result": "not_found", "complete": False, "read_at": None, "environment": None, "account": None}
+        record = _by_name(record, scope=scope, id="sha256:" + hashlib.sha256(rfc8785.dumps(subject)).hexdigest())
+        assert _verify(_entry(record))[0].ok is ok
+
+
 CHANGES = [
+    (("subject", "scope_from"), "agent", "unsupported"),
+    (("subject", "scope_from"), "named_by_admin", "invalid"),
+    (("subject", "scope_name"), _commit("5"), "invalid"),
     (("kind",), "keel.outcome_check.v2", "unsupported"),
     (("rules_version",), "keel.outcome_window_rules.v2", "unsupported"),
     (("subject", "type"), "job", "unsupported"),

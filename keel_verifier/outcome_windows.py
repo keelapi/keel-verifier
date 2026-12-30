@@ -7,7 +7,8 @@ refusals and sends it held.
 As with checks of one action, two things are reported apart: that the record is intact,
 and the answer it recorded. This file recomputes everything the pack lets it recompute:
 
-* the scope and the environment come from a signed Permit;
+* the scope and the environment come from a signed Permit, or the record says that an
+  admin named the scope, and then nothing signed states either;
 * every named Permit, approval, rejection and attempt verifies, holds the facts the
   entry shows, and fits the entry's time;
 * no send and no single use is given to two entries;
@@ -87,7 +88,13 @@ RESULTS: dict[str, frozenset[str]] = {
 _NEED_A_REASON = {DIFFERENT, POSSIBLE, WAITING}
 FINDINGS = (REFUSED, NO_PERMIT)
 BLOCKERS = frozenset({"reader_has_no_secret"})
-_SUBJECT_FIELDS = {"type", "id", "system", "scope", "scope_decision_digest", "scope_permit_id"}
+#: Who said which place to list, and what a reader is told about it.
+SIGNED_PERMIT, NAMED_BY_ADMIN = "signed_permit", "named_by_admin"
+SCOPE_SOURCES = {
+    SIGNED_PERMIT: "stated by a signed Permit",
+    NAMED_BY_ADMIN: "named by a project admin, not stated by any signed Permit",
+}
+_SUBJECT_FIELDS = {"type", "id", "system", "scope", "scope_from", "scope_decision_digest", "scope_permit_id", "scope_name"}
 _WINDOW_FIELDS = {
     "from", "to", "complete", "settled_until", "history_starts_at", "pages_read", "stopped_by", "limits",
     "permits_compared", "used_outside_window", "earlier_uses_read", "earlier_uses_unclear", "sent_but_not_listed",
@@ -157,6 +164,9 @@ def answer_of(record: dict[str, Any], listed: dict[str, Any], times: Any) -> tup
         reasons.append("not_settled")
     if record["source"]["class"] != SEPARATE_READER:
         reasons.append("reader_is_not_separate")
+    if record["subject"]["scope_from"] == NAMED_BY_ADMIN and not record["members"]["items"]:
+        # An empty list of a mistyped place looks the same as one of the right place.
+        reasons.append("nothing_listed")
     if window["sent_but_not_listed"]:
         reasons.append("sent_actions_not_in_list")
     # A Permit an entry relies on may already have been used for another one.
@@ -175,6 +185,9 @@ def _check_shape(record: dict[str, Any], listed: dict[str, Any], times: Any) -> 
 
     source, read, window, members = (record[name] for name in ("source", "read", "window", "members"))
     blocked, was_read = record["blocker"] is not None, read["result"] == "read"
+    if record["subject"].get("scope_from") not in SCOPE_SOURCES:
+        raise Unsupported("a way to choose what to list that this version does not know")
+    named = listed["named_scope"] if record["subject"]["scope_from"] == NAMED_BY_ADMIN else None
     _need(set(record) == _FIELDS and set(record["subject"]) == _SUBJECT_FIELDS, "has other fields than this record kind")
     _need(set(source) == {"class", "reader_id", "tool"} and source["tool"] == LIST_TOOL, "names no list reader")
     if source["class"] not in SOURCE_CLASSES:
@@ -183,9 +196,10 @@ def _check_shape(record: dict[str, Any], listed: dict[str, Any], times: Any) -> 
         raise Unsupported("a reason this version does not know")
     _need(
         record["semantic_id"] is None and record["fact_profile"] is None and record["facts"] == []
-        and record["already_linked"] is False and record["does_not_establish"] == listed["does_not_establish"]
+        and record["already_linked"] is False and record["does_not_establish"]
+        == listed["does_not_establish"] + (named["does_not_establish"] if named else [])
         and record["subject"]["system"] == listed["system"]
-        and _identical(record["lookup"], {"kind": listed["lookup"]["kind"], "by": listed["lookup"]["by"],
+        and _identical(record["lookup"], {"kind": listed["lookup"]["kind"], "by": (named or listed["lookup"])["by"],
                                           "id": record["subject"]["scope"]})
         and type(record["check_sequence"]) is int and record["check_sequence"] >= 1
         and (record["previous_check_digest"] is None) == (record["check_sequence"] == 1),
@@ -409,6 +423,38 @@ def _check_uses(record: dict[str, Any], evidence: _Evidence) -> None:
             _need(used >= uses, "calls a Permit used that was not")
 
 
+def _check_scope(record: dict[str, Any], listed: dict[str, Any], outcome: dict[str, Any], evidence: _Evidence) -> None:
+    """Where the scope and the environment come from, and that the record does not say more than that."""
+
+    subject, fact = record["subject"], listed["scope_fact"]
+    if subject["scope_from"] == NAMED_BY_ADMIN:
+        rule = listed["named_scope"]
+        _need(
+            rule is not None and subject["scope_decision_digest"] is None and subject["scope_permit_id"] is None
+            and _commitment(subject["scope_name"]) and record["blocker"] is None
+            and record["approved_environment"] in rule["environment"].values(),
+            "says an admin named its scope and contradicts that",
+        )
+        # The reader says which place a name is. Without an answer there is no scope.
+        _need(_commitment(subject["scope"]) if record["read"]["result"] == "read" else subject["scope"] is None,
+              "states a scope that no reader gave")
+        return
+    named = evidence.decisions.get(subject["scope_permit_id"])
+    _need(named is not None and subject["scope_name"] is None
+          and subject["scope_decision_digest"] == "sha256:" + named["binding_canonical_hash"],
+          "names no signed Permit for its scope")
+    facts = _signed_facts(named)
+    exact = _facts_of(outcome, facts)
+    _need(
+        exact is not None and facts.get("fact_profile_id") in outcome["fact_profiles"]
+        and (named["canonical_payload"].get("exact_action") or {}).get("tool") in outcome["tools"]
+        and record["approved_environment"] == facts.get("provider_environment")
+        and record["approved_environment"] in listed["environment"]["allowed"]
+        and _identical(subject["scope"], exact[fact] if fact is not None else None),
+        "states another scope or environment than its Permit does",
+    )
+
+
 def verify_window_check(
     entry: dict[str, Any], *, project_id: str, key_for: Any, verify_decision: Any, signed: Any, times: Any,
 ) -> tuple[str, dict[str, Any]]:
@@ -443,19 +489,7 @@ def verify_window_check(
         _need(type(length) is int and length >= record["check_sequence"], "has a place its chain does not have")
         _need(record["project_id"] == project_id and subject["id"] == entry.get("id"), "belongs to another project or list")
         evidence = _Evidence(entry, listed, outcome, verify_decision, times)
-        named = evidence.decisions.get(subject["scope_permit_id"])
-        _need(named is not None and subject["scope_decision_digest"] == "sha256:" + named["binding_canonical_hash"],
-              "names no signed Permit for its scope")
-        facts = _signed_facts(named)
-        exact, scope = _facts_of(outcome, facts), listed["scope_fact"]
-        _need(
-            exact is not None and facts.get("fact_profile_id") in outcome["fact_profiles"]
-            and (named["canonical_payload"].get("exact_action") or {}).get("tool") in outcome["tools"]
-            and record["approved_environment"] == facts.get("provider_environment")
-            and record["approved_environment"] in listed["environment"]["allowed"]
-            and _identical(subject["scope"], exact[scope] if scope is not None else None),
-            "states another scope or environment than its Permit does",
-        )
+        _check_scope(record, listed, outcome, evidence)
         _need(subject["id"] == _digest({"list": listed["id"], "reader_id": record["source"]["reader_id"],
                                         "scope": subject["scope"]}), "has another subject than its list, reader and scope")
         if record["read"]["result"] == "read":
@@ -474,12 +508,14 @@ def verify_window_check(
         return failed(f"The check {exc}." if exc.args else "The check is not one this verifier can read.")
     except (ArithmeticError, AttributeError, KeyError, TypeError):
         return failed("The check is not one this verifier can read.")
+    by_name = subject["scope_from"] == NAMED_BY_ADMIN
     window, separate = record["window"], record["source"]["class"] == SEPARATE_READER
     summary.update(
         record_intact=True, checks=1, answer_recorded=record["answer"], answer_label=ANSWER_LABELS[record["answer"]],
         reasons=record["reasons"], system=listed["system"], list=dict(record["outcome_profile"]),
         window={name: window[name] for name in ("from", "to", "complete", "settled_until")} if window else None,
         counts=dict(record["members"]["counts"]) if record["members"] else None,
+        scope_from=subject["scope_from"], scope_source=SCOPE_SOURCES[subject["scope_from"]],
         read_through="a reader Keel registered as separate" if separate else "a connection that is not separate",
         read_at=record["read"]["read_at"], recorded_at=record["recorded_at"],
         place={"check": record["check_sequence"], "of": length},
@@ -488,6 +524,7 @@ def verify_window_check(
             "that the reader's list was true and whole", "that the reader was separate from what it lists",
             "that Keel held no Permit for an entry reported as having none",
             "how often a Permit was used outside this window, and whether every earlier use was found",
+            *(["that the reader listed the place the admin named", "that this place is a test one"] if by_name else []),
         ],
     )
     return "signed", summary

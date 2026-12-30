@@ -1812,6 +1812,7 @@ def _print_human(result: VerifyResult, export_path: str, stream) -> None:
                 if check["record_intact"] and check.get("subject") == "system_window":
                     why = f" ({', '.join(check['reasons'])})" if check["reasons"] else ""
                     print(f"    Answer recorded: {check['answer_label']}{why}", file=stream)
+                    print(f"    What to list was {check['scope_source']}.", file=stream)
                     if check["window"]:
                         window, counts = check["window"], check["counts"]
                         print(f"    {check['system']}, {window['from']} to {window['to']}, list "
