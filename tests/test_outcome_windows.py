@@ -208,6 +208,73 @@ def test_a_name_that_was_never_resolved_has_no_scope(sent):
         assert _verify(_entry(record))[0].ok is ok
 
 
+SCHEDULED = {"by": "schedule", "schedule_id": "20000000-0000-4000-8000-000000000001"}
+REQUESTED = {"by": "admin_request", "schedule_id": None}
+
+
+def _again(decision, items, first, **subject):
+    """A repeat check of the place that ``first``, a signed check, found by name."""
+
+    record = _record(decision, items)
+    record.update(requested_at="2026-11-14T00:00:00Z", received_at="2026-11-14T00:00:02Z",
+                  recorded_at="2026-11-14T00:00:03Z", started_by=dict(SCHEDULED))
+    record["read"]["read_at"] = "2026-11-14T00:00:01Z"
+    record["subject"].update(scope_from="earlier_named_check", scope_decision_digest=None, scope_permit_id=None,
+                             scope_check_digest=first["digest"], **subject)
+    record["does_not_establish"] = LISTED["does_not_establish"] + LISTED["named_scope"]["does_not_establish"]
+    return _answered(record)
+
+
+def test_a_repeat_check_of_a_named_place_needs_the_signed_check_that_found_it(sent):
+    decision, _ = sent
+    finding = _item("2", result="no_permit_found", pull_request=7)
+    first = _sign_record(_by_name(_record(decision, [finding])))[0]
+    for items, answer in (([finding], "some_have_no_permit"), ([], "not_finished")):
+        entry = {**_entry(_again(decision, items, first)), "scope_check": first}
+        result, checked = _verify(entry)
+        check = checked["outcome_check"]
+        assert result.ok and check["answer_recorded"] == answer, check
+        assert check["scope_from"] == "earlier_named_check" and check["started_by"] == "schedule"
+        assert "not stated by any signed Permit" in check["scope_source"]
+        assert "that this place is a test one" in check["only_keels_word"]
+    record = _again(decision, [finding], first)
+    good = {**_entry(record), "scope_check": first}
+    altered = deepcopy(first)
+    altered["record"]["answer"] = "all_have_permits"
+    by_permit = _sign_record(_record(decision, [], ))[0]
+    elsewhere = _sign_record(_by_name(_record(decision, [finding]), scope=_commit("c")))[0]
+    late = _by_name(_record(decision, [finding]))
+    late.update(requested_at="2026-11-14T01:00:00Z", received_at="2026-11-14T01:00:01Z", recorded_at="2026-11-14T01:00:02Z")
+    for other in (None, altered, by_permit, elsewhere, _sign_record(late)[0], {}, "x"):
+        assert not _verify({**good, "scope_check": other})[0].ok, other
+        if isinstance(other, dict) and "digest" in other:
+            assert not _verify({**_entry(_again(decision, [finding], other)), "scope_check": other})[0].ok
+    for started_by in (REQUESTED, None):
+        changed = deepcopy(record)
+        changed["started_by"] = started_by
+        if started_by is None:
+            del changed["started_by"]
+        assert not _verify({**_entry(changed), "scope_check": first})[0].ok
+
+
+@pytest.mark.parametrize(("stated", "told"), [
+    (REQUESTED, "admin_request"), (SCHEDULED, "schedule"), (None, "not_stated"),
+    ({"by": "agent", "schedule_id": None}, "unsupported"),
+    ({"by": "schedule", "schedule_id": None}, "invalid"), ({"by": "schedule", "schedule_id": "42"}, "invalid"),
+    ({**SCHEDULED, "by": "admin_request"}, "invalid"), ({"by": "schedule"}, "invalid"), ("schedule", "invalid"),
+])
+def test_who_started_a_window_check_is_checked_and_said(sent, stated, told):
+    decision, attempt = sent
+    record = _record(decision, [_item(matched=_matched(decision, attempt, "reference"))])
+    if stated is not None:
+        record["started_by"] = stated
+    result, entry = _verify(_entry(record, decision, attempts=[attempt]))
+    if told in ("unsupported", "invalid"):
+        assert not result.ok and entry["coverage"] == told
+    else:
+        assert result.ok and entry["outcome_check"]["started_by"] == told
+
+
 CHANGES = [
     (("subject", "scope_from"), "agent", "unsupported"),
     (("subject", "scope_from"), "named_by_admin", "invalid"),
@@ -371,7 +438,7 @@ def test_human_output_says_what_was_looked_at_and_what_is_only_keels_word(sent, 
         "Decision record pack: records intact; read the outcome answers below", "Answers recorded: 1 some have no Permit",
         "Record is intact: yes", "Answer recorded: some have no Permit (no_permit_found)",
         "list complete, read through a reader Keel registered as separate: 1 covered, 1 no_permit_found",
-        "Only Keel's word: that the reader's list was true and whole",
+        "Only Keel's word: that the reader's list was true and whole", "Started by: not stated",
     ):
         assert text in output, output
     assert "Decision record pack: verified" not in output

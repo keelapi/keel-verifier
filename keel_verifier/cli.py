@@ -1808,11 +1808,15 @@ def _print_human(result: VerifyResult, export_path: str, stream) -> None:
             print(f"  {record['id']} ({record['coverage']}{mode})", file=stream)
             check = record.get("outcome_check")
             if check:
+                from .outcome_checks import STARTED_BY_LABELS
+
+                origin = STARTED_BY_LABELS.get(check.get("started_by"), "not stated")
                 print(f"    Record is intact: {'yes' if check['record_intact'] else 'NO. ' + check['error']}", file=stream)
                 if check["record_intact"] and check.get("subject") == "system_window":
                     why = f" ({', '.join(check['reasons'])})" if check["reasons"] else ""
                     print(f"    Answer recorded: {check['answer_label']}{why}", file=stream)
                     print(f"    What to list was {check['scope_source']}.", file=stream)
+                    print(f"    Started by: {origin}", file=stream)
                     if check["window"]:
                         window, counts = check["window"], check["counts"]
                         print(f"    {check['system']}, {window['from']} to {window['to']}, list "
@@ -1826,6 +1830,7 @@ def _print_human(result: VerifyResult, export_path: str, stream) -> None:
                     print(f"    Answer recorded: {check['answer_label']}{why}, provider read at "
                           f"{check['read_at'] or 'no time: not read'}, through the customer's connector", file=stream)
                     print(f"    Not checked: {', '.join(check['not_checked'])}", file=stream)
+                    print(f"    Started by: {origin}", file=stream)
             revocation = record.get("revocation") or {}
             if revocation.get("status") == "revoked":
                 print(f"    REVOKED at {revocation['revoked_at']} (reason: {revocation['reason_code']})", file=stream)

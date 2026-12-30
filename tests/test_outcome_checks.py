@@ -463,6 +463,21 @@ def test_a_check_hidden_in_another_section_is_never_passed_as_checked():
     assert not verify_decision_record_pack(pack, public_key=public).ok
 
 
+def test_who_started_each_check_is_checked_and_said(action):
+    decision, attempt = _decision(action)
+    schedule = {"by": "schedule", "schedule_id": "20000000-0000-4000-8000-000000000001"}
+    request = {"by": "admin_request", "schedule_id": None}
+    chain = _chain(action, decision, attempt, {}, {"started_by": request}, {"started_by": schedule})
+    result, entry = _verify(_entry(decision, attempt, chain))
+    check = entry["outcome_check"]
+    assert result.ok and check["started_by"] == "schedule"
+    assert [item["started_by"] for item in check["history"]] == ["not_stated", "admin_request", "schedule"]
+    for stated, coverage in (({**request, "by": "agent"}, "unsupported"), ({**schedule, "schedule_id": None}, "invalid"),
+                             ({**schedule, "by": "admin_request"}, "invalid"), ({}, "invalid"), (None, "invalid")):
+        result, entry = _verify(_entry(decision, attempt, _chain(action, decision, attempt, {"started_by": stated})))
+        assert not result.ok and entry["coverage"] == coverage
+
+
 def test_the_rules_name_no_action():
     text = Path(outcome_checks.__file__).read_text().lower()
     for word in ("refund", "stripe", "github", "merge_", "pull_request"):

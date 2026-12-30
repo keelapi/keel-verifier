@@ -73,6 +73,11 @@ _SUBJECT_FIELDS = frozenset({
     "type", "id", "permit_id", "execution_id", "decision_digest", "attempt_digest", "attempt_sequence",
 })
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+_UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+#: Who started a check, by Keel's own word. An admin's key can be used by a program.
+STARTED_BY_LABELS = {
+    "admin_request": "a request with an admin key", "schedule": "a repeat check that an admin turned on",
+}
 
 
 class Unsupported(Exception):
@@ -157,6 +162,26 @@ def compare(record: dict[str, Any], profile: dict[str, Any] | None) -> tuple[str
     return MATCHES, [], results
 
 
+def started_by(record: dict[str, Any]) -> str | None:
+    """Who started the check. None for a record that does not say, from before Keel wrote it."""
+
+    if "started_by" not in record:
+        return None
+    stated = record["started_by"]
+    if not isinstance(stated, dict) or set(stated) != {"by", "schedule_id"}:
+        raise ValueError("does not say clearly who started it")
+    if stated["by"] not in STARTED_BY_LABELS:
+        raise Unsupported("a way to start a check that this version does not know")
+    schedule_id = stated["schedule_id"]
+    if stated["by"] == "schedule":
+        fits = isinstance(schedule_id, str) and bool(_UUID.fullmatch(schedule_id))
+    else:
+        fits = schedule_id is None
+    if not fits:
+        raise ValueError("contradicts itself about who started it")
+    return stated["by"]
+
+
 def _attributes(decision: dict[str, Any]) -> dict[str, Any]:
     value = decision.get("resource_attributes_json")
     return value if isinstance(value, dict) else {}
@@ -238,8 +263,9 @@ def _well_formed(record: dict[str, Any], profile: dict[str, Any] | None) -> bool
     blocker, read, lookup, facts = record["blocker"], record["read"], record["lookup"], record["facts"]
     blocked = blocker is not None
     was_read = isinstance(read, dict) and read.get("result") == "read"
+    started_by(record)
     if not (
-        set(record) == _FIELDS
+        set(record) - {"started_by"} == _FIELDS
         and set(record["subject"]) == _SUBJECT_FIELDS
         and isinstance(record["source"], dict)
         and set(record["source"]) == {"class", "reader_id", "tool"}
@@ -401,8 +427,9 @@ def verify_checks(
         answer_label=ANSWER_LABELS[last["answer"]], reasons=last["reasons"], semantic_id=last["semantic_id"],
         read_at=last["read"]["read_at"], recorded_at=last["recorded_at"],
         not_checked=[fact["fact"] for fact in last["facts"] if fact["result"] == "not_checked"],
-        does_not_establish=list(last["does_not_establish"]),
+        does_not_establish=list(last["does_not_establish"]), started_by=started_by(last) or "not_stated",
         history=[{"check": check["record"]["check_sequence"], "answer": check["record"]["answer"],
-                  "recorded_at": check["record"]["recorded_at"]} for check in checks],
+                  "recorded_at": check["record"]["recorded_at"],
+                  "started_by": started_by(check["record"]) or "not_stated"} for check in checks],
     )
     return "signed", summary

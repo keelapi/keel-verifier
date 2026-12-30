@@ -46,6 +46,7 @@ from keel_verifier.outcome_checks import (
     _identical,
     _signed_facts,
     known_profiles,
+    started_by,
 )
 
 SUBJECT_WINDOW = "system_window"
@@ -90,9 +91,12 @@ FINDINGS = (REFUSED, NO_PERMIT)
 BLOCKERS = frozenset({"reader_has_no_secret"})
 #: Who said which place to list, and what a reader is told about it.
 SIGNED_PERMIT, NAMED_BY_ADMIN = "signed_permit", "named_by_admin"
+#: A repeat check of a named place: an earlier signed check found it, and the name was not kept.
+EARLIER_NAMED_CHECK = "earlier_named_check"
 SCOPE_SOURCES = {
     SIGNED_PERMIT: "stated by a signed Permit",
     NAMED_BY_ADMIN: "named by a project admin, not stated by any signed Permit",
+    EARLIER_NAMED_CHECK: "found by an earlier signed check, where a project admin named it, not stated by any signed Permit",
 }
 _SUBJECT_FIELDS = {"type", "id", "system", "scope", "scope_from", "scope_decision_digest", "scope_permit_id", "scope_name"}
 _WINDOW_FIELDS = {
@@ -164,7 +168,7 @@ def answer_of(record: dict[str, Any], listed: dict[str, Any], times: Any) -> tup
         reasons.append("not_settled")
     if record["source"]["class"] != SEPARATE_READER:
         reasons.append("reader_is_not_separate")
-    if record["subject"]["scope_from"] == NAMED_BY_ADMIN and not record["members"]["items"]:
+    if record["subject"]["scope_from"] != SIGNED_PERMIT and not record["members"]["items"]:
         # An empty list of a mistyped place looks the same as one of the right place.
         reasons.append("nothing_listed")
     if window["sent_but_not_listed"]:
@@ -187,8 +191,12 @@ def _check_shape(record: dict[str, Any], listed: dict[str, Any], times: Any) -> 
     blocked, was_read = record["blocker"] is not None, read["result"] == "read"
     if record["subject"].get("scope_from") not in SCOPE_SOURCES:
         raise Unsupported("a way to choose what to list that this version does not know")
-    named = listed["named_scope"] if record["subject"]["scope_from"] == NAMED_BY_ADMIN else None
-    _need(set(record) == _FIELDS and set(record["subject"]) == _SUBJECT_FIELDS, "has other fields than this record kind")
+    scope_from, origin = record["subject"]["scope_from"], started_by(record)
+    named = listed["named_scope"] if scope_from != SIGNED_PERMIT else None
+    earlier = {"scope_check_digest"} if scope_from == EARLIER_NAMED_CHECK else set()
+    _need(set(record) - {"started_by"} == _FIELDS and set(record["subject"]) == _SUBJECT_FIELDS | earlier,
+          "has other fields than this record kind")
+    _need(not earlier or (named is not None and origin == "schedule"), "takes its scope from an earlier check without a schedule")
     _need(set(source) == {"class", "reader_id", "tool"} and source["tool"] == LIST_TOOL, "names no list reader")
     if source["class"] not in SOURCE_CLASSES:
         raise Unsupported("a kind of reader this version does not know")
@@ -199,7 +207,7 @@ def _check_shape(record: dict[str, Any], listed: dict[str, Any], times: Any) -> 
         and record["already_linked"] is False and record["does_not_establish"]
         == listed["does_not_establish"] + (named["does_not_establish"] if named else [])
         and record["subject"]["system"] == listed["system"]
-        and _identical(record["lookup"], {"kind": listed["lookup"]["kind"], "by": (named or listed["lookup"])["by"],
+        and _identical(record["lookup"], {"kind": listed["lookup"]["kind"], "by": (named if scope_from == NAMED_BY_ADMIN else listed["lookup"])["by"],
                                           "id": record["subject"]["scope"]})
         and type(record["check_sequence"]) is int and record["check_sequence"] >= 1
         and (record["previous_check_digest"] is None) == (record["check_sequence"] == 1),
@@ -423,7 +431,27 @@ def _check_uses(record: dict[str, Any], evidence: _Evidence) -> None:
             _need(used >= uses, "calls a Permit used that was not")
 
 
-def _check_scope(record: dict[str, Any], listed: dict[str, Any], outcome: dict[str, Any], evidence: _Evidence) -> None:
+def _earlier_check(entry: dict[str, Any], signed: Any, key_for: Any, times: Any) -> dict[str, Any] | None:
+    """The signed check that a repeat check took its place from, if the pack holds one."""
+
+    envelope = entry.get("scope_check")
+    if envelope is None:
+        return None
+    first = envelope["record"]
+    _need(signed(envelope, key_for(first["key_id"], first["recorded_at"])), "names an earlier check that did not verify")
+    if first["kind"] != RECORD_KIND or first["rules_version"] != WINDOW_RULES_VERSION:
+        raise Unsupported("an earlier check of a kind this version cannot judge")
+    _need(first["subject"]["type"] == SUBJECT_WINDOW, "names an earlier check of something else")
+    listed, outcome = _profiles_of(first)
+    _check_shape(first, listed, times)
+    _check_scope(first, listed, outcome, None, None)
+    return envelope
+
+
+def _check_scope(
+    record: dict[str, Any], listed: dict[str, Any], outcome: dict[str, Any], evidence: _Evidence | None,
+    earlier: dict[str, Any] | None,
+) -> None:
     """Where the scope and the environment come from, and that the record does not say more than that."""
 
     subject, fact = record["subject"], listed["scope_fact"]
@@ -438,6 +466,23 @@ def _check_scope(record: dict[str, Any], listed: dict[str, Any], outcome: dict[s
         # The reader says which place a name is. Without an answer there is no scope.
         _need(_commitment(subject["scope"]) if record["read"]["result"] == "read" else subject["scope"] is None,
               "states a scope that no reader gave")
+        return
+    _need(evidence is not None, "names an earlier check that no admin named a place for")
+    if subject["scope_from"] == EARLIER_NAMED_CHECK:
+        _need(earlier is not None and earlier["digest"] == subject["scope_check_digest"],
+              "names an earlier check that is not in the pack")
+        first = earlier["record"]
+        _need(
+            first["project_id"] == record["project_id"] and first["subject"]["scope_from"] == NAMED_BY_ADMIN
+            and first["subject"]["scope"] is not None and _identical(first["subject"]["scope"], subject["scope"])
+            and first["outcome_profile"]["id"] == listed["id"]
+            and first["source"]["reader_id"] == record["source"]["reader_id"]
+            and first["approved_environment"] == record["approved_environment"]
+            and evidence.times(first["recorded_at"]) <= evidence.times(record["requested_at"])
+            and subject["scope_name"] is None and subject["scope_decision_digest"] is None
+            and subject["scope_permit_id"] is None and record["blocker"] is None,
+            "states another scope or environment than the earlier check found",
+        )
         return
     named = evidence.decisions.get(subject["scope_permit_id"])
     _need(named is not None and subject["scope_name"] is None
@@ -489,7 +534,7 @@ def verify_window_check(
         _need(type(length) is int and length >= record["check_sequence"], "has a place its chain does not have")
         _need(record["project_id"] == project_id and subject["id"] == entry.get("id"), "belongs to another project or list")
         evidence = _Evidence(entry, listed, outcome, verify_decision, times)
-        _check_scope(record, listed, outcome, evidence)
+        _check_scope(record, listed, outcome, evidence, _earlier_check(entry, signed, key_for, times))
         _need(subject["id"] == _digest({"list": listed["id"], "reader_id": record["source"]["reader_id"],
                                         "scope": subject["scope"]}), "has another subject than its list, reader and scope")
         if record["read"]["result"] == "read":
@@ -508,13 +553,14 @@ def verify_window_check(
         return failed(f"The check {exc}." if exc.args else "The check is not one this verifier can read.")
     except (ArithmeticError, AttributeError, KeyError, TypeError):
         return failed("The check is not one this verifier can read.")
-    by_name = subject["scope_from"] == NAMED_BY_ADMIN
+    by_name = subject["scope_from"] != SIGNED_PERMIT
     window, separate = record["window"], record["source"]["class"] == SEPARATE_READER
     summary.update(
         record_intact=True, checks=1, answer_recorded=record["answer"], answer_label=ANSWER_LABELS[record["answer"]],
         reasons=record["reasons"], system=listed["system"], list=dict(record["outcome_profile"]),
         window={name: window[name] for name in ("from", "to", "complete", "settled_until")} if window else None,
         counts=dict(record["members"]["counts"]) if record["members"] else None,
+        started_by=started_by(record) or "not_stated",
         scope_from=subject["scope_from"], scope_source=SCOPE_SOURCES[subject["scope_from"]],
         read_through="a reader Keel registered as separate" if separate else "a connection that is not separate",
         read_at=record["read"]["read_at"], recorded_at=record["recorded_at"],
