@@ -1825,6 +1825,19 @@ def _print_human(result: VerifyResult, export_path: str, stream) -> None:
                               + (", ".join(f"{count} {name}" for name, count in counts.items() if count) or "no entries"),
                               file=stream)
                     print(f"    Only Keel's word: {'; '.join(check['only_keels_word'])}", file=stream)
+                elif check["record_intact"] and check.get("subject") in ("job", "agent_tree"):
+                    why = f" ({', '.join(check['reasons'])})" if check["reasons"] else ""
+                    print(f"    Answer recorded: {check['answer_label']}{why}", file=stream)
+                    counted = ", ".join(f"{count} {name}" for name, count in check["counts"].items() if count)
+                    print(f"    {check['actions']} actions, list {'complete' if check['complete'] else 'NOT complete'}: "
+                          f"{counted or 'none'}", file=stream)
+                    if check["subject"] == "agent_tree":
+                        inside = check["agent_counts"]["inside"]
+                        print(f"    {check['agents']} agents below the first, {inside} inside their grants. {check['covers']}",
+                              file=stream)
+                    print("    Facts: " + ", ".join(f"{fact} {result}" for fact, result in check["facts"].items()), file=stream)
+                    print(f"    Started by: {origin}", file=stream)
+                    print(f"    Only Keel's word: {'; '.join(check['only_keels_word'])}", file=stream)
                 elif check["record_intact"]:
                     why = f" ({', '.join(check['reasons'])})" if check["reasons"] else ""
                     print(f"    Answer recorded: {check['answer_label']}{why}, provider read at "

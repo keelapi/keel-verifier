@@ -9,7 +9,7 @@ from typing import Any
 
 import rfc8785
 
-from keel_verifier import outcome_checks, outcome_windows, standing_approval
+from keel_verifier import outcome_checks, outcome_rollups, outcome_windows, standing_approval
 from keel_verifier.verifier import (
     PERMIT_BINDING_SIGNING_PURPOSE,
     VerifyResult,
@@ -639,10 +639,12 @@ def _verify_records(record, public_key, artifact, authority_keys):
             continue
         if mode == "later_check":
             of_a_window = entry.get("subject_type") == outcome_windows.SUBJECT_WINDOW
-            verify = outcome_windows.verify_window_check if of_a_window else outcome_checks.verify_checks
+            of_a_whole = entry.get("subject_type") in outcome_rollups.SUBJECTS
+            verify = (outcome_windows.verify_window_check if of_a_window
+                      else outcome_rollups.verify_rollup if of_a_whole else outcome_checks.verify_checks)
             coverage, summary = verify(
                 entry, project_id=record["project_id"], key_for=key_for, verify_decision=verify_decision,
-                signed=_signed, times=_parse_iso_or_none,
+                signed=_signed, times=_parse_iso_or_none, **({"authority_keys": authority_keys} if of_a_whole else {}),
             )
             intact = coverage == "signed"
             integrity &= coverage != "invalid"
@@ -657,8 +659,10 @@ def _verify_records(record, public_key, artifact, authority_keys):
                            else "the provider's record through the customer's connector")
                 # Never "verified": the record is intact, and what it says is reported beside it.
                 result["answers"]["outcome"] = _answer(
-                    False, f"Answer recorded: {summary['answer_label']}. Keel relayed {relayed}; "
-                    "this does not show that the provider said it.", summary)
+                    False, f"Answer recorded: {summary['answer_label']}. " + (
+                        "Keel put this together from its own records and the checks named in it; "
+                        "the summary lists what is only Keel's word." if of_a_whole else
+                        f"Keel relayed {relayed}; this does not show that the provider said it."), summary)
             continue
         if mode is None or mode == "offline":
             if mode == "offline":

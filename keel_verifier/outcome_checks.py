@@ -332,6 +332,82 @@ def _states_what_was_approved(record: dict[str, Any], profile: dict[str, Any] | 
     )
 
 
+class _Refused(Exception):
+    """Why one check does not hold: the sentence, and the coverage it leads to."""
+
+    def __init__(self, reason: str, coverage: str = "invalid") -> None:
+        super().__init__(reason)
+        self.reason, self.coverage = reason, coverage
+
+
+def _one_check(
+    envelope: Any, name: str, *, project_id: str, subject_id: Any, decision: dict[str, Any],
+    attempt: dict[str, Any] | None, key_for: Any, signed: Any, times: Any, place: tuple[int, str | None] | None,
+) -> dict[str, Any]:
+    """The record of one check of one action, once everything about it holds.
+
+    ``decision`` and ``attempt`` are already verified. ``place`` is its number and the digest
+    before it, or None when the check is given apart from its chain.
+    """
+
+    payload = decision["canonical_payload"]
+    target = (payload.get("exact_action") or {}).get("target")
+    record = envelope.get("record") if isinstance(envelope, dict) else None
+    if not isinstance(record, dict) or not signed(envelope, key_for(record.get("key_id"), record.get("recorded_at"))):
+        raise _Refused(f"{name} has no valid Keel signature.")
+    subject = record.get("subject")
+    if (
+        record.get("kind") != RECORD_KIND or record.get("rules_version") != RULES_VERSION
+        or (isinstance(subject, dict) and subject.get("type") != "action")
+    ):
+        raise _Refused(f"{name} is of a kind this version cannot judge.", "unsupported")
+    try:
+        profile = _profile_of(record)
+        if not _well_formed(record, profile):
+            raise ValueError
+    except Unsupported as exc:
+        raise _Refused(f"{name} uses {exc}.", "unsupported") from exc
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise _Refused(f"{name} is not an outcome check this verifier can read.") from exc
+    if place is not None and (record["check_sequence"], record["previous_check_digest"]) != place:
+        raise _Refused(f"The chain of checks is broken at {name[0].lower() + name[1:]}.")
+    linked = subject["attempt_digest"] is not None
+    if (
+        record["project_id"] != project_id
+        or subject["permit_id"] != payload["permit_id"]
+        or subject["id"] != subject_id
+        or subject["decision_digest"] != "sha256:" + decision["binding_canonical_hash"]
+        or subject["attempt_digest"] != (attempt["digest"] if attempt else None)
+        or (attempt is not None and subject["attempt_sequence"] != attempt["record"]["sequence"])
+    ):
+        raise _Refused(f"{name} belongs to another Permit or attempt.")
+    if not linked and record["blocker"] not in (NO_ATTEMPT, NO_PROFILE):
+        raise _Refused(f"{name} compared an action with no signed record of being sent.")
+    if record["source"]["reader_id"] != target:
+        raise _Refused(f"{name} was read through another connector than the action was sent through.")
+    try:
+        if not _states_what_was_approved(record, profile, decision):
+            raise _Refused(f"{name} states other approved facts than the Permit does.")
+        answer = compare(record, profile)
+    except Unsupported as exc:
+        raise _Refused(f"{name} uses {exc}.", "unsupported") from exc
+    received = record["received_at"] or record["recorded_at"]
+    moments = [times(value) for value in (record["requested_at"], received, record["recorded_at"])]
+    if None in moments or moments != sorted(moments):
+        raise _Refused(f"{name} has impossible times.")
+    if attempt is not None and moments[0] < times(attempt["record"]["signed_at"]):
+        raise _Refused(f"{name} is dated before the action was sent.")
+    if record["read"]["result"] == "read":
+        read_at = times(record["read"]["read_at"])
+        if read_at is None or not (
+            moments[0] - READ_TIME_TOLERANCE <= read_at <= moments[1] + READ_TIME_TOLERANCE
+        ):
+            raise _Refused(f"{name} does not say when the provider was read, or states an old read.")
+    if (record["answer"], record["reasons"], [fact["result"] for fact in record["facts"]]) != answer:
+        raise _Refused(f"The answer of {name[0].lower() + name[1:]} does not follow from its own facts.")
+    return record
+
+
 def verify_checks(
     entry: dict[str, Any], *, project_id: str, key_for: Any, verify_decision: Any, signed: Any, times: Any,
 ) -> tuple[str, dict[str, Any]]:
@@ -357,67 +433,19 @@ def verify_checks(
     key = verify_decision(decision)
     if not key:
         return failed("The decision these checks belong to did not verify.")
-    payload = decision["canonical_payload"]
     if attempt is not None and not verify_dispatch_attempt(
         attempt, decision=decision, public_key=key, approval=entry.get("approval"),
     ).ok:
         return failed("The dispatch attempt these checks belong to did not verify.")
-    target = (payload.get("exact_action") or {}).get("target")
     previous = None
     for position, envelope in enumerate(checks, start=1):
-        record = envelope.get("record") if isinstance(envelope, dict) else None
-        if not isinstance(record, dict) or not signed(envelope, key_for(record.get("key_id"), record.get("recorded_at"))):
-            return failed(f"Check {position} has no valid Keel signature.")
-        subject = record.get("subject")
-        if (
-            record.get("kind") != RECORD_KIND or record.get("rules_version") != RULES_VERSION
-            or (isinstance(subject, dict) and subject.get("type") != "action")
-        ):
-            return failed(f"Check {position} is of a kind this version cannot judge.", "unsupported")
         try:
-            profile = _profile_of(record)
-            if not _well_formed(record, profile):
-                raise ValueError
-        except Unsupported as exc:
-            return failed(f"Check {position} uses {exc}.", "unsupported")
-        except (AttributeError, KeyError, TypeError, ValueError):
-            return failed(f"Check {position} is not an outcome check this verifier can read.")
-        if record["check_sequence"] != position or record["previous_check_digest"] != previous:
-            return failed(f"The chain of checks is broken at check {position}.")
-        linked = subject["attempt_digest"] is not None
-        if (
-            record["project_id"] != project_id
-            or subject["permit_id"] != payload["permit_id"]
-            or subject["id"] != entry.get("id")
-            or subject["decision_digest"] != "sha256:" + decision["binding_canonical_hash"]
-            or subject["attempt_digest"] != (attempt["digest"] if attempt else None)
-            or (attempt is not None and subject["attempt_sequence"] != attempt["record"]["sequence"])
-        ):
-            return failed(f"Check {position} belongs to another Permit or attempt.")
-        if not linked and record["blocker"] not in (NO_ATTEMPT, NO_PROFILE):
-            return failed(f"Check {position} compared an action with no signed record of being sent.")
-        if record["source"]["reader_id"] != target:
-            return failed(f"Check {position} was read through another connector than the action was sent through.")
-        try:
-            if not _states_what_was_approved(record, profile, decision):
-                return failed(f"Check {position} states other approved facts than the Permit does.")
-            answer = compare(record, profile)
-        except Unsupported as exc:
-            return failed(f"Check {position} uses {exc}.", "unsupported")
-        received = record["received_at"] or record["recorded_at"]
-        moments = [times(value) for value in (record["requested_at"], received, record["recorded_at"])]
-        if None in moments or moments != sorted(moments):
-            return failed(f"Check {position} has impossible times.")
-        if attempt is not None and moments[0] < times(attempt["record"]["signed_at"]):
-            return failed(f"Check {position} is dated before the action was sent.")
-        if record["read"]["result"] == "read":
-            read_at = times(record["read"]["read_at"])
-            if read_at is None or not (
-                moments[0] - READ_TIME_TOLERANCE <= read_at <= moments[1] + READ_TIME_TOLERANCE
-            ):
-                return failed(f"Check {position} does not say when the provider was read, or states an old read.")
-        if (record["answer"], record["reasons"], [fact["result"] for fact in record["facts"]]) != answer:
-            return failed(f"The answer of check {position} does not follow from its own facts.")
+            _one_check(
+                envelope, f"Check {position}", project_id=project_id, subject_id=entry.get("id"), decision=decision,
+                attempt=attempt, key_for=key_for, signed=signed, times=times, place=(position, previous),
+            )
+        except _Refused as exc:
+            return failed(exc.reason, exc.coverage)
         previous = envelope["digest"]
     # The newest read, not the last one stored: two checks at once can finish out of order.
     last = max((check["record"] for check in checks),
