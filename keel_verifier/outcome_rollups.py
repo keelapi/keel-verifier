@@ -53,6 +53,10 @@ TREE_COVERS = "Covers agents started through Keel. An agent started another way 
 _ALWAYS_OPEN = [
     "whether anything happened that Keel did not send",
     "whether the outside records changed after the checks named here",
+    "whether Keel had stopped sending for all projects at once",
+    "a stop from before Keel kept a history of stops, if it was lifted again",
+    "whether the key or credential an agent used was still valid when it sent something",
+    "whether a Permit had run out when it was used",
 ]
 _OPEN = {
     JOB: [*_ALWAYS_OPEN, "whether the job had the result you wanted"],
@@ -60,8 +64,8 @@ _OPEN = {
         *_ALWAYS_OPEN,
         "what an agent did that was started without Keel",
         "whether access an agent made for itself outside Keel has ended",
-        "why Keel sent something after an end, if it did",
-        "anything about a time when the person or system that gave the first grant was suspended",
+        "why Keel sent something after an end or a stop, if it did",
+        "whether whoever gave the first grant had confirmed it again in time",
     ],
 }
 _LIMITS_NOTE = "whether these limits were kept, which Keel applied when it gave each Permit: "
@@ -69,23 +73,30 @@ _LIMITS_NOTE = "whether these limits were kept, which Keel applied when it gave 
 #: Every reason, in the order the record lists them, with the answer its group leads to.
 _ORDER: tuple[tuple[str, tuple[str, ...]], ...] = (
     (DOES_NOT_MATCH, (
-        "active_after_parent_ended", "active_after_own_end", "delegated_after_parent_ended", "sent_before_start",
+        "active_after_parent_ended", "active_after_own_end", "active_after_agent_stopped",
+        "active_after_agent_above_stopped", "active_after_project_stopped", "active_after_giver_stopped",
+        "active_after_permit_revoked", "delegated_after_parent_ended", "sent_before_start",
         "outside_scope", "over_shared_limit", "over_job_limit", "sent_without_approval", "action_does_not_match",
     )),
     (CANNOT_BE_CHECKED, ("list_cut_off", "children_missing")),
     (NOT_CONFIRMED_YET, (
-        "job_not_closed", "reservation_open", "tree_still_running", "credential_still_active", "send_in_progress",
+        "job_not_closed", "job_expired_not_closed", "reservation_open", "tree_still_running", "credential_still_active", "send_in_progress",
         "waiting_for_a_person", "may_still_be_sent", "send_result_unknown", "action_not_confirmed_yet",
         "action_never_checked",
     )),
     (CANNOT_BE_CHECKED, (
         "decision_not_verified", "approval_not_verified", "grant_not_verified", "grant_not_recorded",
         "holder_is_not_an_agent", "scope_not_known", "send_time_not_known", "sent_close_to_end",
-        "delegated_close_to_end", "use_not_recorded", "no_signed_attempt", "send_was_settled", "send_failed",
+        "sent_close_to_stop", "stop_time_not_known", "delegated_close_to_end", "job_end_not_signed", "use_not_recorded", "no_signed_attempt", "send_was_settled", "send_failed",
         "action_cannot_be_checked", "nothing_was_sent",
     )),
 )
 REASONS = tuple(code for _, codes in _ORDER for code in codes)
+_WHILE_STOPPED = {
+    "own": "active_after_agent_stopped", "above": "active_after_agent_above_stopped",
+    "project": "active_after_project_stopped", "giver": "active_after_giver_stopped",
+    "permit": "active_after_permit_revoked",
+}
 _WRONG, _UNCLEAR = set(_ORDER[0][1]), set(_ORDER[3][1])
 
 RESULTS = (MATCHES, DOES_NOT_MATCH, NOT_CONFIRMED_YET, CANNOT_BE_CHECKED, "never_checked", "failed", "waiting", "denied", "unused")
@@ -100,8 +111,10 @@ _SUBJECT_FIELDS = {
 _ITEM = {
     "permit_id", "answered_permit_id", "decision_digest", "decision", "approved", "approval_digest", "request_id",
     "execution_id", "attempt_digest", "sent_at", "state", "check", "check_problem", "result", "reason",
+    "agent_id", "timing", "stopped",
 }
-_ITEM_FIELDS = {JOB: _ITEM | {"authority_id"}, AGENT_TREE: _ITEM | {"agent_id", "grant_digest", "scope", "timing"}}
+_ITEM_FIELDS = {JOB: _ITEM | {"authority_id"}, AGENT_TREE: _ITEM | {"grant_digest", "scope"}}
+_STOP_FIELDS = {"of", "id", "how", "from", "until", "event_id"}
 _CHECK_FIELDS = {"digest", "answer", "check_sequence", "read_at"}
 _LINK_FIELDS = {
     "grant_digest", "parent_digest", "agent_id", "depth", "verified", "recorded_at", "starts_at", "expires_at",
@@ -111,7 +124,7 @@ _GRANT_FIELDS = _LINK_FIELDS | {
     "limits", "used", "credentials_active", "other_grants", "other_live_grant", "ended_at", "ended_how", "ended_by",
     "sends", "last_sent_at", "used_with_below", "reasons", "result",
 }
-_JOB_FIELDS = {"ended_how", "expires_at", "ended_at", "close_event_digest", "value_pool", "authorities"}
+_JOB_FIELDS = {"agent_id", "ended_how", "expires_at", "ended_at", "end_event_digest", "value_pool", "authorities"}
 _LANE_FIELDS = {
     "authority_id", "digest", "max_uses", "reserved_uses", "consumed_uses", "released_uses", "value_max_minor",
     "reserved_value_minor", "consumed_value_minor", "currency",
@@ -178,10 +191,44 @@ def _doubted(facts: list[dict[str, Any]], result: str) -> None:
             fact["result"] = result
 
 
-def _judge_job(members: dict[str, Any], times: Any) -> tuple[set[str], list[dict[str, Any]]]:
+def _run_into(item: dict[str, Any], stops: list[dict[str, Any]], over: set[str], whole_chain: bool, times: Any) -> set[str]:
+    """What the stops of agents, the project, the first giver or its own Permit say about one send."""
+
+    found: set[str] = set()
+    for stop in stops if _sent(item) else []:
+        if stop["of"] == "agent":
+            whose = "own" if stop["id"] == item["agent_id"] else "above" if stop["id"] in over else None
+        elif stop["of"] == "permit":
+            whose = "permit" if stop["id"] == item["permit_id"] else None
+        else:
+            whose = stop["of"] if stop["of"] == "project" or whole_chain else None
+        if whose is None:
+            continue
+        if item["sent_at"] is None:
+            found.add("send_time_not_known")
+            continue
+        at = times(item["sent_at"])
+        begin = times(stop["from"]) if stop["from"] is not None else None
+        end = times(stop["until"]) if stop["until"] is not None else None
+        if (end is not None and at - end > CLOCK_TOLERANCE) or (begin is not None and begin - at > CLOCK_TOLERANCE):
+            continue  # Surely outside it.
+        if begin is None:
+            found.add("stop_time_not_known")
+        elif at - begin > CLOCK_TOLERANCE and (end is None or end - at > CLOCK_TOLERANCE):
+            found.add(_WHILE_STOPPED[whose])
+        else:
+            found.add("sent_close_to_stop")
+    item["stopped"] = [code for code in REASONS if code in found]
+    return found
+
+
+def _judge_job(members: dict[str, Any], as_of: Any, times: Any) -> tuple[set[str], list[dict[str, Any]]]:
     job, items, reasons, facts, spent = members["job"], members["items"], set(), [], 0
     if job["ended_how"] is None:
-        reasons.add("job_not_closed")
+        still_good = job["expires_at"] is not None and times(job["expires_at"]) > as_of
+        reasons.add("job_not_closed" if still_good else "job_expired_not_closed")
+    elif job["end_event_digest"] is None:
+        reasons.add("job_end_not_signed")
     lanes = {lane["authority_id"]: lane for lane in job["authorities"]}
     for name, lane in lanes.items():
         inside = [item for item in items if item["authority_id"] == name]
@@ -202,27 +249,29 @@ def _judge_job(members: dict[str, Any], times: Any) -> tuple[set[str], list[dict
     if any(item["authority_id"] not in lanes and (_sent(item) or item["approved"] == "yes") for item in items):
         reasons.add("use_not_recorded")
     ends = [times(job[name]) for name in ("ended_at", "expires_at") if job[name] is not None]
-    late, near, unknown = 0, 0, 0
-    if ends:
-        end = min(ends)
-        for item in filter(_sent, items):
+    end = min(ends) if ends else None
+    late, holder = 0, {job["agent_id"]}
+    for item in items:
+        item["timing"], ran_into = None, _run_into(item, members["stops"], holder, False, times)
+        if _sent(item) and end is not None:
             at = times(item["sent_at"]) if item["sent_at"] is not None else None
-            if at is None:
-                unknown += 1
-            elif at > end + CLOCK_TOLERANCE:
-                late += 1
-            elif at > end:
-                near += 1
-    reasons |= {code for count, code in (
-        (late, "active_after_parent_ended"), (near, "sent_close_to_end"), (unknown, "send_time_not_known")) if count}
+            item["timing"] = (
+                "not_known" if at is None else "in_time" if at <= end
+                else "close_to_end" if at <= end + CLOCK_TOLERANCE else "after_end"
+            )
+            reasons |= {"not_known": {"send_time_not_known"}, "close_to_end": {"sent_close_to_end"},
+                        "after_end": {"active_after_parent_ended"}}.get(item["timing"], set())
+        late += item["timing"] == "after_end" or not ran_into.isdisjoint(_WHILE_STOPPED.values())
+        reasons |= ran_into
+    unsure = reasons & {"send_time_not_known", "sent_close_to_end", "sent_close_to_stop", "stop_time_not_known"}
     pool = job["value_pool"]
     total = [_fact("job_value", pool["value_max_minor"], spent, pool["currency"])] if pool is not None else []
     if any(fact["result"] == "different" for fact in facts + total):
         reasons.add("over_job_limit")
-    facts += [_fact("stopped_on_time", 0, late, "sends", doubt="not_checked" if near or unknown else None), *total]
-    if reasons & {"reservation_open", "job_not_closed"}:
+    facts += [_fact("stopped_on_time", 0, late, "sends", doubt="not_checked" if unsure else None), *total]
+    if reasons & {"reservation_open", "job_not_closed", "job_expired_not_closed"}:
         _doubted(facts, "not_final")
-    elif reasons & {"children_missing", "use_not_recorded"} or not members["complete"]:
+    elif reasons & {"children_missing", "use_not_recorded", "job_end_not_signed"} or not members["complete"]:
         _doubted(facts, "not_checked")
     return reasons, facts
 
@@ -271,16 +320,23 @@ def _judge_tree(members: dict[str, Any], as_of: Any, times: Any) -> tuple[set[st
     ends = {grant["grant_digest"]: tree.end(grant["grant_digest"]) for grant in tree.grants}
     why: dict[str, set[str]] = {digest: set() for digest in ends}
     sent: dict[str, list[dict[str, Any]]] = {digest: [] for digest in ends}
-    unplaced = False
+    unplaced, elsewhere = False, set()
 
     def past(digest: str) -> str:
         return "active_after_own_end" if ends[digest][2] == digest else "active_after_parent_ended"
 
     for item in items:
-        item["timing"] = None
+        item["timing"], item["stopped"] = None, []
         if not _sent(item):
             continue
         digest = item["grant_digest"]
+        if digest is not None:
+            path, whole = tree.path(digest)
+            why[digest] |= _run_into(item, members["stops"], {link["agent_id"] for link in path[:-1]} - {None}, whole, times)
+        else:
+            ran_into = _run_into(item, members["stops"], set(), False, times)
+            its = next((grant["grant_digest"] for grant in tree.grants if grant["agent_id"] == item["agent_id"]), None)
+            (why[its] if its is not None else elsewhere).update(ran_into)
         if digest is not None:
             sent[digest].append(item)
             if item["scope"] != "inside":
@@ -363,8 +419,10 @@ def _judge_tree(members: dict[str, Any], as_of: Any, times: Any) -> tuple[set[st
     facts = [
         none_may("within_scope", ("outside_scope",), ("scope_not_known",)),
         none_may("stopped_on_time",
-                 ("active_after_parent_ended", "active_after_own_end", "delegated_after_parent_ended", "sent_before_start"),
-                 ("sent_close_to_end", "delegated_close_to_end", "send_time_not_known")),
+                 ("active_after_parent_ended", "active_after_own_end", "delegated_after_parent_ended", "sent_before_start",
+                  *_WHILE_STOPPED.values()),
+                 ("sent_close_to_end", "delegated_close_to_end", "send_time_not_known", "sent_close_to_stop",
+                  "stop_time_not_known")),
         none_may("within_own_limits", ("over_shared_limit",), ("use_not_recorded",)),
     ]
     top = members["top"]
@@ -378,7 +436,7 @@ def _judge_tree(members: dict[str, Any], as_of: Any, times: Any) -> tuple[set[st
                   "result": "not_final" if working or grants_with("tree_still_running") else "same"})
     if not (members["complete"] and members["actions"]["complete"]):
         _doubted(facts, "not_checked")
-    return set().union(*why.values()) | ({"grant_not_recorded"} if unplaced else set()), facts
+    return set().union(elsewhere, *why.values()) | ({"grant_not_recorded"} if unplaced else set()), facts
 
 
 def judge(record: dict[str, Any], times: Any) -> None:
@@ -390,10 +448,8 @@ def judge(record: dict[str, Any], times: Any) -> None:
         item["result"], item["reason"] = _result_of(item)
     actions["total"] = len(actions["items"])
     actions["counts"] = {name: sum(item["result"] == name for item in actions["items"]) for name in RESULTS}
-    if actions is members:
-        reasons, record["facts"] = _judge_job(members, times)
-    else:
-        reasons, record["facts"] = _judge_tree(members, times(record["read"]["read_at"]), times)
+    judge_members = _judge_job if actions is members else _judge_tree
+    reasons, record["facts"] = judge_members(members, times(record["read"]["read_at"]), times)
     reasons |= {item["reason"] for item in actions["items"]} - {None}
     whole = members["complete"] and actions["complete"]
     if not whole:
@@ -434,11 +490,11 @@ def _check_shape(record: dict[str, Any], times: Any) -> None:
           and record["does_not_establish"] == _OPEN[kind] + ([_LIMITS_NOTE + ", ".join(limits)] if limits else []),
           "leaves out what it does not show")
     if kind == JOB:
-        _need(set(members) == {"job", "complete", "items", "total", "counts"}, "has other fields than this record kind")
+        _need(set(members) == {"job", "stops", "complete", "items", "total", "counts"}, "has other fields than this record kind")
         _check_job_values(members["job"], times)
         actions = members
     else:
-        _need(set(members) == {"complete", "above", "top", "items", "actions", "actions_under_other_grants",
+        _need(set(members) == {"complete", "stops", "above", "top", "items", "actions", "actions_under_other_grants",
                                "limits_not_rechecked", "counts", "total"}
               and set(members["actions"]) == {"complete", "items", "total", "counts"}
               and _whole(members["actions_under_other_grants"]), "has other fields than this record kind")
@@ -448,6 +504,10 @@ def _check_shape(record: dict[str, Any], times: Any) -> None:
     for item in actions["items"]:
         _check_item_values(item, kind, moments[1], times)
     items = actions["items"]
+    agents = {item["agent_id"] for item in items} | (
+        {members["job"]["agent_id"]} if kind == JOB else {link["agent_id"] for link in (*members["above"], members["top"], *members["items"])}
+    )
+    _check_stops(members["stops"], agents, {item["permit_id"] for item in items}, kind, times)
     for name in ("request_id", "attempt_digest"):
         listed = [item[name] for item in items if item[name] is not None]
         _need(len(set(listed)) == len(listed), "lists one send twice")
@@ -455,6 +515,21 @@ def _check_shape(record: dict[str, Any], times: Any) -> None:
     _need(len(set(unsent)) == len(unsent)
           and not set(unsent) & {item["permit_id"] for item in items if item["request_id"] is not None},
           "lists one action twice")
+
+
+def _check_stops(stops: Any, agents: set[Any], permits: set[str], kind: str, times: Any) -> None:
+    """Only stops of someone this record is about. None can be told from the pack to be missing: that is Keel's word."""
+
+    whose = {"agent": agents - {None}, "permit": permits, "project": {None}}
+    for stop in stops if isinstance(stops, list) else [None]:
+        _need(
+            isinstance(stop, dict) and set(stop) == _STOP_FIELDS and isinstance(stop["how"], str)
+            and (stop["id"] in whose[stop["of"]] if stop["of"] in whose
+                 else stop["of"] == "giver" and kind == AGENT_TREE and isinstance(stop["id"], str))
+            and _time_or_none(stop["from"], times) and _time_or_none(stop["until"], times)
+            and (stop["from"] is None or stop["until"] is None or times(stop["from"]) <= times(stop["until"])),
+            "states a stop this verifier cannot read",
+        )
 
 
 def _time_or_none(value: Any, times: Any) -> bool:
@@ -466,6 +541,7 @@ def _check_item_values(item: dict[str, Any], kind: str, read_at: Any, times: Any
     _need(
         set(item) == _ITEM_FIELDS[kind] and item["state"] in _STATES and item["approved"] in ("yes", "no", "not_proven")
         and isinstance(item["permit_id"], str) and isinstance(item["decision"], str)
+        and (item["agent_id"] is None or isinstance(item["agent_id"], str))
         and _time_or_none(item["sent_at"], times)
         and (item["request_id"] is None) == (item["execution_id"] is None)
         and (item["request_id"] is None or _sent(item))
@@ -485,7 +561,8 @@ def _check_job_values(job: dict[str, Any], times: Any) -> None:
     lanes, pool = job["authorities"], job["value_pool"]
     _need(set(job) == _JOB_FIELDS and job["ended_how"] in (None, "closed", "revoked")
           and (job["ended_at"] is None) == (job["ended_how"] is None)
-          and (job["close_event_digest"] is not None) == (job["ended_how"] == "closed")
+          and (job["end_event_digest"] is None or (job["ended_how"] is not None and _SHA.fullmatch(job["end_event_digest"])))
+          and isinstance(job["agent_id"], str)
           and _time_or_none(job["ended_at"], times) and _time_or_none(job["expires_at"], times)
           and (pool is None or (set(pool) == {"value_max_minor", "currency"} and _whole(pool["value_max_minor"]))),
           "states a job this verifier cannot read")
@@ -662,14 +739,14 @@ class _Pack:
     as_of: Any = None
 
 
-def _check_job(record: dict[str, Any], entry: dict[str, Any], pack: _Pack) -> None:
-    from keel_verifier.verifier import _canonical_json_bytes, _verify_ed25519
+def _check_job(record: dict[str, Any], entry: dict[str, Any], pack: _Pack) -> dict[str, Any]:
+    from keel_verifier.verifier import _canonical_json_bytes, _permit_revoked_schema_error, _verify_ed25519
 
     subject, members, times = record["subject"], record["members"], pack.times
     job = members["job"]
     _need(subject["id"] == subject["permit_id"], "is about another job than it says")
     _need([lane["digest"] for lane in job["authorities"]] == subject["work_authority_digests"], "states other limits than it names")
-    root, contracts, close = entry.get("decision"), entry.get("work_authorities") or {}, entry.get("close_event")
+    root, contracts, end = entry.get("decision"), entry.get("work_authorities") or {}, entry.get("end_event")
     if root is None:
         pack.absent("job_decision")
     else:
@@ -677,6 +754,7 @@ def _check_job(record: dict[str, Any], entry: dict[str, Any], pack: _Pack) -> No
         payload, attributes = root["canonical_payload"], _attributes(root)
         package = attributes.get("work_package_v2") or attributes.get("work_package_v1") or {}
         _need(payload.get("permit_chain_role") == "work_root", "is about a Permit that is not a job")
+        _need(payload.get("subject_id", job["agent_id"]) == job["agent_id"], "gives the job to another agent than the signed one")
         _need(sorted(item["authority_canonical_hash"] for item in package["issued_authorities"])
               == sorted(subject["work_authority_digests"]), "states other limits than the signed job")
         _need(_identical(package.get("customer_value_pool"), job["value_pool"])
@@ -697,21 +775,35 @@ def _check_job(record: dict[str, Any], entry: dict[str, Any], pack: _Pack) -> No
             and all(_identical(contract.get(name), lane[name]) for name in ("max_uses", "value_max_minor", "currency")),
             "states other limits than the signed job",
         )
-    if job["close_event_digest"] is None:
-        _need(close is None, "comes with an end it does not name")
-    elif close is None:
-        pack.absent("close_event")
-    else:
-        unsigned = {name: value for name, value in close.items() if name not in ("canonical_hash", "signature")}
+    if job["end_event_digest"] is None:
+        _need(end is None, "comes with an end it does not name")
+    elif end is None:
+        pack.absent("end_event")
+    elif job["ended_how"] == "closed":
+        unsigned = {name: value for name, value in end.items() if name not in ("canonical_hash", "signature")}
         digest = hashlib.sha256(_canonical_json_bytes(unsigned)).hexdigest()
-        key = pack.key_for(close["binding_key_id"], close["ended_at"])
+        key = pack.key_for(end["binding_key_id"], end["ended_at"])
         _need(
-            close["canonical_hash"].removeprefix("sha256:") == digest and job["close_event_digest"] == "sha256:" + digest
-            and close["root_permit_id"] == subject["id"] and close["project_id"] == record["project_id"]
-            and times(close["ended_at"]) == times(job["ended_at"])
-            and key and _verify_ed25519(key, close["canonical_hash"].encode("ascii"), close["signature"]),
+            end["canonical_hash"].removeprefix("sha256:") == digest and job["end_event_digest"] == "sha256:" + digest
+            and end["root_permit_id"] == subject["id"] and end["project_id"] == record["project_id"]
+            and times(end["ended_at"]) == times(job["ended_at"])
+            and key and _verify_ed25519(key, end["canonical_hash"].encode("ascii"), end["signature"]),
             "names an end of the job that did not verify",
         )
+    else:
+        event = end["revocation_event"]
+        unsigned = {name: value for name, value in event.items() if name != "signature"}
+        digest = hashlib.sha256(_canonical_json_bytes(unsigned)).hexdigest()
+        key = pack.key_for(end["issuer_key_id"], event["revoked_at"])
+        _need(
+            _permit_revoked_schema_error(event) == (None, None) and event["effective_at"] == event["revoked_at"]
+            and job["end_event_digest"] == "sha256:" + digest
+            and event["permit_id"] == subject["id"] and event["project_id"] == record["project_id"]
+            and times(event["revoked_at"]) == times(job["ended_at"])
+            and key and _verify_ed25519(key, digest.encode("ascii"), event["signature"]),
+            "names an end of the job that did not verify",
+        )
+    unnamed = root is not None and "subject_id" not in root["canonical_payload"]
     parents = {subject["id"], *(item["permit_id"] for item in members["items"])}
     for item in members["items"]:
         _need(item["permit_id"] != subject["id"], "lists the job as one of its own actions")
@@ -720,11 +812,16 @@ def _check_job(record: dict[str, Any], entry: dict[str, Any], pack: _Pack) -> No
             continue
         attributes = _attributes(decision)
         binding = attributes.get("work_binding_v2") or attributes.get("work_binding_v1") or {}
-        parent = decision["canonical_payload"].get("parent_permit_id")
+        payload = decision["canonical_payload"]
+        parent = payload.get("parent_permit_id")
+        # An older form of the signed decision does not say whom it was given to.
+        unnamed += "subject_id" not in payload
+        _need(payload.get("subject_id", item["agent_id"]) == item["agent_id"], "gives an action to another agent than the signed one")
         _need(parent in parents or (parent is not None and not members["complete"]), "lists an action of another job")
         _need(item["authority_id"] == binding.get("authority_id") and (not binding or (
             binding["root_permit_id"] == subject["id"]
             and binding["authority_canonical_hash"] in subject["work_authority_digests"])), "lists an action of another job")
+    return {"unnamed": int(unnamed)}
 
 
 def _check_tree(record: dict[str, Any], entry: dict[str, Any], pack: _Pack, authority_keys: dict[str, Any] | None) -> dict[str, Any]:
@@ -825,7 +922,7 @@ def verify_rollup(
         pack = _Pack(entry, project_id=project_id, key_for=key_for, verify_decision=verify_decision, signed=signed, times=times)
         pack.as_of = times(record["read"]["read_at"])
         if kind == JOB:
-            _check_job(record, entry, pack)
+            proof = _check_job(record, entry, pack)
         else:
             proof = _check_tree(record, entry, pack, authority_keys)
         pack.nothing_extra()
@@ -870,10 +967,13 @@ def _keels_word(record: dict[str, Any], proof: dict[str, Any]) -> list[str]:
         f"that no other {'agent or action' if tree else 'action'} belongs in this list",
         "how far each send got, and that an action listed as not sent was not sent",
         "that each named check was the one to count when this was put together",
+        "when an agent, the project, a Permit"
+        + (" or whoever gave the first grant" if tree else "") + " was stopped, and that there was no other stop",
     ]
     if not tree:
-        return said + ["how much of the job's limits was used",
-                       *(["when the job was revoked"] if members["job"]["ended_how"] == "revoked" else [])]
+        ended = members["job"]["ended_how"] if members["job"]["end_event_digest"] is None else None
+        return said + ["how much of the job's limits was used", *([f"that and when the job was {ended}"] if ended else []),
+                       *([f"which agent {proof['unnamed']} Permits were given to"] if proof["unnamed"] else [])]
     return said + [
         "when a grant was recorded or revoked, and when a signing key ended", "how much each agent used",
         "which agents still have a working Keel credential", "whether each action was inside the scope of its grant",

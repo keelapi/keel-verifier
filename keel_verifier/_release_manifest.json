@@ -535,7 +535,7 @@
     "keel_verifier/offline_schema.py": "38f42dbde71a7a86fdabd79a1fb7ef574da40a80adf473d2ea9b12f270fcd77e",
     "keel_verifier/online_calls.py": "470fc032d45fb5e7c0f0343546271b1217911c4aecbe723d4bf2e1b159b1f16f",
     "keel_verifier/outcome_checks.py": "144838bd74826c0a97225bd5588120723673f328c7e83b9bba956a438a64721d",
-    "keel_verifier/outcome_rollups.py": "8e41d0d7cff996f163347e49bf8e96df8521774a0568bd0d5f02f1685f2d68f4",
+    "keel_verifier/outcome_rollups.py": "907eb6385cc92f3899e7d31f7b8cf7e30aabb0e70f14cc79748753566ca343e4",
     "keel_verifier/outcome_windows.py": "440182e52274979a92d42c30b2691bec8fa3ebcbe601f7ecc7fcbe672e09cd14",
     "keel_verifier/permit_assurance.py": "48a11b5ce629072f0e534f173140827204e924a11d0f95841bb035cd6f2866e9",
     "keel_verifier/permit_co_signature.py": "573701edd53a9ef3cc54a84f19bbfa485aa664128a92ff792ad3ab9f493e90ef",

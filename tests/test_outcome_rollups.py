@@ -82,6 +82,7 @@ class Child:
             "permit_id": self.permit_id, "answered_permit_id": None, "decision_digest": digest, "decision": decision,
             "approved": "no" if decision == "deny" else "yes",
             "approval_digest": "sha256:" + _jcs(self.event) if self.event else None,
+            "agent_id": self.decision["canonical_payload"]["subject_id"],
             "request_id": self.request_id if sent else None, "execution_id": _id(4, number) if sent else None,
             "attempt_digest": self.attempt["digest"] if sent else None,
             "sent_at": self.attempt["record"]["signed_at"] if sent else None, "state": "done" if sent else "not_sent",
@@ -144,21 +145,22 @@ def _job(*children, **changes):
     ]
     members = {
         "job": {
+            "agent_id": root["canonical_payload"]["subject_id"],
             "ended_how": "closed", "expires_at": DAY + "18:00:00Z", "ended_at": DAY + "11:00:00Z",
-            "close_event_digest": "sha256:" + end_digest, "value_pool": None,
+            "end_event_digest": "sha256:" + end_digest, "value_pool": None,
             "authorities": [{
                 "authority_id": "pay", "digest": digest, "max_uses": 5, "reserved_uses": 0, "consumed_uses": 2,
                 "released_uses": 1, "value_max_minor": 50000, "reserved_value_minor": 0, "consumed_value_minor": 40000,
                 "currency": "USD",
             }],
         },
-        "complete": True, "items": [{**child.line, "authority_id": "pay"} for child in children],
+        "complete": True, "stops": [], "items": [{**child.line, "authority_id": "pay"} for child in children],
     }
     record = _whole("job", {"id": JOB_ID, "permit_id": JOB_ID, "decision_digest": "sha256:" + root["binding_canonical_hash"],
                             "work_authority_digests": [digest]}, members, **changes)
     return {
         "id": JOB_ID, "kind": "outcome_checks", "subject_type": "job", **_evidence(children), "decision": root,
-        "work_authorities": {digest: lane}, "close_event": close, "chain_length": 1, "checks": [_sign_record(record)[0]],
+        "work_authorities": {digest: lane}, "end_event": close, "chain_length": 1, "checks": [_sign_record(record)[0]],
     }
 
 
@@ -202,7 +204,7 @@ def _tree(late=False):
     record = _whole(
         "agent_tree", {"id": top, "grant_digest": top, "agent_id": AGENTS[0]},
         {
-            "complete": True, "above": [], "top": line(top, None, AGENTS[0], 0, 300, 0),
+            "complete": True, "stops": [], "above": [], "top": line(top, None, AGENTS[0], 0, 300, 0),
             "items": [line(digest, top, AGENTS[number], 1, 100, 70) for number, (digest, _) in enumerate(kids, start=1)],
             "actions": {"complete": True, "items": [
                 {**child.line, "agent_id": AGENTS[number], "grant_digest": kids[number - 1][0], "scope": "inside"}
@@ -272,6 +274,7 @@ def test_a_whole_job_and_a_whole_tree_verify(job, tree):
     assert (check["answer_recorded"], check["complete"], check["actions"]) == ("matches", True, 4)
     assert {name: count for name, count in check["counts"].items() if count} == {"matches": 2, "denied": 1, "unused": 1}
     assert "how much of the job's limits was used" in check["only_keels_word"]
+    assert not any("given to" in line for line in check["only_keels_word"])
     result, seen = _verify(tree)
     assert result.ok, seen
     check = seen["outcome_check"]
@@ -301,7 +304,7 @@ def test_an_agent_that_acted_after_its_parent_was_stopped():
 
 
 @pytest.mark.parametrize("kind", ["decisions", "transitions", "attempts", "child_checks", "decision", "work_authorities",
-                                  "close_event", "grants"])
+                                  "end_event", "grants"])
 def test_missing_records_are_named_and_never_passed(job, tree, kind):
     for whole in (job, tree):
         if not whole.get(kind):
@@ -316,6 +319,111 @@ def test_missing_records_are_named_and_never_passed(job, tree, kind):
         one = deepcopy(job)
         one[kind].popitem()
         assert _verify(one)[1]["outcome_check"]["not_supplied"] == {"child_checks": 1}
+
+
+def _stop(of, who=None, start="10:00:00Z", until=None):
+    return {"of": of, "id": who, "how": "quarantined", "from": start and DAY + start,
+            "until": until and DAY + until, "event_id": None}
+
+
+def _with_stops(entry, *stops):
+    return _changed(entry, lambda entry, record: record["members"].update(stops=list(stops)))
+
+
+def test_a_send_while_someone_was_stopped(job, tree):
+    """Every send here is at about 10:01."""
+
+    worker = job["checks"][0]["record"]["members"]["job"]["agent_id"]
+    permit = _items(job["checks"][0]["record"])[0]["permit_id"]
+    for whole, held, reasons in (
+        (tree, _stop("agent", AGENTS[1]), ["active_after_agent_stopped"]),
+        (tree, _stop("agent", AGENTS[0]), ["active_after_agent_above_stopped"]),
+        (tree, _stop("project"), ["active_after_project_stopped"]),
+        (tree, _stop("giver", PERSON), ["active_after_giver_stopped"]),
+        (tree, _stop("agent", AGENTS[1], None), ["stop_time_not_known"]),
+        (tree, _stop("agent", AGENTS[1], until="10:00:30Z"), []),
+        (tree, _stop("agent", AGENTS[1], "10:30:00Z"), []),
+        (job, _stop("agent", worker), ["active_after_agent_stopped"]),
+        (job, _stop("permit", permit), ["active_after_permit_revoked"]),
+        (job, _stop("project", None, "10:30:00Z"), []),
+    ):
+        result, seen = _verify(_with_stops(whole, held))
+        check = seen["outcome_check"]
+        assert result.ok and check["reasons"] == reasons, (held, check)
+        assert any("was stopped" in line for line in check["only_keels_word"])
+        assert (check["answer_recorded"] == "matches") == (not reasons)
+
+
+def test_a_stop_this_version_cannot_place_is_refused(job, tree):
+    for whole, held in (
+        (tree, _stop("agent", OTHER)), (tree, _stop("permit", OTHER)), (tree, _stop("project", OTHER)),
+        (tree, _stop("somebody", OTHER)), (job, _stop("giver", PERSON)), (tree, {"of": "project"}),
+        (tree, _stop("project", None, "10:30:00Z", "10:00:00Z")), (tree, _stop("project", None, "soon")),
+    ):
+        entry = deepcopy(whole)
+        record = entry["checks"][0]["record"]
+        record["members"]["stops"] = [held]
+        entry["checks"] = [_sign_record(record)[0]]
+        assert not _verify(entry)[0].ok, held
+
+
+def test_a_stop_cannot_be_kept_apart_from_the_answer(tree):
+    entry = _with_stops(tree, _stop("project"))
+    record = entry["checks"][0]["record"]
+    record.update(answer="matches", reasons=[])
+    entry["checks"] = [_sign_record(record)[0]]
+    assert not _verify(entry)[0].ok
+
+
+def _revoked(job, **changes):
+    event = {
+        "permit_id": JOB_ID, "project_id": PROJECT, "actor_id": PERSON, "actor_kind": "user",
+        "reason_code": "permit.revoked.operator_requested", "revoked_at": DAY + "11:00:00+00:00",
+        "effective_at": DAY + "11:00:00+00:00", **changes,
+    }
+    digest = hashlib.sha256(_canonical_json_bytes(event)).hexdigest()
+    event["signature"] = _signed_text(digest).removeprefix("ed25519:")
+
+    def change(entry, record):
+        entry["end_event"] = {"revocation_event": event, "revocation_canonical_hash": digest,
+                              "issuer_key_id": record["key_id"]}
+        record["members"]["job"].update(ended_how="revoked", end_event_digest="sha256:" + digest)
+
+    return _changed(job, change)
+
+
+def test_a_revoked_job_needs_its_signed_event(job):
+    result, seen = _verify(_revoked(job))
+    assert result.ok and seen["outcome_check"]["answer_recorded"] == "matches", seen
+    for wrong in ({"permit_id": OTHER}, {"project_id": OTHER}, {"revoked_at": DAY + "12:00:00+00:00"},
+                  {"effective_at": DAY + "12:00:00+00:00"}, {"actor_id": "someone"}):
+        assert not _verify(_revoked(job, **wrong))[0].ok, wrong
+    forged = _revoked(job)
+    forged["end_event"]["revocation_event"]["signature"] = base64.b64encode(b"x" * 64).decode("ascii")
+    assert not _verify(forged)[0].ok
+
+    def unsigned(entry, record):
+        entry["end_event"] = None
+        record["members"]["job"].update(ended_how="revoked", end_event_digest=None)
+
+    result, seen = _verify(_changed(job, unsigned))
+    check = seen["outcome_check"]
+    assert result.ok and (check["answer_recorded"], check["reasons"]) == ("cannot_be_checked", ["job_end_not_signed"])
+    assert "that and when the job was revoked" in check["only_keels_word"]
+
+
+def test_an_expired_job_that_nobody_closed_is_not_confirmed(job):
+    def change(entry, record):
+        entry["end_event"] = None
+        record["members"]["job"].update(ended_how=None, ended_at=None, end_event_digest=None)
+
+    result, seen = _verify(_changed(job, change))
+    assert result.ok and seen["outcome_check"]["reasons"] == ["job_expired_not_closed"]
+    assert seen["outcome_check"]["answer_recorded"] == "not_confirmed_yet"
+
+
+def _other_agent(entry, record):
+    _items(record)[0]["agent_id"] = OTHER
 
 
 def _drop(entry, record):
@@ -363,7 +471,7 @@ def _other_words(entry, record):
 
 
 @pytest.mark.parametrize("change", [
-    _drop, _twice, _swap, _never_checked, _other_send, _other_time, _after_all, _from_another_project, _other_words,
+    _drop, _twice, _swap, _never_checked, _other_send, _other_time, _after_all, _from_another_project, _other_words, _other_agent,
 ], ids=lambda change: change.__name__)
 def test_a_child_left_out_repeated_swapped_or_stale_is_refused(entry, change):
     result, seen = _verify(_changed(entry, change))
