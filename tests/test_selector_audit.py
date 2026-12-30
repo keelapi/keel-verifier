@@ -10,7 +10,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 AUDIT_SUBSET = (
     "keel_verifier/canonical/permit_binding.py",
-    "keel_verifier/verifier.py",
+    "keel_verifier/checks/permit_decision.py",
     "keel_verifier/data/semantics/permit/decision_v1.json",
 )
 
@@ -73,7 +73,7 @@ def test_allowlist_entries_are_required() -> None:
             "",
         ),
         (
-            "keel_verifier/verifier.py",
+            "keel_verifier/checks/permit_decision.py",
             '"v7": _PERMIT_DECISION_V7_CANONICAL_FIELDS,',
             "",
         ),

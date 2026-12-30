@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.54.0
+
+Internal reorganisation. The checks, messages, exit codes and output fields are the same as in 3.53.0.
+
+- The code in `keel_verifier/verifier.py` now lives in `keel_verifier/checks/`, one subject per file. Everything that could be imported from `keel_verifier.verifier` still can.
+- **For programs that replace private names.** Setting or deleting a name on `keel_verifier.verifier`, such as `verifier._load_key_manifest`, still changes it for the code that uses it. Going around the module may not: writing to its `__dict__` does not reach that code, and writing to a function's `__globals__` reaches only the code in the same file. Functions and classes now report the file they live in as their `__module__`, so objects pickled with this version cannot be loaded by 3.53.0.
+
 ## 3.53.0
 
 This release makes `VERIFIED` and exit code `0` stricter. Good evidence verifies as before. Entries marked **Verdict change** can turn an exit `0` into a `1` or `2`; the exit codes are listed in the README.

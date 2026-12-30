@@ -45,7 +45,8 @@ from cryptography.hazmat.primitives.serialization import Encoding
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TSA_TRUST = REPO_ROOT / "keel_verifier" / "data" / "tsa_trust"
 BUNDLE = TSA_TRUST / "tsa_trust_bundle_v1.json"
-VERIFIER = REPO_ROOT / "keel_verifier" / "verifier.py"
+# The file that pins the bundle's hash.
+HASH_PIN = REPO_ROOT / "keel_verifier" / "checks" / "tsa.py"
 RECEIPTS_FIXTURE = REPO_ROOT / "tests" / "fixtures" / "tsa" / "public_ca_receipts_v1.json"
 
 # A CA publishes the CRL covering the certificates it ISSUES. The URL lives in
@@ -349,11 +350,11 @@ def write_bundle(
     _atomic_write(BUNDLE, serialized.encode("utf-8"))
 
     digest = _sha256(BUNDLE.read_bytes())
-    source = VERIFIER.read_text(encoding="utf-8")
+    source = HASH_PIN.read_text(encoding="utf-8")
     start = source.index("TSA_TRUST_BUNDLE_V1_HASH = (")
     end = source.index(")", start)
     updated = f'TSA_TRUST_BUNDLE_V1_HASH = (\n    "{digest}"\n'
-    _atomic_write(VERIFIER, (source[:start] + updated + source[end:]).encode("utf-8"))
+    _atomic_write(HASH_PIN, (source[:start] + updated + source[end:]).encode("utf-8"))
     return digest
 
 
