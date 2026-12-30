@@ -482,8 +482,11 @@ def _one_check(
 # ── Several sources about one action ────────────────────────────────────────
 
 
-def _source(record: dict[str, Any]) -> tuple[Any, Any]:
-    return record["source"]["class"], record["source"]["reader_id"]
+def _source(record: dict[str, Any]) -> tuple[Any, Any, Any]:
+    """Another set-up of the same reader (address, secret or account) is another source."""
+
+    setup = record["reader"]["setup_id"] if "reader" in record else None
+    return record["source"]["class"], record["source"]["reader_id"], setup
 
 
 def last_words(ordered: list[dict[str, Any]]) -> list[dict[str, Any]]:
