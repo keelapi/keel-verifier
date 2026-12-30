@@ -11,8 +11,15 @@ Two things are reported apart and must never be merged into one verdict:
   signed ones, and its answer follows from the facts inside it;
 * **the answer it recorded**, which may well be "doesn't match".
 
-Not shown by any of this: that the provider really said it, that the connector
-which relayed it was honest, or that no newer check exists.
+A check may have been read through a separate reader that an admin set up
+(``keel.outcome_rules.v2``). Then the record must name the reader, a connection other than
+the one that acted, and hold the reader's account against the one the admin fixed. When two
+sources say different things about one action, that is reported, and a *matches* of a weaker
+source never takes the place of a *doesn't match* of a stronger one.
+
+Not shown by any of this: that the provider really said it, that the connector or reader
+which relayed it was honest, that a separate reader is another machine or run by other
+people, or that no newer check exists.
 
 What differs between actions is data: ``data/outcome_profiles.v1.json``, the same
 file keel-api uses. The rule that reads it is written here on its own, apart from
@@ -35,7 +42,18 @@ import rfc8785
 RECORD_KIND = "keel.outcome_check.v1"
 ENTRY_KIND = "outcome_checks"
 RULES_VERSION = "keel.outcome_rules.v1"
+#: For a record with a ``reader`` part: read through a separate reader, from a fixed account.
+READER_RULES_VERSION = "keel.outcome_rules.v2"
 SOURCE_CLASS = "connector_relayed_read"
+SEPARATE_READER = "separate_customer_reader"
+#: Weakest first.
+_STRENGTH = {SOURCE_CLASS: 1, SEPARATE_READER: 2}
+READ_THROUGH = {
+    SOURCE_CLASS: "the customer's connector that did the action",
+    SEPARATE_READER: "a reader Keel registered as separate from the connector that did the action",
+}
+SEPARATION_RULE = "keel.separate_connection.v1"
+ACCOUNT_BASIS = "stated_by_admin"
 READ_TOOL = "outcome.read"
 COMMITMENT_METHOD = "keel.salted_sha256_jcs.v1"
 #: How far the provider's stated read time may lie outside Keel's own request.
@@ -59,6 +77,12 @@ BLOCKERS = frozenset({
     NO_PROFILE, NO_ATTEMPT, "facts_not_supported", "approved_facts_missing", "environment_not_supported",
     "no_lookup_id", "reader_not_registered", "commitment_cannot_be_opened",
 })
+#: Why a separate reader could not be used. Nobody was asked instead, so the source has no class.
+READER_BLOCKERS = frozenset({
+    "separate_reader_removed", "separate_reader_changed", "reader_is_not_separate", "acting_connection_changed",
+})
+#: The live gate. Both can only be said where a reader is set up.
+_LIVE_BLOCKERS = frozenset({"live_check_refused", "reader_set_up_for_live"})
 INCOMPLETE_READS = frozenset({
     "not_found", "provider_unavailable", "connection_needs_attention", "invalid_reply",
 })
@@ -126,6 +150,10 @@ def compare(record: dict[str, Any], profile: dict[str, Any] | None) -> tuple[str
     if record["blocker"] is not None:
         return CANNOT_BE_CHECKED, [record["blocker"]], unchecked
     outcome = record["read"]["result"]
+    account = record["reader"]["account"]["result"] if "reader" in record else "same"
+    if account == "different" or (outcome == "read" and account != "same"):
+        # Another account's record, or its "not found", says nothing about the approved one.
+        return CANNOT_BE_CHECKED, ["account_differs"], unchecked
     if outcome in INCOMPLETE_READS:
         return NOT_CONFIRMED_YET, [outcome], unchecked
     if outcome != "read" or profile is None:
@@ -257,6 +285,38 @@ def _profile_of(record: dict[str, Any]) -> dict[str, Any] | None:
     return known[1]
 
 
+def _reader_fits(record: dict[str, Any], profile: dict[str, Any] | None) -> bool:
+    """Whether the ``reader`` part is whole and agrees with the source, the profile and the read."""
+
+    reader, source, blocker = record["reader"], record["source"], record["blocker"]
+    if profile is None or profile.get("read_by") != SEPARATE_READER:
+        return False
+    if isinstance(reader, dict) and reader.get("separation_rule", SEPARATION_RULE) != SEPARATION_RULE:
+        raise Unsupported("a rule for separate readers that this version does not know")
+    account = reader["account"]
+    result = account["result"]
+    known = result in ("same", "different")
+    live = record["approved_environment"] in profile["environment"].get("live", [])
+    return (
+        set(reader) == {"setup_id", "acting_connection_id", "separation_rule", "environment", "account"}
+        and bool(_UUID.fullmatch(reader["setup_id"])) and bool(_UUID.fullmatch(source["reader_id"]))
+        and source["reader_id"] != reader["acting_connection_id"]
+        and reader["environment"] in ("test", "live")
+        # No class exactly when the set-up could not be used, and then nothing was read.
+        and (source["class"] is not None or blocker is not None)
+        and (blocker not in READER_BLOCKERS or source["class"] is None)
+        # A reader set up for test never answers for a live action, or the reverse.
+        and (blocker is not None or reader["environment"] == ("live" if live else "test"))
+        and set(account) == {"expected", "basis", "result"} | ({"found"} if known else set())
+        and account["basis"] == ACCOUNT_BASIS and _commitment(account["expected"])
+        and (known or result == "not_read")
+        and known == (record["read"]["result"] in ("read", "not_found"))
+        and (not known or (_commitment(account["found"])
+                           and (account["found"] == account["expected"]) == (result == "same")))
+        and (record["read"]["result"] != "read" or _identical(record["read"]["account"], account["found"]))
+    )
+
+
 def _well_formed(record: dict[str, Any], profile: dict[str, Any] | None) -> bool:
     """Whether every part of the record is present, known and consistent with the rest."""
 
@@ -264,17 +324,23 @@ def _well_formed(record: dict[str, Any], profile: dict[str, Any] | None) -> bool
     blocked = blocker is not None
     was_read = isinstance(read, dict) and read.get("result") == "read"
     started_by(record)
+    separate = record["rules_version"] == READER_RULES_VERSION
+    classes = (SEPARATE_READER, None) if separate else (SOURCE_CLASS,)
+    if separate and not _reader_fits(record, profile):
+        return False
+    if not separate and profile is not None and "read_by" in profile:
+        return False  # That version of the profile is for separate readers only.
     if not (
-        set(record) - {"started_by"} == _FIELDS
+        set(record) - {"started_by"} == _FIELDS | ({"reader"} if separate else set())
         and set(record["subject"]) == _SUBJECT_FIELDS
         and isinstance(record["source"], dict)
         and set(record["source"]) == {"class", "reader_id", "tool"}
-        and record["source"]["class"] == SOURCE_CLASS and record["source"]["tool"] == READ_TOOL
+        and record["source"]["class"] in classes and record["source"]["tool"] == READ_TOOL
         and type(record["check_sequence"]) is int
         and (type(record["subject"]["attempt_sequence"]) is int) == (record["subject"]["attempt_digest"] is not None)
         and record["members"] is None and record["window"] is None
         and type(record["already_linked"]) is bool
-        and (blocker is None or blocker in BLOCKERS)
+        and (blocker is None or blocker in BLOCKERS or (separate and blocker in READER_BLOCKERS | _LIVE_BLOCKERS))
         and (profile is None) == (blocker == NO_PROFILE)
         and record["does_not_establish"] == (profile["does_not_establish"] if profile else WITHOUT_PROFILE_OPEN)
         and isinstance(read, dict) and set(read) == {"result", "complete", "read_at", "environment", "account"}
@@ -328,7 +394,9 @@ def _states_what_was_approved(record: dict[str, Any], profile: dict[str, Any] | 
         _applies(profile, facts, tool)
         and approved is not None and _identical(stated, approved)
         and isinstance(environment, str) and record["approved_environment"] == environment
-        and environment in profile["environment"]["allowed"]
+        # Live only through a separate reader: ``_reader_fits`` holds its set-up against this.
+        and (environment in profile["environment"]["allowed"]
+             or ("reader" in record and environment in profile["environment"].get("live", [])))
     )
 
 
@@ -357,7 +425,7 @@ def _one_check(
         raise _Refused(f"{name} has no valid Keel signature.")
     subject = record.get("subject")
     if (
-        record.get("kind") != RECORD_KIND or record.get("rules_version") != RULES_VERSION
+        record.get("kind") != RECORD_KIND or record.get("rules_version") not in (RULES_VERSION, READER_RULES_VERSION)
         or (isinstance(subject, dict) and subject.get("type") != "action")
     ):
         raise _Refused(f"{name} is of a kind this version cannot judge.", "unsupported")
@@ -383,8 +451,11 @@ def _one_check(
         raise _Refused(f"{name} belongs to another Permit or attempt.")
     if not linked and record["blocker"] not in (NO_ATTEMPT, NO_PROFILE):
         raise _Refused(f"{name} compared an action with no signed record of being sent.")
-    if record["source"]["reader_id"] != target:
-        raise _Refused(f"{name} was read through another connector than the action was sent through.")
+    acted = record["reader"]["acting_connection_id"] if "reader" in record else record["source"]["reader_id"]
+    if acted != target:
+        raise _Refused(f"{name} was read through another connector than the action was sent through."
+                       if "reader" not in record else
+                       f"{name} was read through a reader set up for another connector than the one that acted.")
     try:
         if not _states_what_was_approved(record, profile, decision):
             raise _Refused(f"{name} states other approved facts than the Permit does.")
@@ -406,6 +477,71 @@ def _one_check(
     if (record["answer"], record["reasons"], [fact["result"] for fact in record["facts"]]) != answer:
         raise _Refused(f"The answer of {name[0].lower() + name[1:]} does not follow from its own facts.")
     return record
+
+
+# ── Several sources about one action ────────────────────────────────────────
+
+
+def _source(record: dict[str, Any]) -> tuple[Any, Any]:
+    return record["source"]["class"], record["source"]["reader_id"]
+
+
+def last_words(ordered: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The last completed comparison of every source, strongest first. ``ordered``: oldest read first."""
+
+    last: dict[Any, dict[str, Any]] = {}
+    for record in reversed(ordered):
+        if record["answer"] in (MATCHES, DOES_NOT_MATCH):
+            last.setdefault(_source(record), record)
+    return sorted(last.values(), key=lambda record: -_STRENGTH[record["source"]["class"]])
+
+
+def that_counts(ordered: list[dict[str, Any]]) -> dict[str, Any]:
+    """The newest check, unless a stronger source last saw a mismatch that it would hide."""
+
+    newest = ordered[-1]
+    if newest["answer"] == MATCHES:
+        for record in last_words(ordered):
+            if record["answer"] == DOES_NOT_MATCH and (
+                _STRENGTH[record["source"]["class"]] > _STRENGTH[newest["source"]["class"]]
+            ):
+                return record
+    return newest
+
+
+def sources_disagree(ordered: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+    """What each source last said, when they do not all say the same."""
+
+    last = last_words(ordered)
+    if len({record["answer"] for record in last}) < 2:
+        return None
+    return [
+        {"check": record["check_sequence"], "source": record["source"]["class"],
+         "reader_id": record["source"]["reader_id"], "answer": record["answer"]}
+        for record in last
+    ]
+
+
+def _reader_summary(record: dict[str, Any]) -> dict[str, Any] | None:
+    if "reader" not in record:
+        return None
+    reader = record["reader"]
+    return {
+        "reader_id": record["source"]["reader_id"], "setup_id": reader["setup_id"],
+        "separation_rule": reader["separation_rule"], "environment": reader["environment"],
+        "account": reader["account"]["result"], "account_fixed_by": "a project admin, who stated it to Keel",
+    }
+
+
+def _keels_word(record: dict[str, Any]) -> list[str]:
+    if "reader" not in record:
+        return ["that the connector relayed the provider's record truthfully"]
+    return [
+        "that the reader could only read, and was not on the host of a connection that can act",
+        "that the reader and the connection that acted had different secrets",
+        "that the reader relayed the provider's record truthfully",
+        "that the connection that acted uses the account the admin fixed",
+    ]
 
 
 def verify_checks(
@@ -448,16 +584,22 @@ def verify_checks(
             return failed(exc.reason, exc.coverage)
         previous = envelope["digest"]
     # The newest read, not the last one stored: two checks at once can finish out of order.
-    last = max((check["record"] for check in checks),
-               key=lambda record: (times(record["received_at"] or record["recorded_at"]), record["check_sequence"]))
+    ordered = sorted((check["record"] for check in checks),
+                     key=lambda record: (times(record["received_at"] or record["recorded_at"]), record["check_sequence"]))
+    last = that_counts(ordered)
     summary.update(
         record_intact=True, checks=len(checks), answer_recorded=last["answer"],
         answer_label=ANSWER_LABELS[last["answer"]], reasons=last["reasons"], semantic_id=last["semantic_id"],
         read_at=last["read"]["read_at"], recorded_at=last["recorded_at"],
         not_checked=[fact["fact"] for fact in last["facts"] if fact["result"] == "not_checked"],
         does_not_establish=list(last["does_not_establish"]), started_by=started_by(last) or "not_stated",
+        source_class=last["source"]["class"],
+        read_through=READ_THROUGH.get(last["source"]["class"], "no reader: the separate reader could not be used"),
+        reader=_reader_summary(last), counted_check=last["check_sequence"],
+        newest_answer=ordered[-1]["answer"], sources_disagree=sources_disagree(ordered),
+        only_keels_word=_keels_word(last),
         history=[{"check": check["record"]["check_sequence"], "answer": check["record"]["answer"],
-                  "recorded_at": check["record"]["recorded_at"],
+                  "source_class": check["record"]["source"]["class"], "recorded_at": check["record"]["recorded_at"],
                   "started_by": started_by(check["record"]) or "not_stated"} for check in checks],
     )
     return "signed", summary

@@ -656,7 +656,7 @@ def _verify_records(record, public_key, artifact, authority_keys):
                 result["answers"]["tamper_evidence"] = _answer(
                     True, "Keel signed every check, and each answer follows from the facts recorded in it.")
                 relayed = ("a list read through " + summary["read_through"] if of_a_window
-                           else "the provider's record through the customer's connector")
+                           else f"the provider's record through {summary.get('read_through')}")
                 # Never "verified": the record is intact, and what it says is reported beside it.
                 result["answers"]["outcome"] = _answer(
                     False, f"Answer recorded: {summary['answer_label']}. " + (

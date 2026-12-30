@@ -1831,6 +1831,10 @@ def _print_human(result: VerifyResult, export_path: str, stream) -> None:
                     counted = ", ".join(f"{count} {name}" for name, count in check["counts"].items() if count)
                     print(f"    {check['actions']} actions, list {'complete' if check['complete'] else 'NOT complete'}: "
                           f"{counted or 'none'}", file=stream)
+                    if check["child_sources"] and check["child_sources"]["weakest"]:
+                        from .outcome_checks import READ_THROUGH
+
+                        print(f"    Weakest source behind it: {READ_THROUGH[check['child_sources']['weakest']]}", file=stream)
                     if check["subject"] == "agent_tree":
                         inside = check["agent_counts"]["inside"]
                         print(f"    {check['agents']} agents below the first, {inside} inside their grants. {check['covers']}",
@@ -1841,7 +1845,15 @@ def _print_human(result: VerifyResult, export_path: str, stream) -> None:
                 elif check["record_intact"]:
                     why = f" ({', '.join(check['reasons'])})" if check["reasons"] else ""
                     print(f"    Answer recorded: {check['answer_label']}{why}, provider read at "
-                          f"{check['read_at'] or 'no time: not read'}, through the customer's connector", file=stream)
+                          f"{check['read_at'] or 'no time: not read'}, through {check['read_through']}", file=stream)
+                    if check["sources_disagree"]:
+                        print("    SOURCES DISAGREE: " + "; ".join(
+                            f"check {said['check']}, {said['source']}: {said['answer']}" for said in check["sources_disagree"]
+                        ) + ". A person should look.", file=stream)
+                    if check["reader"]:
+                        print(f"    Account read: {check['reader']['account']} as the one fixed by "
+                              f"{check['reader']['account_fixed_by']}", file=stream)
+                    print(f"    Only Keel's word: {'; '.join(check['only_keels_word'])}", file=stream)
                     print(f"    Not checked: {', '.join(check['not_checked'])}", file=stream)
                     print(f"    Started by: {origin}", file=stream)
             revocation = record.get("revocation") or {}

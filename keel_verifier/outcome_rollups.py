@@ -38,6 +38,7 @@ from keel_verifier.outcome_checks import (
     Unsupported,
     _FIELDS,
     _Refused,
+    _STRENGTH,
     _attributes,
     _identical,
     _one_check,
@@ -47,6 +48,8 @@ from keel_verifier.outcome_checks import (
 JOB, AGENT_TREE = "job", "agent_tree"
 SUBJECTS = (JOB, AGENT_TREE)
 ROLLUP_RULES_VERSION = "keel.outcome_rollup_rules.v1"
+#: Also says how strong the source of each child is, and when two sources disagree about one.
+ROLLUP_SOURCES_VERSION = "keel.outcome_rollup_rules.v2"
 CLOCK_TOLERANCE = timedelta(seconds=5)
 TREE_COVERS = "Covers agents started through Keel. An agent started another way is not in this list."
 
@@ -88,7 +91,7 @@ _ORDER: tuple[tuple[str, tuple[str, ...]], ...] = (
         "decision_not_verified", "approval_not_verified", "grant_not_verified", "grant_not_recorded",
         "holder_is_not_an_agent", "scope_not_known", "send_time_not_known", "sent_close_to_end",
         "sent_close_to_stop", "stop_time_not_known", "delegated_close_to_end", "job_end_not_signed", "use_not_recorded", "no_signed_attempt", "send_was_settled", "send_failed",
-        "action_cannot_be_checked", "nothing_was_sent",
+        "action_cannot_be_checked", "sources_disagree", "nothing_was_sent",
     )),
 )
 REASONS = tuple(code for _, codes in _ORDER for code in codes)
@@ -116,6 +119,7 @@ _ITEM = {
 _ITEM_FIELDS = {JOB: _ITEM | {"authority_id"}, AGENT_TREE: _ITEM | {"grant_digest", "scope"}}
 _STOP_FIELDS = {"of", "id", "how", "from", "until", "event_id"}
 _CHECK_FIELDS = {"digest", "answer", "check_sequence", "read_at"}
+_COMPARED = (MATCHES, DOES_NOT_MATCH)
 _LINK_FIELDS = {
     "grant_digest", "parent_digest", "agent_id", "depth", "verified", "recorded_at", "starts_at", "expires_at",
     "revoked_at", "key_ended_at",
@@ -177,6 +181,8 @@ def _result_of(item: dict[str, Any]) -> tuple[str, str | None]:
     if item["check"] is None:
         return "never_checked", "action_never_checked"
     answer = item["check"]["answer"]
+    if answer == MATCHES and item["check"].get("disagrees_with") is not None:
+        return answer, "sources_disagree"
     return answer, None if answer == MATCHES else "action_" + answer
 
 
@@ -456,9 +462,22 @@ def judge(record: dict[str, Any], times: Any) -> None:
         reasons.add("list_cut_off")
     if not any(map(_sent, actions["items"])):
         reasons.add("nothing_was_sent")
+    if record["rules_version"] == ROLLUP_SOURCES_VERSION:
+        record["child_sources"] = _child_sources(actions["items"])
     record["read"]["complete"] = whole and "children_missing" not in reasons
     record["reasons"] = [code for code in REASONS if code in reasons]
     record["answer"] = next((answer for answer, codes in _ORDER if reasons & set(codes)), MATCHES)
+
+
+def _child_sources(items: list[dict[str, Any]]) -> dict[str, Any]:
+    """How many compared children each kind of source stands behind, and the weakest kind."""
+
+    counts: dict[str, int] = {}
+    for item in items:
+        if item["check"] is not None and item["check"]["answer"] in _COMPARED:
+            kind = item["check"]["source_class"]
+            counts[kind] = counts.get(kind, 0) + 1
+    return {"weakest": min(counts, key=_STRENGTH.__getitem__, default=None), "counts": dict(sorted(counts.items()))}
 
 
 # ── The shape of a record ───────────────────────────────────────────────────
@@ -468,6 +487,8 @@ def _check_shape(record: dict[str, Any], times: Any) -> None:
     kind, members, read = record["subject"]["type"], record["members"], record["read"]
     started_by(record)
     extra = {"covers"} if kind == AGENT_TREE else set()
+    sources = record["rules_version"] == ROLLUP_SOURCES_VERSION
+    extra |= {"child_sources"} if sources else set()
     _need(set(record) - {"started_by"} == _FIELDS | extra and set(record["subject"]) == _SUBJECT_FIELDS[kind],
           "has other fields than this record kind")
     if kind == AGENT_TREE:
@@ -502,7 +523,7 @@ def _check_shape(record: dict[str, Any], times: Any) -> None:
         actions = members["actions"]
     _need(type(members["complete"]) is bool and type(actions["complete"]) is bool, "contradicts itself")
     for item in actions["items"]:
-        _check_item_values(item, kind, moments[1], times)
+        _check_item_values(item, kind, moments[1], times, sources)
     items = actions["items"]
     agents = {item["agent_id"] for item in items} | (
         {members["job"]["agent_id"]} if kind == JOB else {link["agent_id"] for link in (*members["above"], members["top"], *members["items"])}
@@ -536,7 +557,15 @@ def _time_or_none(value: Any, times: Any) -> bool:
     return value is None or times(value) is not None
 
 
-def _check_item_values(item: dict[str, Any], kind: str, read_at: Any, times: Any) -> None:
+def _check_named(check: Any, sources: bool, *, other: bool = False) -> None:
+    fields = _CHECK_FIELDS | ({"source_class"} if sources else set()) | ({"disagrees_with"} if sources and not other else set())
+    _need(set(check) == fields and check["answer"] in ANSWERS and _SHA.fullmatch(check["digest"]),
+          "names a check it cannot name")
+    if sources and check["source_class"] not in _STRENGTH:
+        _need(check["source_class"] is None and check["answer"] == CANNOT_BE_CHECKED, "names a check without its source")
+
+
+def _check_item_values(item: dict[str, Any], kind: str, read_at: Any, times: Any, sources: bool) -> None:
     check = item["check"]
     _need(
         set(item) == _ITEM_FIELDS[kind] and item["state"] in _STATES and item["approved"] in ("yes", "no", "not_proven")
@@ -553,8 +582,16 @@ def _check_item_values(item: dict[str, Any], kind: str, read_at: Any, times: Any
     )
     _need(item["sent_at"] is None or times(item["sent_at"]) <= read_at + CLOCK_TOLERANCE, "lists a send from after it was made")
     if check is not None:
-        _need(set(check) == _CHECK_FIELDS and check["answer"] in ANSWERS and item["attempt_digest"] is not None
-              and _SHA.fullmatch(check["digest"]), "names a check it cannot name")
+        _need(item["attempt_digest"] is not None, "names a check it cannot name")
+        _check_named(check, sources)
+        against = check["disagrees_with"] if sources else None
+        if against is not None:
+            _check_named(against, sources, other=True)
+            _need(against["answer"] in _COMPARED and against["answer"] != check["answer"]
+                  and against["digest"] != check["digest"], "names a disagreement that is none")
+            # A match of a weaker source does not count over a mismatch of a stronger one.
+            _need(check["answer"] != MATCHES or _STRENGTH[against["source_class"]] <= _STRENGTH[check["source_class"]],
+                  "counts the weaker source")
 
 
 def _check_job_values(job: dict[str, Any], times: Any) -> None:
@@ -702,7 +739,9 @@ class _Pack:
                 "names a send that did not verify",
             )
         if item["check"] is not None:
-            self.child_check(item, decision, attempt if provable else None)
+            for named in (item["check"], item["check"].get("disagrees_with")):
+                if named is not None:
+                    self.child_check(item, named, decision, attempt if provable else None)
         return decision
 
     def approved(self, event: dict[str, Any], payload: dict[str, Any], key: str) -> bool:
@@ -717,8 +756,9 @@ class _Pack:
             and at and issued and issued <= at and _verify_ed25519(key, digest.encode("ascii"), event["signature"])
         )
 
-    def child_check(self, item: dict[str, Any], decision: dict[str, Any] | None, attempt: dict[str, Any] | None) -> None:
-        named = item["check"]
+    def child_check(
+        self, item: dict[str, Any], named: dict[str, Any], decision: dict[str, Any] | None, attempt: dict[str, Any] | None,
+    ) -> None:
         envelope = self.take("child_checks", named["digest"])
         if envelope is None or decision is None or attempt is None:
             return
@@ -734,6 +774,8 @@ class _Pack:
             raise ValueError("names a child that does not hold. " + exc.reason.rstrip(".")) from exc
         _need((record["answer"], record["check_sequence"], record["read"]["read_at"])
               == (named["answer"], named["check_sequence"], named["read_at"]), "states another answer than the check of an action")
+        _need("source_class" not in named or named["source_class"] == record["source"]["class"],
+              "states another source than the check of an action")
         _need(self.times(record["recorded_at"]) <= self.as_of + CLOCK_TOLERANCE, "names a check from after it was made")
 
     as_of: Any = None
@@ -907,7 +949,7 @@ def verify_rollup(
         return failed("The check has no valid Keel signature.")
     subject = record.get("subject")
     if (
-        record.get("kind") != RECORD_KIND or record.get("rules_version") != ROLLUP_RULES_VERSION
+        record.get("kind") != RECORD_KIND or record.get("rules_version") not in (ROLLUP_RULES_VERSION, ROLLUP_SOURCES_VERSION)
         or not isinstance(subject, dict) or subject.get("type") != kind
     ):
         return failed("The check is of a kind this version cannot judge.", "unsupported")
@@ -942,7 +984,7 @@ def verify_rollup(
     summary.update(
         record_intact=True, checks=1, answer_recorded=record["answer"], answer_label=ANSWER_LABELS[record["answer"]],
         reasons=record["reasons"], complete=record["read"]["complete"], counts=dict(actions["counts"]),
-        actions=actions["total"],
+        actions=actions["total"], child_sources=record.get("child_sources"),
         **({"agents": members["total"], "agent_counts": dict(members["counts"]), "covers": record["covers"],
             "actions_under_other_grants": members["actions_under_other_grants"],
             "grant_signatures": proof["grant_signatures"]} if tree else {}),
@@ -966,7 +1008,7 @@ def _keels_word(record: dict[str, Any], proof: dict[str, Any]) -> list[str]:
     said = [
         f"that no other {'agent or action' if tree else 'action'} belongs in this list",
         "how far each send got, and that an action listed as not sent was not sent",
-        "that each named check was the one to count when this was put together",
+        "that each named check was the one to count when this was put together, and that no other source disagreed",
         "when an agent, the project, a Permit"
         + (" or whoever gave the first grant" if tree else "") + " was stopped, and that there was no other stop",
     ]

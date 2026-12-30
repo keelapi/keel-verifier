@@ -280,7 +280,7 @@ CHANGES = [
     (("subject", "scope_from"), "named_by_admin", "invalid"),
     (("subject", "scope_name"), _commit("5"), "invalid"),
     (("kind",), "keel.outcome_check.v2", "unsupported"),
-    (("rules_version",), "keel.outcome_window_rules.v2", "unsupported"),
+    (("rules_version",), "keel.outcome_window_rules.v3", "unsupported"),
     (("subject", "type"), "job", "unsupported"),
     (("outcome_profile", "version"), 2, "unsupported"),
     (("source", "class"), "provider_push", "unsupported"),

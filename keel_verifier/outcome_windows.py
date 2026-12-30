@@ -33,11 +33,16 @@ from typing import Any
 import rfc8785
 
 from keel_verifier.outcome_checks import (
+    ACCOUNT_BASIS,
     INCOMPLETE_READS,
     READ_TIME_TOLERANCE,
+    READER_BLOCKERS,
     RECORD_KIND,
+    SEPARATE_READER,
+    SEPARATION_RULE,
     Unsupported,
     _FIELDS,
+    _UUID,
     _approved,
     _applies,
     _attributes,
@@ -51,8 +56,9 @@ from keel_verifier.outcome_checks import (
 
 SUBJECT_WINDOW = "system_window"
 WINDOW_RULES_VERSION = "keel.outcome_window_rules.v1"
+#: For a list from a reader an admin set up, with a fixed account.
+WINDOW_READER_RULES_VERSION = "keel.outcome_window_rules.v2"
 LIST_TOOL = "outcome.list"
-SEPARATE_READER = "separate_customer_reader"
 SOURCE_CLASSES = (SEPARATE_READER, "connector_relayed_read")
 
 ALL_HAVE_PERMITS = "all_have_permits"
@@ -89,6 +95,7 @@ RESULTS: dict[str, frozenset[str]] = {
 _NEED_A_REASON = {DIFFERENT, POSSIBLE, WAITING}
 FINDINGS = (REFUSED, NO_PERMIT)
 BLOCKERS = frozenset({"reader_has_no_secret"})
+_READER_BLOCKERS = READER_BLOCKERS | {"reader_set_up_for_live"}
 #: Who said which place to list, and what a reader is told about it.
 SIGNED_PERMIT, NAMED_BY_ADMIN = "signed_permit", "named_by_admin"
 #: A repeat check of a named place: an earlier signed check found it, and the name was not kept.
@@ -140,12 +147,44 @@ def _profiles_of(record: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]
     return known[1], outcome[1]
 
 
+def _accounts(record: dict[str, Any]) -> set[str]:
+    return {item["result"] for item in record["reader"]["accounts"]} if "reader" in record else {"same"}
+
+
+def _check_reader(record: dict[str, Any]) -> None:
+    """The ``reader`` part: who was asked, and the account it read against each fixed one."""
+
+    reader, source, read = record["reader"], record["source"], record["read"]
+    if reader["separation_rule"] != SEPARATION_RULE:
+        raise Unsupported("a rule for separate readers that this version does not know")
+    _need(set(reader) == {"separation_rule", "accounts"} and isinstance(reader["accounts"], list) and reader["accounts"],
+          "names no set-up for its reader")
+    for item in reader["accounts"]:
+        found, same = item["found"], item["result"] == "same"
+        _need(
+            set(item) == {"setup_id", "acting_connection_id", "environment", "expected", "found", "basis", "result"}
+            and _UUID.fullmatch(item["setup_id"]) and item["acting_connection_id"] != source["reader_id"]
+            and item["environment"] in ("test", "live") and item["basis"] == ACCOUNT_BASIS and _commitment(item["expected"])
+            and item["result"] in ("same", "different", "not_read")
+            and (found is None) == (item["result"] == "not_read") == (read["result"] not in ("read", "not_found"))
+            and (found is None or (_commitment(found) and (found == item["expected"]) == same))
+            # Lists of live accounts are not supported.
+            and (record["blocker"] is not None or item["environment"] == "test"),
+            "contradicts itself about its reader",
+        )
+    names = [item["setup_id"] for item in reader["accounts"]]
+    _need(len(set(names)) == len(names), "names one set-up twice")
+
+
 def answer_of(record: dict[str, Any], listed: dict[str, Any], times: Any) -> tuple[str, list[str]]:
     """The answer and every open point, from the record's own values."""
 
     if record["blocker"] is not None:
         return CANNOT_BE_CHECKED, [record["blocker"]]
     read, window = record["read"], record["window"]
+    accounts = _accounts(record)
+    if "different" in accounts or (read["result"] == "read" and accounts != {"same"}):
+        return CANNOT_BE_CHECKED, ["account_differs"]
     if read["result"] != "read":
         return NOT_FINISHED, [read["result"]]
     if listed["environment"]["provider_states_it"] and read["environment"] != record["approved_environment"]:
@@ -194,14 +233,20 @@ def _check_shape(record: dict[str, Any], listed: dict[str, Any], times: Any) -> 
     scope_from, origin = record["subject"]["scope_from"], started_by(record)
     named = listed["named_scope"] if scope_from != SIGNED_PERMIT else None
     earlier = {"scope_check_digest"} if scope_from == EARLIER_NAMED_CHECK else set()
-    _need(set(record) - {"started_by"} == _FIELDS and set(record["subject"]) == _SUBJECT_FIELDS | earlier,
+    separate = record["rules_version"] == WINDOW_READER_RULES_VERSION
+    _need(set(record) - {"started_by"} == _FIELDS | ({"reader"} if separate else set()) and set(record["subject"]) == _SUBJECT_FIELDS | earlier,
           "has other fields than this record kind")
     _need(not earlier or (named is not None and origin == "schedule"), "takes its scope from an earlier check without a schedule")
     _need(set(source) == {"class", "reader_id", "tool"} and source["tool"] == LIST_TOOL, "names no list reader")
-    if source["class"] not in SOURCE_CLASSES:
+    if source["class"] not in (SEPARATE_READER, None) if separate else source["class"] not in SOURCE_CLASSES:
         raise Unsupported("a kind of reader this version does not know")
-    if blocked and record["blocker"] not in BLOCKERS:
+    if blocked and record["blocker"] not in BLOCKERS | (_READER_BLOCKERS if separate else frozenset()):
         raise Unsupported("a reason this version does not know")
+    if separate:
+        _check_reader(record)
+        _need((source["class"] is not None or blocked)
+              and (record["blocker"] not in _READER_BLOCKERS or source["class"] is None),
+              "contradicts itself about its reader")
     _need(
         record["semantic_id"] is None and record["fact_profile"] is None and record["facts"] == []
         and record["already_linked"] is False and record["does_not_establish"]
@@ -216,7 +261,8 @@ def _check_shape(record: dict[str, Any], listed: dict[str, Any], times: Any) -> 
     _need(set(read) == {"result", "complete", "read_at", "environment", "account"}, "has other read fields")
     _need(read["result"] == "not_attempted" if blocked else was_read or read["result"] in INCOMPLETE_READS,
           "states an unknown read result")
-    _need((window is None) == (members is None) == (record["received_at"] is None) == blocked
+    other_account = was_read and "different" in _accounts(record)
+    _need(other_account or (window is None) == (members is None) == (record["received_at"] is None) == blocked
           or not blocked and None not in (window, members, record["received_at"]), "contradicts itself")
     if blocked:
         _need(window is None and members is None and record["received_at"] is None, "contradicts itself")
@@ -224,6 +270,11 @@ def _check_shape(record: dict[str, Any], listed: dict[str, Any], times: Any) -> 
         _need(read["complete"] is False and read["read_at"] is None and read["environment"] is None
               and read["account"] is None, "states a read it did not make")
     if blocked:
+        return
+    if other_account:
+        # Another account's list: nothing of it is kept.
+        _need(window is None and members is None and read["complete"] is False and _commitment(read["account"])
+              and record["received_at"] is not None, "uses a list of another account")
         return
     start, end = times(window["from"]), times(window["to"])
     _need(set(window) == _WINDOW_FIELDS and start and end and start < end <= times(record["requested_at"])
@@ -439,7 +490,7 @@ def _earlier_check(entry: dict[str, Any], signed: Any, key_for: Any, times: Any)
         return None
     first = envelope["record"]
     _need(signed(envelope, key_for(first["key_id"], first["recorded_at"])), "names an earlier check that did not verify")
-    if first["kind"] != RECORD_KIND or first["rules_version"] != WINDOW_RULES_VERSION:
+    if first["kind"] != RECORD_KIND or first["rules_version"] not in (WINDOW_RULES_VERSION, WINDOW_READER_RULES_VERSION):
         raise Unsupported("an earlier check of a kind this version cannot judge")
     _need(first["subject"]["type"] == SUBJECT_WINDOW, "names an earlier check of something else")
     listed, outcome = _profiles_of(first)
@@ -464,7 +515,8 @@ def _check_scope(
             "says an admin named its scope and contradicts that",
         )
         # The reader says which place a name is. Without an answer there is no scope.
-        _need(_commitment(subject["scope"]) if record["read"]["result"] == "read" else subject["scope"] is None,
+        _need(_commitment(subject["scope"]) if record["read"]["result"] == "read" and record["members"] is not None
+              else subject["scope"] is None,
               "states a scope that no reader gave")
         return
     _need(evidence is not None, "names an earlier check that no admin named a place for")
@@ -522,7 +574,7 @@ def verify_window_check(
         return failed("The check has no valid Keel signature.")
     subject = record.get("subject")
     if (
-        record.get("kind") != RECORD_KIND or record.get("rules_version") != WINDOW_RULES_VERSION
+        record.get("kind") != RECORD_KIND or record.get("rules_version") not in (WINDOW_RULES_VERSION, WINDOW_READER_RULES_VERSION)
         or not isinstance(subject, dict) or subject.get("type") != SUBJECT_WINDOW
     ):
         return failed("The check is of a kind this version cannot judge.", "unsupported")
@@ -563,6 +615,7 @@ def verify_window_check(
         started_by=started_by(record) or "not_stated",
         scope_from=subject["scope_from"], scope_source=SCOPE_SOURCES[subject["scope_from"]],
         read_through="a reader Keel registered as separate" if separate else "a connection that is not separate",
+        account_fixed="reader" in record,
         read_at=record["read"]["read_at"], recorded_at=record["recorded_at"],
         place={"check": record["check_sequence"], "of": length},
         does_not_establish=list(record["does_not_establish"]),
@@ -570,6 +623,8 @@ def verify_window_check(
             "that the reader's list was true and whole", "that the reader was separate from what it lists",
             "that Keel held no Permit for an entry reported as having none",
             "how often a Permit was used outside this window, and whether every earlier use was found",
+            *(["that the connections that acted use the account the admin fixed"] if "reader" in record else
+              ["which account the reader read"]),
             *(["that the reader listed the place the admin named", "that this place is a test one"] if by_name else []),
         ],
     )

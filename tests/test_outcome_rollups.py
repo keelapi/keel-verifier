@@ -563,7 +563,7 @@ def test_every_value_of_the_record_counts(entry):
 
 def test_what_this_version_does_not_know_is_unsupported(entry):
     for change in (
-        lambda _, record: record.update(rules_version="keel.outcome_rollup_rules.v2"),
+        lambda _, record: record.update(rules_version="keel.outcome_rollup_rules.v3"),
         lambda _, record: record.update(kind="keel.outcome_check.v2"),
         lambda _, record: record["subject"].update(type="permit_uses"),
         lambda _, record: record.update(started_by={"by": "someone", "schedule_id": None}),

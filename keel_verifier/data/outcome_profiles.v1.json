@@ -325,6 +325,337 @@
     "thing": "pull request",
     "source": "GitHub's record"
    }
+  },
+  {
+   "id": "keel.outcome.payment_refund",
+   "version": 2,
+   "action": "keel.action.payment_refund",
+   "shape": "created",
+   "holds": "lasting",
+   "read_by": "separate_customer_reader",
+   "fact_profiles": [
+    "keel.facts.refund_exact.v2"
+   ],
+   "tools": [
+    "stripe.refund.create"
+   ],
+   "applies_when": {
+    "action": "payment.refund",
+    "connector_identity": "stripe",
+    "payment_reference_kind": "payment_intent",
+    "max_uses": 1
+   },
+   "environment": {
+    "allowed": [
+     "test"
+    ],
+    "provider_states_it": true,
+    "live": [
+     "live"
+    ]
+   },
+   "lookup": {
+    "kind": "stripe.refund",
+    "by": "id",
+    "id": [
+     {
+      "stored_reference": true
+     }
+    ],
+    "pattern": "(re|pyr)_[A-Za-z0-9_]{1,252}",
+    "source": "stripe_api",
+    "same_as": {
+     "refund_id": "id"
+    }
+   },
+   "facts": [
+    {
+     "fact": "amount",
+     "label": "Amount",
+     "operator": "equal",
+     "signed": "amount_minor",
+     "read": "amount_minor",
+     "value": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "show": {
+      "as": "money",
+      "currency": "currency"
+     }
+    },
+    {
+     "fact": "currency",
+     "label": "Currency",
+     "operator": "equal",
+     "signed": "currency",
+     "read": "currency",
+     "value": {
+      "type": "string",
+      "pattern": "[A-Z]{3}"
+     },
+     "show": {
+      "as": "text"
+     }
+    },
+    {
+     "fact": "payment",
+     "label": "Payment",
+     "operator": "equal_commitment",
+     "signed": "original_payment_reference_commitment",
+     "read": "payment_intent",
+     "read_as": "plain",
+     "plain_at": [
+      "asset_summary",
+      "mcp",
+      "trusted_facts",
+      "payment_reference"
+     ],
+     "value": {
+      "type": "string",
+      "pattern": "pi_[A-Za-z0-9_]{1,252}"
+     },
+     "show": {
+      "as": "commitment",
+      "same": "The approved payment",
+      "different": "Another payment"
+     }
+    },
+    {
+     "fact": "status",
+     "label": "Status",
+     "operator": "state",
+     "read": "status",
+     "show": {
+      "as": "state"
+     },
+     "states": {
+      "succeeded": {
+       "means": "done",
+       "words": "Succeeded"
+      },
+      "pending": {
+       "means": "not_finished",
+       "words": "Pending"
+      },
+      "requires_action": {
+       "means": "not_finished",
+       "words": "Needs action"
+      },
+      "failed": {
+       "means": "failed",
+       "words": "Failed"
+      },
+      "canceled": {
+       "means": "failed",
+       "words": "Canceled"
+      }
+     }
+    }
+   ],
+   "account": {
+    "label": "Stripe account"
+   },
+   "not_compared": [
+    {
+     "fact": "recipient",
+     "label": "Recipient",
+     "why": "Stripe's refund does not say who received the money."
+    },
+    {
+     "fact": "other_refunds",
+     "label": "Other refunds on this payment",
+     "why": "Only this one refund was read."
+    }
+   ],
+   "one_record_one_permit": true,
+   "keep_checking": {
+    "days": 76,
+    "reads": 9
+   },
+   "weakest_source": {
+    "test": "separate_customer_reader",
+    "live": "separate_customer_reader"
+   },
+   "does_not_establish": [
+    "that the reader relayed the provider's record truthfully",
+    "that the reader and the connection that acted run on different machines or belong to different people",
+    "that the connection that acted uses the account a project admin fixed",
+    "that the customer received the money",
+    "that the refund will not fail or be canceled later",
+    "that no other refund was made on this payment"
+   ],
+   "words": {
+    "thing": "refund",
+    "source": "Stripe's record"
+   }
+  },
+  {
+   "id": "keel.outcome.repository_pull_request_merge",
+   "version": 2,
+   "action": "keel.action.repository_pull_request_merge",
+   "shape": "state",
+   "holds": "once",
+   "read_by": "separate_customer_reader",
+   "fact_profiles": [
+    "keel.facts.repository_pull_request_merge_exact.v2"
+   ],
+   "tools": [
+    "repository.pull_request.merge"
+   ],
+   "applies_when": {
+    "action": "repository.pull_request.merge",
+    "connector_identity": "github",
+    "max_uses": 1
+   },
+   "environment": {
+    "allowed": [
+     "dedicated_demo"
+    ],
+    "provider_states_it": false,
+    "live": []
+   },
+   "lookup": {
+    "kind": "github.pull_request",
+    "by": "repository_commitment_and_number",
+    "id": [
+     {
+      "signed": [
+       "repository_reference_commitment",
+       "digest"
+      ]
+     },
+     {
+      "text": "#"
+     },
+     {
+      "signed": [
+       "pull_request_number"
+      ]
+     }
+    ],
+    "pattern": "sha256:[0-9a-f]{64}#[1-9][0-9]{0,17}",
+    "source": "github_api",
+    "same_as": {}
+   },
+   "facts": [
+    {
+     "fact": "repository",
+     "label": "Repository",
+     "operator": "equal_commitment",
+     "signed": "repository_reference_commitment",
+     "read": "repository_commitment",
+     "read_as": "commitment",
+     "show": {
+      "as": "commitment",
+      "same": "The approved repository",
+      "different": "Another repository"
+     }
+    },
+    {
+     "fact": "pull_request",
+     "label": "Pull request",
+     "operator": "equal",
+     "signed": "pull_request_number",
+     "read": "pull_request_number",
+     "value": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "show": {
+      "as": "text"
+     }
+    },
+    {
+     "fact": "commit",
+     "label": "Commit",
+     "operator": "equal",
+     "signed": "head_commit_sha",
+     "read": "head_commit_sha",
+     "value": {
+      "type": "string",
+      "pattern": "([0-9a-f]{40}|[0-9a-f]{64})"
+     },
+     "show": {
+      "as": "text"
+     }
+    },
+    {
+     "fact": "base_branch",
+     "label": "Target branch",
+     "operator": "equal",
+     "signed": "base_branch",
+     "read": "base_branch",
+     "value": {
+      "type": "string",
+      "pattern": "[^\\s\\x00-\\x1f]{1,255}"
+     },
+     "show": {
+      "as": "text"
+     }
+    },
+    {
+     "fact": "status",
+     "label": "Status",
+     "operator": "state",
+     "read": "state",
+     "show": {
+      "as": "state"
+     },
+     "states": {
+      "merged": {
+       "means": "done",
+       "words": "Merged"
+      },
+      "open": {
+       "means": "not_finished",
+       "words": "Open"
+      },
+      "closed": {
+       "means": "failed",
+       "words": "Closed without merging"
+      }
+     }
+    }
+   ],
+   "account": {
+    "label": "Repository owner"
+   },
+   "not_compared": [
+    {
+     "fact": "merge_method",
+     "label": "Merge method",
+     "signed": "merge_method",
+     "why": "GitHub's pull request record does not say how it was merged."
+    },
+    {
+     "fact": "reviews_and_checks",
+     "label": "Reviews and checks",
+     "why": "They were read before the merge. This check does not read them again."
+    }
+   ],
+   "one_record_one_permit": false,
+   "keep_checking": {
+    "days": 1,
+    "reads": 3
+   },
+   "weakest_source": {
+    "test": "separate_customer_reader",
+    "live": "separate_customer_reader"
+   },
+   "does_not_establish": [
+    "that the reader relayed the provider's record truthfully",
+    "that the reader and the connection that acted run on different machines or belong to different people",
+    "that the connection that acted uses the account a project admin fixed",
+    "that the merged code is correct or safe",
+    "that the merged code was deployed",
+    "that the merge was not reverted by a later change",
+    "that nothing else was merged"
+   ],
+   "words": {
+    "thing": "pull request",
+    "source": "GitHub's record"
+   }
   }
  ]
 }
