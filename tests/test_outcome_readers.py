@@ -82,6 +82,7 @@ def test_a_separate_read_verifies_and_says_what_stays_keels_word(action, capsys)
     assert (check["answer_recorded"], check["source_class"]) == ("matches", "separate_customer_reader")
     assert check["reader"]["account"] == "same" and check["reader"]["reader_id"] == READER
     assert "that the connection that acted uses the account the admin fixed" in check["only_keels_word"]
+    assert any("not on the host this action was sent to" in item for item in check["only_keels_word"])
     assert entry["grants_authority"] is False
     cli._print_human(result, "pack.json", sys.stdout)
     shown = capsys.readouterr().out

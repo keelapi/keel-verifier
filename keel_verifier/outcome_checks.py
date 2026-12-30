@@ -540,7 +540,8 @@ def _keels_word(record: dict[str, Any]) -> list[str]:
     if "reader" not in record:
         return ["that the connector relayed the provider's record truthfully"]
     return [
-        "that the reader could only read, and was not on the host of a connection that can act",
+        "that the reader could only read, and was not on the host this action was sent to, nor on one where Keel knows "
+        "that a connection can or could act",
         "that the reader and the connection that acted had different secrets",
         "that the reader relayed the provider's record truthfully",
         "that the connection that acted uses the account the admin fixed",

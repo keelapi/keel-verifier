@@ -1008,7 +1008,8 @@ def _keels_word(record: dict[str, Any], proof: dict[str, Any]) -> list[str]:
     said = [
         f"that no other {'agent or action' if tree else 'action'} belongs in this list",
         "how far each send got, and that an action listed as not sent was not sent",
-        "that each named check was the one to count when this was put together, and that no other source disagreed",
+        "that each named check was the one to count when this was put together, and that no other source, or earlier "
+        "set-up of the same reader, disagreed",
         "when an agent, the project, a Permit"
         + (" or whoever gave the first grant" if tree else "") + " was stopped, and that there was no other stop",
     ]
