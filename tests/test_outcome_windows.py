@@ -60,7 +60,8 @@ def _record(decision, items, **window):
         "window": {
             "from": DAY + "09:00:00Z", "to": DAY + "12:00:00Z", "complete": True, "settled_until": DAY + "12:00:00Z",
             "history_starts_at": "2020-01-01T00:00:00Z", "pages_read": 1, "stopped_by": None, "limits": [],
-            "permits_compared": 1, "used_outside_window": {}, "sent_but_not_listed": 0, "offline_sites_not_uploaded": 0,
+            "permits_compared": 1, "used_outside_window": {}, "earlier_uses_read": True,
+            "earlier_uses_unclear": [], "sent_but_not_listed": 0, "offline_sites_not_uploaded": 0,
             **window,
         },
         "does_not_establish": list(LISTED["does_not_establish"]),
@@ -123,6 +124,9 @@ def test_every_answer_verifies_and_is_reported_apart(sent):
         ([covered, _item("2", result="no_permit_found", reasons=["same_facts_as_a_used_permit"],
                          matched=_matched(decision, by=None))], {}, [], "some_have_no_permit", ["no_permit_found"]),
         ([_item(result="waiting", reasons=["not_settled"])], {}, [], "not_finished", ["waiting"]),
+        ([covered], {"earlier_uses_read": False}, [], "not_finished", ["earlier_uses_not_read"]),
+        ([], {"earlier_uses_read": False}, [], "all_have_permits", []),
+        ([covered], {"earlier_uses_unclear": [covered["matched"]["permit_id"]]}, [], "not_finished", ["earlier_uses_unclear"]),
         ([covered], {"complete": False}, [], "not_finished", ["list_not_complete"]),
         ([covered], {"history_starts_at": DAY + "12:00:00Z"}, [], "cannot_be_checked", ["history_does_not_reach"]),
     ]
@@ -194,6 +198,10 @@ CHANGES = [
     (("window", "history_starts_at"), None, "invalid"),
     (("window", "sent_but_not_listed"), 1, "invalid"),
     (("window", "used_outside_window"), {"10000000-0000-4000-8000-0000000005a8": 1}, "invalid"),
+    (("window", "earlier_uses_read"), False, "invalid"),
+    (("window", "earlier_uses_read"), None, "invalid"),
+    (("window", "earlier_uses_unclear"), ["10000000-0000-4000-8000-0000000005a8"], "invalid"),
+    (("window", "earlier_uses_unclear"), None, "invalid"),
     (("window", "note"), 1, "invalid"),
     (("members", "items", 0, "entry"), "merge-42", "invalid"),
     (("members", "items", 0, "account"), "maria", "invalid"),
@@ -225,6 +233,14 @@ def test_a_signed_record_that_does_not_hold_together_never_passes(sent, path, va
     entry_in = _entry(record, decision, attempts=[attempt])
     result, entry = _verify(entry_in)
     assert not result.ok and entry["coverage"] == coverage, entry
+
+
+def test_a_doubt_names_only_a_permit_that_an_entry_relies_on(sent):
+    decision, attempt = sent
+    covered = _item(matched=_matched(decision, attempt, "reference"))
+    record = _record(decision, [covered], earlier_uses_unclear=[OTHER_PERMIT])
+    assert record["answer"] == "not_finished"
+    assert not _verify(_entry(record, decision, attempts=[attempt]))[0].ok
 
 
 def test_one_permit_never_covers_two_entries(sent):

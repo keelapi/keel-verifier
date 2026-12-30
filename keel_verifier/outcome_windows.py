@@ -90,7 +90,8 @@ BLOCKERS = frozenset({"reader_has_no_secret"})
 _SUBJECT_FIELDS = {"type", "id", "system", "scope", "scope_decision_digest", "scope_permit_id"}
 _WINDOW_FIELDS = {
     "from", "to", "complete", "settled_until", "history_starts_at", "pages_read", "stopped_by", "limits",
-    "permits_compared", "used_outside_window", "sent_but_not_listed", "offline_sites_not_uploaded",
+    "permits_compared", "used_outside_window", "earlier_uses_read", "earlier_uses_unclear", "sent_but_not_listed",
+    "offline_sites_not_uploaded",
 }
 _ITEM_FIELDS = {"entry", "happened_at", "account", "found", "result", "reasons", "different", "matched"}
 _MATCHED_FIELDS = {"permit_id", "decision_digest", "transition_digest", "attempt_digest", "by"}
@@ -158,6 +159,11 @@ def answer_of(record: dict[str, Any], listed: dict[str, Any], times: Any) -> tup
         reasons.append("reader_is_not_separate")
     if window["sent_but_not_listed"]:
         reasons.append("sent_actions_not_in_list")
+    # A Permit an entry relies on may already have been used for another one.
+    if not window["earlier_uses_read"] and counts[COVERED] + counts[NOT_SENT]:
+        reasons.append("earlier_uses_not_read")
+    if window["earlier_uses_unclear"]:
+        reasons.append("earlier_uses_unclear")
     reasons += [name for name in (DIFFERENT, POSSIBLE, WAITING) if counts[name]]
     if found:
         return SOME_HAVE_NO_PERMIT, reasons
@@ -208,7 +214,9 @@ def _check_shape(record: dict[str, Any], listed: dict[str, Any], times: Any) -> 
         and all(type(window[name]) is int and window[name] >= 0
                 for name in ("permits_compared", "sent_but_not_listed", "offline_sites_not_uploaded"))
         and isinstance(window["used_outside_window"], dict)
-        and all(type(count) is int and count > 0 for count in window["used_outside_window"].values()),
+        and all(type(count) is int and count > 0 for count in window["used_outside_window"].values())
+        and type(window["earlier_uses_read"]) is bool and isinstance(window["earlier_uses_unclear"], list)
+        and window["earlier_uses_unclear"] == sorted(set(window["earlier_uses_unclear"])),
         "states an impossible window",
     )
     # A list that stopped early or names a limit is not complete, whatever else it says.
@@ -388,6 +396,7 @@ def _check_uses(record: dict[str, Any], evidence: _Evidence) -> None:
     sends = [item["matched"]["attempt_digest"] for item in items if item["result"] in (COVERED, DIFFERENT)]
     _need(len(set(sends)) == len(sends), "gives one send to two entries")
     taken: Counter = Counter(item["matched"]["permit_id"] for item in items if item["result"] in (COVERED, NOT_SENT))
+    _need(set(record["window"]["earlier_uses_unclear"]) <= set(taken), "doubts a Permit that no entry relies on")
     for item in items:
         if item["result"] not in (COVERED, NOT_SENT) and item["reasons"] != ["same_facts_as_a_used_permit"]:
             continue
@@ -478,7 +487,7 @@ def verify_window_check(
         only_keels_word=[
             "that the reader's list was true and whole", "that the reader was separate from what it lists",
             "that Keel held no Permit for an entry reported as having none",
-            "how often a Permit was used outside this window",
+            "how often a Permit was used outside this window, and whether every earlier use was found",
         ],
     )
     return "signed", summary

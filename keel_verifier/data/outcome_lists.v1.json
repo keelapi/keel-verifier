@@ -35,6 +35,7 @@
     "that the reader relayed the provider's list truthfully",
     "that the reader left nothing out",
     "who or what caused an entry with no Permit, or that it was wrong",
+    "that a Permit was not also used at a time or place that no check has covered",
     "that nothing was pushed to the repository without a pull request",
     "anything about other repositories or other times"
    ],
