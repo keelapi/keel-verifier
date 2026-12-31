@@ -17,6 +17,9 @@ the one that acted, and hold the reader's account against the one the admin fixe
 sources say different things about one action, that is reported, and a *matches* of a weaker
 source never takes the place of a *doesn't match* of a stronger one.
 
+An action that the customer's own app ran, and Keel only approved (``keel.outcome_rules.v3``),
+is checked in ``outcome_own_app.py``. There the weakest source is the app's own word.
+
 Not shown by any of this: that the provider really said it, that the connector or reader
 which relayed it was honest, that a separate reader is another machine or run by other
 people, or that no newer check exists.
@@ -46,11 +49,14 @@ RULES_VERSION = "keel.outcome_rules.v1"
 READER_RULES_VERSION = "keel.outcome_rules.v2"
 SOURCE_CLASS = "connector_relayed_read"
 SEPARATE_READER = "separate_customer_reader"
+#: What the customer's own app told Keel. Only about an action it ran itself.
+CUSTOMER_REPORTED = "customer_reported"
 #: Weakest first.
-_STRENGTH = {SOURCE_CLASS: 1, SEPARATE_READER: 2}
+_STRENGTH = {CUSTOMER_REPORTED: 0, SOURCE_CLASS: 1, SEPARATE_READER: 2}
 READ_THROUGH = {
     SOURCE_CLASS: "the customer's connector that did the action",
     SEPARATE_READER: "a reader Keel registered as separate from the connector that did the action",
+    CUSTOMER_REPORTED: "nobody: this is only what the customer's own app told Keel",
 }
 SEPARATION_RULE = "keel.separate_connection.v1"
 ACCOUNT_BASIS = "stated_by_admin"
@@ -101,6 +107,7 @@ _UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 #: Who started a check, by Keel's own word. An admin's key can be used by a program.
 STARTED_BY_LABELS = {
     "admin_request": "a request with an admin key", "schedule": "a repeat check that an admin turned on",
+    "app_report": "a report from the customer's own app",
 }
 
 
@@ -198,7 +205,10 @@ def started_by(record: dict[str, Any]) -> str | None:
     stated = record["started_by"]
     if not isinstance(stated, dict) or set(stated) != {"by", "schedule_id"}:
         raise ValueError("does not say clearly who started it")
-    if stated["by"] not in STARTED_BY_LABELS:
+    if stated["by"] not in STARTED_BY_LABELS or (
+        # Only what an app did itself can be started by the app's own report.
+        stated["by"] == "app_report" and record["subject"]["type"] != "customer_action"
+    ):
         raise Unsupported("a way to start a check that this version does not know")
     schedule_id = stated["schedule_id"]
     if stated["by"] == "schedule":
@@ -537,6 +547,10 @@ def _reader_summary(record: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def _keels_word(record: dict[str, Any]) -> list[str]:
+    from keel_verifier import outcome_own_app
+
+    if record["subject"]["type"] == outcome_own_app.SUBJECT:
+        return outcome_own_app.keels_word(record)
     if "reader" not in record:
         return ["that the connector relayed the provider's record truthfully"]
     return [
@@ -556,8 +570,12 @@ def verify_checks(
     Returns ``("signed" | "unsupported" | "invalid", summary)``.
     """
 
+    from keel_verifier import outcome_own_app
     from keel_verifier.verifier import verify_dispatch_attempt
 
+    if entry.get("subject_type") == outcome_own_app.SUBJECT:
+        return outcome_own_app.verify_own_app_checks(
+            entry, project_id=project_id, key_for=key_for, verify_decision=verify_decision, signed=signed, times=times)
     summary: dict[str, Any] = {"record_intact": False, "answer_recorded": None, "checks": 0}
 
     def failed(reason: str, coverage: str = "invalid") -> tuple[str, dict[str, Any]]:
@@ -587,23 +605,31 @@ def verify_checks(
         except _Refused as exc:
             return failed(exc.reason, exc.coverage)
         previous = envelope["digest"]
+    return "signed", {**summary, **summary_of([check["record"] for check in checks], times)}
+
+
+def summary_of(records: list[dict[str, Any]], times: Any) -> dict[str, Any]:
+    """What checks of one action say together, once each of them holds. The same for every action."""
+
     # The newest read, not the last one stored: two checks at once can finish out of order.
-    ordered = sorted((check["record"] for check in checks),
+    ordered = sorted(records,
                      key=lambda record: (times(record["received_at"] or record["recorded_at"]), record["check_sequence"]))
     last = that_counts(ordered)
-    summary.update(
-        record_intact=True, checks=len(checks), answer_recorded=last["answer"],
+    return dict(
+        record_intact=True, checks=len(records), answer_recorded=last["answer"],
         answer_label=ANSWER_LABELS[last["answer"]], reasons=last["reasons"], semantic_id=last["semantic_id"],
         read_at=last["read"]["read_at"], recorded_at=last["recorded_at"],
         not_checked=[fact["fact"] for fact in last["facts"] if fact["result"] == "not_checked"],
         does_not_establish=list(last["does_not_establish"]), started_by=started_by(last) or "not_stated",
         source_class=last["source"]["class"],
-        read_through=READ_THROUGH.get(last["source"]["class"], "no reader: the separate reader could not be used"),
+        read_through=(
+            "a reader set up for actions the customer's own app runs" if last["source"]["class"] and last["subject"]["type"] != "action"
+            and "reader" in last else
+            READ_THROUGH.get(last["source"]["class"], "no reader: the separate reader could not be used")),
         reader=_reader_summary(last), counted_check=last["check_sequence"],
         newest_answer=ordered[-1]["answer"], sources_disagree=sources_disagree(ordered),
         only_keels_word=_keels_word(last),
-        history=[{"check": check["record"]["check_sequence"], "answer": check["record"]["answer"],
-                  "source_class": check["record"]["source"]["class"], "recorded_at": check["record"]["recorded_at"],
-                  "started_by": started_by(check["record"]) or "not_stated"} for check in checks],
+        history=[{"check": record["check_sequence"], "answer": record["answer"],
+                  "source_class": record["source"]["class"], "recorded_at": record["recorded_at"],
+                  "started_by": started_by(record) or "not_stated"} for record in records],
     )
-    return "signed", summary

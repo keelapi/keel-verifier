@@ -27,10 +27,12 @@ from typing import Any
 
 import rfc8785
 
+from keel_verifier import outcome_own_app
 from keel_verifier.outcome_checks import (
     ANSWER_LABELS,
     ANSWERS,
     CANNOT_BE_CHECKED,
+    CUSTOMER_REPORTED,
     DOES_NOT_MATCH,
     MATCHES,
     NOT_CONFIRMED_YET,
@@ -50,6 +52,9 @@ SUBJECTS = (JOB, AGENT_TREE)
 ROLLUP_RULES_VERSION = "keel.outcome_rollup_rules.v1"
 #: Also says how strong the source of each child is, and when two sources disagree about one.
 ROLLUP_SOURCES_VERSION = "keel.outcome_rollup_rules.v2"
+#: Also holds actions that the customer's own app ran, or was approved to run. Keel sent nothing for those.
+ROLLUP_OWN_APP_VERSION = "keel.outcome_rollup_rules.v3"
+_WITH_SOURCES = (ROLLUP_SOURCES_VERSION, ROLLUP_OWN_APP_VERSION)
 CLOCK_TOLERANCE = timedelta(seconds=5)
 TREE_COVERS = "Covers agents started through Keel. An agent started another way is not in this list."
 
@@ -71,6 +76,11 @@ _OPEN = {
         "whether whoever gave the first grant had confirmed it again in time",
     ],
 }
+_OPEN_OWN_APP = [
+    "whether your own app did more than it reported",
+    "which machine did what your own app reported",
+    "how much your own app used of a limit, beyond the Permits it was given",
+]
 _LIMITS_NOTE = "whether these limits were kept, which Keel applied when it gave each Permit: "
 
 #: Every reason, in the order the record lists them, with the answer its group leads to.
@@ -79,18 +89,20 @@ _ORDER: tuple[tuple[str, tuple[str, ...]], ...] = (
         "active_after_parent_ended", "active_after_own_end", "active_after_agent_stopped",
         "active_after_agent_above_stopped", "active_after_project_stopped", "active_after_giver_stopped",
         "active_after_permit_revoked", "delegated_after_parent_ended", "sent_before_start",
+        "app_acted_after_end", "app_acted_after_stop", "app_acted_before_start",
         "outside_scope", "over_shared_limit", "over_job_limit", "sent_without_approval", "action_does_not_match",
     )),
     (CANNOT_BE_CHECKED, ("list_cut_off", "children_missing")),
     (NOT_CONFIRMED_YET, (
         "job_not_closed", "job_expired_not_closed", "reservation_open", "tree_still_running", "credential_still_active", "send_in_progress",
         "waiting_for_a_person", "may_still_be_sent", "send_result_unknown", "action_not_confirmed_yet",
+        "only_app_says_so", "no_report",
         "action_never_checked",
     )),
     (CANNOT_BE_CHECKED, (
         "decision_not_verified", "approval_not_verified", "grant_not_verified", "grant_not_recorded",
         "holder_is_not_an_agent", "scope_not_known", "send_time_not_known", "sent_close_to_end",
-        "sent_close_to_stop", "stop_time_not_known", "delegated_close_to_end", "job_end_not_signed", "use_not_recorded", "no_signed_attempt", "send_was_settled", "send_failed",
+        "sent_close_to_stop", "stop_time_not_known", "app_time_not_known", "app_time_unclear", "reported_and_sent", "delegated_close_to_end", "job_end_not_signed", "use_not_recorded", "no_signed_attempt", "send_was_settled", "send_failed",
         "action_cannot_be_checked", "sources_disagree", "nothing_was_sent",
     )),
 )
@@ -99,6 +111,12 @@ _WHILE_STOPPED = {
     "own": "active_after_agent_stopped", "above": "active_after_agent_above_stopped",
     "project": "active_after_project_stopped", "giver": "active_after_giver_stopped",
     "permit": "active_after_permit_revoked",
+}
+_APP_LATE = ("app_acted_after_end", "app_acted_after_stop", "app_acted_before_start")
+_APP_UNCLEAR = ("app_time_not_known", "app_time_unclear")
+_APP_TIMING = {
+    "after_end": "app_acted_after_end", "before_start": "app_acted_before_start",
+    "close_to_end": "app_time_unclear", "not_known": "app_time_not_known",
 }
 _WRONG, _UNCLEAR = set(_ORDER[0][1]), set(_ORDER[3][1])
 
@@ -117,6 +135,7 @@ _ITEM = {
     "agent_id", "timing", "stopped",
 }
 _ITEM_FIELDS = {JOB: _ITEM | {"authority_id"}, AGENT_TREE: _ITEM | {"grant_digest", "scope"}}
+_OWN_APP_FIELDS = {"report_count", "said_done", "ran_at", "ran_at_from", "known_at", "check"}
 _STOP_FIELDS = {"of", "id", "how", "from", "until", "event_id"}
 _CHECK_FIELDS = {"digest", "answer", "check_sequence", "read_at"}
 _COMPARED = (MATCHES, DOES_NOT_MATCH)
@@ -154,10 +173,60 @@ def _whole(value: Any) -> bool:
 
 
 def _sent(item: dict[str, Any]) -> bool:
-    return item["state"] not in _NOT_SENT
+    """Whether it was done: Keel sent it, or the customer's own app did it, as a reader found or as it says."""
+
+    return item["state"] not in _NOT_SENT or _by_app(item)
+
+
+def _by_app(item: dict[str, Any]) -> bool:
+    own = item.get("own_app")
+    return bool(own) and item["request_id"] is None and (own["said_done"] or own["ran_at_from"] == "reader")
+
+
+def _counted(item: dict[str, Any]) -> dict[str, Any] | None:
+    """The check this line rests on."""
+
+    if item.get("own_app") and item["request_id"] is None:
+        return item["own_app"]["check"]
+    return item["check"]
+
+
+def _own_result(item: dict[str, Any]) -> tuple[str, str | None]:
+    """What an action that Keel did not send adds up to. The app's word is never *matches*."""
+
+    own, still_open = item["own_app"], item["state"] == "open"
+    check = own["check"]
+    if check and check["answer"] == DOES_NOT_MATCH:
+        return DOES_NOT_MATCH, "action_does_not_match"
+    if item["approved"] == "not_proven":
+        return CANNOT_BE_CHECKED, "approval_not_verified"
+    if item["approved"] == "no" and own["said_done"]:
+        return DOES_NOT_MATCH, "sent_without_approval"
+    if item["approved"] == "no":
+        return ("waiting", "waiting_for_a_person") if still_open else ("denied", None)
+    if item["check_problem"] is None and own["report_count"] == 0:
+        return ("waiting", "may_still_be_sent") if still_open else ("no_report", "no_report")
+    if check is None or item["check_problem"] is not None:
+        return "never_checked", "action_never_checked"
+    answer, by_reader = check["answer"], check["source_class"] not in (None, CUSTOMER_REPORTED)
+    if answer == NOT_CONFIRMED_YET:
+        return answer, "action_not_confirmed_yet" if by_reader else "only_app_says_so"
+    if answer == MATCHES and by_reader:
+        return answer, "sources_disagree" if check["disagrees_with"] is not None else None
+    return CANNOT_BE_CHECKED, "action_cannot_be_checked"
 
 
 def _result_of(item: dict[str, Any]) -> tuple[str, str | None]:
+    if item.get("own_app") is None or item["decision_digest"] is None:
+        return _result_of_send(item)
+    if item["request_id"] is None:
+        return _own_result(item)
+    result = _result_of_send(item)
+    twice = item["own_app"]["report_count"] > 0 and result[0] != DOES_NOT_MATCH
+    return (CANNOT_BE_CHECKED, "reported_and_sent") if twice else result
+
+
+def _result_of_send(item: dict[str, Any]) -> tuple[str, str | None]:
     if item["decision_digest"] is None:
         return CANNOT_BE_CHECKED, "decision_not_verified"
     if item["approved"] == "not_proven":
@@ -197,6 +266,41 @@ def _doubted(facts: list[dict[str, Any]], result: str) -> None:
             fact["result"] = result
 
 
+def _app_time(item: dict[str, Any], start: Any, end: Any, times: Any) -> str:
+    """When the app did it, against a grant or a job. Its own clock can only show that it was too late."""
+
+    own = item["own_app"]
+    if own["ran_at"] is None:
+        return "not_known"
+    at, apart = times(own["ran_at"]), outcome_own_app.RECORD_TIME_TOLERANCE
+    if start is not None and start - at > apart:
+        return "before_start"
+    if own["known_at"] is not None and times(own["known_at"]) <= end:
+        return "in_time"
+    if at - end > apart:
+        return "after_end"
+    if own["ran_at_from"] != "reader":
+        return "not_known"
+    return "close_to_end" if end - at <= apart else "in_time"
+
+
+def _app_ran_into(item: dict[str, Any], begin: Any, until: Any, times: Any) -> str | None:
+    """What one stop says about something the app did itself."""
+
+    own, apart = item["own_app"], outcome_own_app.RECORD_TIME_TOLERANCE
+    if own["ran_at"] is None:
+        return "app_time_not_known"
+    at, by_reader = times(own["ran_at"]), own["ran_at_from"] == "reader"
+    if begin is not None and own["known_at"] is not None and times(own["known_at"]) <= begin:
+        return None if by_reader else "app_time_not_known"
+    outside = (until is not None and at - until > apart) or (begin is not None and begin - at > apart)
+    if not outside and begin is not None and at - begin > apart and (until is None or until - at > apart):
+        return "app_acted_after_stop"
+    if not by_reader:
+        return "app_time_not_known"
+    return None if outside else "stop_time_not_known" if begin is None else "app_time_unclear"
+
+
 def _run_into(item: dict[str, Any], stops: list[dict[str, Any]], over: set[str], whole_chain: bool, times: Any) -> set[str]:
     """What the stops of agents, the project, the first giver or its own Permit say about one send."""
 
@@ -210,12 +314,15 @@ def _run_into(item: dict[str, Any], stops: list[dict[str, Any]], over: set[str],
             whose = stop["of"] if stop["of"] == "project" or whole_chain else None
         if whose is None:
             continue
+        begin = times(stop["from"]) if stop["from"] is not None else None
+        end = times(stop["until"]) if stop["until"] is not None else None
+        if _by_app(item):
+            found |= {_app_ran_into(item, begin, end, times)} - {None}
+            continue
         if item["sent_at"] is None:
             found.add("send_time_not_known")
             continue
         at = times(item["sent_at"])
-        begin = times(stop["from"]) if stop["from"] is not None else None
-        end = times(stop["until"]) if stop["until"] is not None else None
         if (end is not None and at - end > CLOCK_TOLERANCE) or (begin is not None and begin - at > CLOCK_TOLERANCE):
             continue  # Surely outside it.
         if begin is None:
@@ -247,6 +354,11 @@ def _judge_job(members: dict[str, Any], as_of: Any, times: Any) -> tuple[set[str
             reasons.add("children_missing")
         if went_out > taken + lane["released_uses"]:
             reasons.add("use_not_recorded")
+        if any(map(_by_app, inside)):
+            # A use Keel freed was still used, if the app acted under that Permit. Its money is in no count.
+            taken = max(taken, went_out)
+            if not (lane["value_max_minor"] is None and job["value_pool"] is None):
+                reasons.add("use_not_recorded")
         facts.append(_fact("uses", lane["max_uses"], taken, "uses", about=name))
         value = lane["reserved_value_minor"] + lane["consumed_value_minor"]
         spent += value
@@ -259,7 +371,10 @@ def _judge_job(members: dict[str, Any], as_of: Any, times: Any) -> tuple[set[str
     late, holder = 0, {job["agent_id"]}
     for item in items:
         item["timing"], ran_into = None, _run_into(item, members["stops"], holder, False, times)
-        if _sent(item) and end is not None:
+        if _by_app(item) and end is not None:
+            item["timing"] = _app_time(item, None, end, times)
+            reasons |= {_APP_TIMING.get(item["timing"])} - {None}
+        elif _sent(item) and end is not None:
             at = times(item["sent_at"]) if item["sent_at"] is not None else None
             item["timing"] = (
                 "not_known" if at is None else "in_time" if at <= end
@@ -267,9 +382,10 @@ def _judge_job(members: dict[str, Any], as_of: Any, times: Any) -> tuple[set[str
             )
             reasons |= {"not_known": {"send_time_not_known"}, "close_to_end": {"sent_close_to_end"},
                         "after_end": {"active_after_parent_ended"}}.get(item["timing"], set())
-        late += item["timing"] == "after_end" or not ran_into.isdisjoint(_WHILE_STOPPED.values())
+        late += item["timing"] == "after_end" or not ran_into.isdisjoint({*_WHILE_STOPPED.values(), *_APP_LATE})
         reasons |= ran_into
-    unsure = reasons & {"send_time_not_known", "sent_close_to_end", "sent_close_to_stop", "stop_time_not_known"}
+    unsure = reasons & {"send_time_not_known", "sent_close_to_end", "sent_close_to_stop", "stop_time_not_known",
+                        *_APP_UNCLEAR}
     pool = job["value_pool"]
     total = [_fact("job_value", pool["value_max_minor"], spent, pool["currency"])] if pool is not None else []
     if any(fact["result"] == "different" for fact in facts + total):
@@ -313,6 +429,8 @@ class _Tree:
 
 
 def _when(item: dict[str, Any], start: Any, end: Any, times: Any) -> str:
+    if _by_app(item):
+        return _app_time(item, start, end, times)
     if item["sent_at"] is None:
         return "not_known"
     at = times(item["sent_at"])
@@ -321,7 +439,7 @@ def _when(item: dict[str, Any], start: Any, end: Any, times: Any) -> str:
     return "before_start" if at < start - CLOCK_TOLERANCE else "in_time"
 
 
-def _judge_tree(members: dict[str, Any], as_of: Any, times: Any) -> tuple[set[str], list[dict[str, Any]]]:
+def _judge_tree(members: dict[str, Any], as_of: Any, times: Any, *, own_app: bool = False) -> tuple[set[str], list[dict[str, Any]]]:
     tree, items = _Tree(members, times), members["actions"]["items"]
     ends = {grant["grant_digest"]: tree.end(grant["grant_digest"]) for grant in tree.grants}
     why: dict[str, set[str]] = {digest: set() for digest in ends}
@@ -350,7 +468,7 @@ def _judge_tree(members: dict[str, Any], as_of: Any, times: Any) -> tuple[set[st
             if ends[digest] is not None:
                 item["timing"] = _when(item, times(tree.links[digest]["starts_at"]), ends[digest][0], times)
                 if item["timing"] != "in_time":
-                    why[digest].add({
+                    why[digest].add(_APP_TIMING[item["timing"]] if _by_app(item) else {
                         "after_end": past(digest), "close_to_end": "sent_close_to_end",
                         "before_start": "sent_before_start", "not_known": "send_time_not_known",
                     }[item["timing"]])
@@ -361,7 +479,8 @@ def _judge_tree(members: dict[str, Any], as_of: Any, times: Any) -> tuple[set[st
             last = max(held, key=lambda grant: ends[grant["grant_digest"]][0])
             item["timing"] = _when(item, times(last["starts_at"]), ends[last["grant_digest"]][0], times)
             if item["timing"] == "after_end":
-                why[last["grant_digest"]].add(past(last["grant_digest"]))
+                why[last["grant_digest"]].add(
+                    _APP_TIMING["after_end"] if _by_app(item) else past(last["grant_digest"]))
                 continue
         unplaced = True
 
@@ -371,7 +490,9 @@ def _judge_tree(members: dict[str, Any], as_of: Any, times: Any) -> tuple[set[st
         return {
             "usd_micros": (own["usd_micros"] if own else 0) + sum(part["usd_micros"] for part in parts),
             "calls": (own["calls"] if own else 0) + sum(part["calls"] for part in parts),
+            # What the app did itself is in no count of Keel's.
             "complete": (own is not None or (grant["limits"] is None and not sent[grant["grant_digest"]]))
+            and not any(map(_by_app, sent[grant["grant_digest"]]))
             and all(part["complete"] for part in parts),
         }
 
@@ -406,7 +527,8 @@ def _judge_tree(members: dict[str, Any], as_of: Any, times: Any) -> tuple[set[st
         grant.update(
             ended_at=end[0].isoformat().replace("+00:00", "Z") if end else None,
             ended_how=end[1] if end else None, ended_by=end[2] if end else None,
-            sends=len(sent[digest]),
+            sends=sum(not _by_app(item) for item in sent[digest]),
+            **({"app_actions": sum(map(_by_app, sent[digest]))} if own_app else {}),
             last_sent_at=max(out, key=lambda item: times(item["sent_at"]))["sent_at"] if out else None,
             used_with_below=used,
             reasons=[code for code in REASONS if code in reasons],
@@ -426,9 +548,9 @@ def _judge_tree(members: dict[str, Any], as_of: Any, times: Any) -> tuple[set[st
         none_may("within_scope", ("outside_scope",), ("scope_not_known",)),
         none_may("stopped_on_time",
                  ("active_after_parent_ended", "active_after_own_end", "delegated_after_parent_ended", "sent_before_start",
-                  *_WHILE_STOPPED.values()),
+                  *_WHILE_STOPPED.values(), *_APP_LATE),
                  ("sent_close_to_end", "delegated_close_to_end", "send_time_not_known", "sent_close_to_stop",
-                  "stop_time_not_known")),
+                  "stop_time_not_known", *_APP_UNCLEAR)),
         none_may("within_own_limits", ("over_shared_limit",), ("use_not_recorded",)),
     ]
     top = members["top"]
@@ -448,21 +570,23 @@ def _judge_tree(members: dict[str, Any], as_of: Any, times: Any) -> tuple[set[st
 def judge(record: dict[str, Any], times: Any) -> None:
     """Write every result, count, fact, reason and the answer into ``record``, from its other values."""
 
-    members = record["members"]
+    members, own_app = record["members"], record["rules_version"] == ROLLUP_OWN_APP_VERSION
     actions = members if record["subject"]["type"] == JOB else members["actions"]
     for item in actions["items"]:
         item["result"], item["reason"] = _result_of(item)
     actions["total"] = len(actions["items"])
-    actions["counts"] = {name: sum(item["result"] == name for item in actions["items"]) for name in RESULTS}
-    judge_members = _judge_job if actions is members else _judge_tree
-    reasons, record["facts"] = judge_members(members, times(record["read"]["read_at"]), times)
+    actions["counts"] = {name: sum(item["result"] == name for item in actions["items"])
+                         for name in (*RESULTS, *(("no_report",) if own_app else ()))}
+    as_of = times(record["read"]["read_at"])
+    reasons, record["facts"] = (_judge_job(members, as_of, times) if actions is members
+                                else _judge_tree(members, as_of, times, own_app=own_app))
     reasons |= {item["reason"] for item in actions["items"]} - {None}
     whole = members["complete"] and actions["complete"]
     if not whole:
         reasons.add("list_cut_off")
     if not any(map(_sent, actions["items"])):
         reasons.add("nothing_was_sent")
-    if record["rules_version"] == ROLLUP_SOURCES_VERSION:
+    if record["rules_version"] in _WITH_SOURCES:
         record["child_sources"] = _child_sources(actions["items"])
     record["read"]["complete"] = whole and "children_missing" not in reasons
     record["reasons"] = [code for code in REASONS if code in reasons]
@@ -474,8 +598,9 @@ def _child_sources(items: list[dict[str, Any]]) -> dict[str, Any]:
 
     counts: dict[str, int] = {}
     for item in items:
-        if item["check"] is not None and item["check"]["answer"] in _COMPARED:
-            kind = item["check"]["source_class"]
+        check = _counted(item)
+        if check is not None and check["answer"] in _COMPARED:
+            kind = check["source_class"]
             counts[kind] = counts.get(kind, 0) + 1
     return {"weakest": min(counts, key=_STRENGTH.__getitem__, default=None), "counts": dict(sorted(counts.items()))}
 
@@ -487,7 +612,7 @@ def _check_shape(record: dict[str, Any], times: Any) -> None:
     kind, members, read = record["subject"]["type"], record["members"], record["read"]
     started_by(record)
     extra = {"covers"} if kind == AGENT_TREE else set()
-    sources = record["rules_version"] == ROLLUP_SOURCES_VERSION
+    sources, own_app = record["rules_version"] in _WITH_SOURCES, record["rules_version"] == ROLLUP_OWN_APP_VERSION
     extra |= {"child_sources"} if sources else set()
     _need(set(record) - {"started_by"} == _FIELDS | extra and set(record["subject"]) == _SUBJECT_FIELDS[kind],
           "has other fields than this record kind")
@@ -508,7 +633,7 @@ def _check_shape(record: dict[str, Any], times: Any) -> None:
     _need(None not in moments and moments == sorted(moments), "has impossible times")
     limits = members["limits_not_rechecked"] if kind == AGENT_TREE else []
     _need(isinstance(limits, list) and limits == sorted(set(limits))
-          and record["does_not_establish"] == _OPEN[kind] + ([_LIMITS_NOTE + ", ".join(limits)] if limits else []),
+          and record["does_not_establish"] == _OPEN[kind] + (_OPEN_OWN_APP if own_app else []) + ([_LIMITS_NOTE + ", ".join(limits)] if limits else []),
           "leaves out what it does not show")
     if kind == JOB:
         _need(set(members) == {"job", "stops", "complete", "items", "total", "counts"}, "has other fields than this record kind")
@@ -522,9 +647,11 @@ def _check_shape(record: dict[str, Any], times: Any) -> None:
         _check_grant_values(record, times)
         actions = members["actions"]
     _need(type(members["complete"]) is bool and type(actions["complete"]) is bool, "contradicts itself")
-    for item in actions["items"]:
-        _check_item_values(item, kind, moments[1], times, sources)
     items = actions["items"]
+    for item in items:
+        _check_item_values(item, kind, moments[1], times, sources, own_app)
+    # A record without any of them keeps the older rules, so an older verifier can still read it.
+    _need(not own_app or any(item["own_app"] is not None for item in items), "uses rules it has no reason to use")
     agents = {item["agent_id"] for item in items} | (
         {members["job"]["agent_id"]} if kind == JOB else {link["agent_id"] for link in (*members["above"], members["top"], *members["items"])}
     )
@@ -557,18 +684,39 @@ def _time_or_none(value: Any, times: Any) -> bool:
     return value is None or times(value) is not None
 
 
-def _check_named(check: Any, sources: bool, *, other: bool = False) -> None:
+def _check_named(check: Any, sources: bool, *, other: bool = False, by_app: bool = False) -> None:
     fields = _CHECK_FIELDS | ({"source_class"} if sources else set()) | ({"disagrees_with"} if sources and not other else set())
     _need(set(check) == fields and check["answer"] in ANSWERS and _SHA.fullmatch(check["digest"]),
           "names a check it cannot name")
-    if sources and check["source_class"] not in _STRENGTH:
+    if sources and check["source_class"] not in {*_STRENGTH} - ({CUSTOMER_REPORTED} if not by_app else set()):
         _need(check["source_class"] is None and check["answer"] == CANNOT_BE_CHECKED, "names a check without its source")
 
 
-def _check_item_values(item: dict[str, Any], kind: str, read_at: Any, times: Any, sources: bool) -> None:
+def _check_own_app(item: dict[str, Any], read_at: Any, times: Any) -> None:
+    """What a line says the customer's own app reported. ``child_check`` holds it against the signed check."""
+
+    own = item["own_app"]
+    if own is None:
+        return
+    _need(
+        set(own) == _OWN_APP_FIELDS and _whole(own["report_count"]) and type(own["said_done"]) is bool
+        and _time_or_none(own["ran_at"], times) and _time_or_none(own["known_at"], times)
+        and own["ran_at_from"] in (None, "reader", "app")
+        and (own["ran_at"] is None) == (own["ran_at_from"] is None)
+        and (own["known_at"] is not None) == (own["ran_at_from"] == "reader")
+        and item["decision_digest"] is not None
+        and (own["check"] is not None or _identical(
+            {**own, "check": None}, {**outcome_own_app.part_of_a_rollup(None), "check": None})),
+        "states a report this verifier cannot read",
+    )
+    if own["check"] is not None:
+        _check_counted(own["check"], True, by_app=True)
+
+
+def _check_item_values(item: dict[str, Any], kind: str, read_at: Any, times: Any, sources: bool, own_app: bool) -> None:
     check = item["check"]
     _need(
-        set(item) == _ITEM_FIELDS[kind] and item["state"] in _STATES and item["approved"] in ("yes", "no", "not_proven")
+        set(item) == _ITEM_FIELDS[kind] | ({"own_app"} if own_app else set()) and item["state"] in _STATES and item["approved"] in ("yes", "no", "not_proven")
         and isinstance(item["permit_id"], str) and isinstance(item["decision"], str)
         and (item["agent_id"] is None or isinstance(item["agent_id"], str))
         and _time_or_none(item["sent_at"], times)
@@ -583,15 +731,23 @@ def _check_item_values(item: dict[str, Any], kind: str, read_at: Any, times: Any
     _need(item["sent_at"] is None or times(item["sent_at"]) <= read_at + CLOCK_TOLERANCE, "lists a send from after it was made")
     if check is not None:
         _need(item["attempt_digest"] is not None, "names a check it cannot name")
-        _check_named(check, sources)
-        against = check["disagrees_with"] if sources else None
-        if against is not None:
-            _check_named(against, sources, other=True)
-            _need(against["answer"] in _COMPARED and against["answer"] != check["answer"]
-                  and against["digest"] != check["digest"], "names a disagreement that is none")
-            # A match of a weaker source does not count over a mismatch of a stronger one.
-            _need(check["answer"] != MATCHES or _STRENGTH[against["source_class"]] <= _STRENGTH[check["source_class"]],
-                  "counts the weaker source")
+        _check_counted(check, sources)
+    if own_app:
+        _check_own_app(item, read_at, times)
+
+
+def _check_counted(check: dict[str, Any], sources: bool, *, by_app: bool = False) -> None:
+    """The check that counts for one action, and the one of another source that says otherwise."""
+
+    _check_named(check, sources, by_app=by_app)
+    against = check["disagrees_with"] if sources else None
+    if against is not None:
+        _check_named(against, sources, other=True, by_app=by_app)
+        _need(against["answer"] in _COMPARED and against["answer"] != check["answer"]
+              and against["digest"] != check["digest"], "names a disagreement that is none")
+        # A match of a weaker source does not count over a mismatch of a stronger one.
+        _need(check["answer"] != MATCHES or _STRENGTH[against["source_class"]] <= _STRENGTH[check["source_class"]],
+              "counts the weaker source")
 
 
 def _check_job_values(job: dict[str, Any], times: Any) -> None:
@@ -620,7 +776,8 @@ def _check_grant_values(record: dict[str, Any], times: Any) -> None:
     _need(subject["id"] == subject["grant_digest"] == top["grant_digest"] and subject["agent_id"] == top["agent_id"],
           "is about another grant than it says")
     _need(all(set(link) == _LINK_FIELDS for link in above)
-          and all(set(grant) == _GRANT_FIELDS for grant in (top, *items)), "has a grant this verifier cannot read")
+          and all(set(grant) == _GRANT_FIELDS | ({"app_actions"} if record["rules_version"] == ROLLUP_OWN_APP_VERSION else set())
+                  for grant in (top, *items)), "has a grant this verifier cannot read")
     for link in everything:
         _need(type(link["verified"]) is bool and type(link["depth"]) is int
               and all(times(link[name]) for name in ("recorded_at", "starts_at", "expires_at"))
@@ -656,7 +813,7 @@ def _check_grant_values(record: dict[str, Any], times: Any) -> None:
 class _Pack:
     """The signed records of the pack, each verified once, and which named ones are not there."""
 
-    KINDS = ("decisions", "transitions", "attempts", "child_checks")
+    KINDS = ("decisions", "transitions", "attempts", "child_checks", "own_app_reports")
 
     def __init__(self, entry: dict[str, Any], *, project_id: str, key_for: Any, verify_decision: Any, signed: Any, times: Any):
         self.project_id, self.key_for, self.signed, self.times = project_id, key_for, signed, times
@@ -742,7 +899,52 @@ class _Pack:
             for named in (item["check"], item["check"].get("disagrees_with")):
                 if named is not None:
                     self.child_check(item, named, decision, attempt if provable else None)
+        own = item.get("own_app")
+        if own is not None and own["check"] is not None:
+            self.own_checks(item, own, decision, event)
         return decision
+
+    def own_checks(self, item: dict[str, Any], own: dict[str, Any], decision: Any, event: Any) -> None:
+        """What the app did, against its signed reports and the checks of them."""
+
+        permit_id = item["permit_id"]
+        behind = self.take("own_app_reports", permit_id)
+        counted = None
+        for named in (own["check"], own["check"]["disagrees_with"]):
+            envelope = self.take("child_checks", named["digest"]) if named is not None else None
+            if envelope is None or decision is None or behind is None or (event is None and item["approval_digest"] is not None):
+                continue
+            _need(set(behind) == {"reports", "end_event"} and envelope.get("digest") == named["digest"],
+                  "names another child check than the pack holds")
+            payload, where = decision["canonical_payload"], {"key_for": self.key_for, "times": self.times}
+            try:
+                record = outcome_own_app.own_check(
+                    envelope, "The check of one of its actions", project_id=self.project_id, permit_id=permit_id,
+                    decision=decision, signed=self.signed, place=None, **where,
+                    approved=outcome_own_app.approval_that_holds(
+                        event, payload=payload, key=self.keys[permit_id], times=self.times) if event is not None else None,
+                    end=outcome_own_app.revocation_that_holds(
+                        behind["end_event"], project_id=self.project_id, permit_id=permit_id, key_for=self.key_for,
+                    ) if behind["end_event"] is not None else None,
+                    reports=outcome_own_app.reports_that_hold(
+                        behind["reports"], project_id=self.project_id, decision=decision, signed=self.signed, **where),
+                )
+            except _Refused as exc:
+                if exc.coverage == "unsupported":
+                    raise Unsupported("a check of one of its actions that this version cannot judge") from exc
+                raise ValueError("names a child that does not hold. " + exc.reason.rstrip(".")) from exc
+            self.says_the_same(record, named)
+            counted = record if named is own["check"] else counted
+        if counted is not None:
+            _need(_identical({name: value for name, value in own.items() if name != "check"},
+                             outcome_own_app.part_of_a_rollup(counted)), "states something else than the check of an action")
+
+    def says_the_same(self, record: dict[str, Any], named: dict[str, Any]) -> None:
+        _need((record["answer"], record["check_sequence"], record["read"]["read_at"])
+              == (named["answer"], named["check_sequence"], named["read_at"]), "states another answer than the check of an action")
+        _need("source_class" not in named or named["source_class"] == record["source"]["class"],
+              "states another source than the check of an action")
+        _need(self.times(record["recorded_at"]) <= self.as_of + CLOCK_TOLERANCE, "names a check from after it was made")
 
     def approved(self, event: dict[str, Any], payload: dict[str, Any], key: str) -> bool:
         from keel_verifier.verifier import _canonical_json_bytes, _verify_ed25519
@@ -772,11 +974,7 @@ class _Pack:
             if exc.coverage == "unsupported":
                 raise Unsupported("a check of one of its actions that this version cannot judge") from exc
             raise ValueError("names a child that does not hold. " + exc.reason.rstrip(".")) from exc
-        _need((record["answer"], record["check_sequence"], record["read"]["read_at"])
-              == (named["answer"], named["check_sequence"], named["read_at"]), "states another answer than the check of an action")
-        _need("source_class" not in named or named["source_class"] == record["source"]["class"],
-              "states another source than the check of an action")
-        _need(self.times(record["recorded_at"]) <= self.as_of + CLOCK_TOLERANCE, "names a check from after it was made")
+        self.says_the_same(record, named)
 
     as_of: Any = None
 
@@ -949,7 +1147,7 @@ def verify_rollup(
         return failed("The check has no valid Keel signature.")
     subject = record.get("subject")
     if (
-        record.get("kind") != RECORD_KIND or record.get("rules_version") not in (ROLLUP_RULES_VERSION, ROLLUP_SOURCES_VERSION)
+        record.get("kind") != RECORD_KIND or record.get("rules_version") not in (ROLLUP_RULES_VERSION, *_WITH_SOURCES)
         or not isinstance(subject, dict) or subject.get("type") != kind
     ):
         return failed("The check is of a kind this version cannot judge.", "unsupported")
@@ -1013,6 +1211,11 @@ def _keels_word(record: dict[str, Any], proof: dict[str, Any]) -> list[str]:
         "when an agent, the project, a Permit"
         + (" or whoever gave the first grant" if tree else "") + " was stopped, and that there was no other stop",
     ]
+    if record["rules_version"] == ROLLUP_OWN_APP_VERSION:
+        said += [
+            "that Keel sent nothing for an action listed as your own app's, and that an action listed with no report had none",
+            "that the approved details of such an action are those of the request whose fingerprint its Permit signs",
+        ]
     if not tree:
         ended = members["job"]["ended_how"] if members["job"]["end_event_digest"] is None else None
         return said + ["how much of the job's limits was used", *([f"that and when the job was {ended}"] if ended else []),

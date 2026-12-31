@@ -238,7 +238,7 @@ def test_what_this_version_does_not_know_is_unsupported_and_never_passed(action)
         {**record, "kind": "keel.outcome_check.v2"},
         {**record, "rules_version": "keel.outcome_rules.v3"},
         {**record, "subject": {**record["subject"], "type": "job"}},
-        {**record, "outcome_profile": {**record["outcome_profile"], "version": 3}},
+        {**record, "outcome_profile": {**record["outcome_profile"], "version": 99}},
         {**record, "outcome_profile": {**record["outcome_profile"], "id": "keel.outcome.something_new"}},
     ]
     entries = [_entry(decision, attempt, [item]) for item in unknown]

@@ -655,6 +655,7 @@ def _verify_records(record, public_key, artifact, authority_keys):
             if intact:
                 result["answers"]["tamper_evidence"] = _answer(
                     True, "Keel signed every check, and each answer follows from the facts recorded in it.")
+                only_said = summary.get("source_class") == outcome_checks.CUSTOMER_REPORTED
                 relayed = ("a list read through " + summary["read_through"] if of_a_window
                            else f"the provider's record through {summary.get('read_through')}")
                 # Never "verified": the record is intact, and what it says is reported beside it.
@@ -662,6 +663,8 @@ def _verify_records(record, public_key, artifact, authority_keys):
                     False, f"Answer recorded: {summary['answer_label']}. " + (
                         "Keel put this together from its own records and the checks named in it; "
                         "the summary lists what is only Keel's word." if of_a_whole else
+                        "Keel sent nothing here, and holds only what the customer's own app told it, if anything. "
+                        "That is a statement, not a record of what happened." if only_said else
                         f"Keel relayed {relayed}; this does not show that the provider said it."), summary)
             continue
         if mode is None or mode == "offline":

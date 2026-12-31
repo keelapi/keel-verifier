@@ -1844,6 +1844,9 @@ def _print_human(result: VerifyResult, export_path: str, stream) -> None:
                     print(f"    Only Keel's word: {'; '.join(check['only_keels_word'])}", file=stream)
                 elif check["record_intact"]:
                     why = f" ({', '.join(check['reasons'])})" if check["reasons"] else ""
+                    if check.get("subject") == "customer_action":
+                        print("    Keel sent nothing: the customer's own app ran this, or was to run it. "
+                              f"Reports from the app: {check['reports']}", file=stream)
                     print(f"    Answer recorded: {check['answer_label']}{why}, provider read at "
                           f"{check['read_at'] or 'no time: not read'}, through {check['read_through']}", file=stream)
                     if check["sources_disagree"]:
