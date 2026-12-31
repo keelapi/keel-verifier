@@ -1770,7 +1770,10 @@ def _signed_outcome_suffix(artifact: dict) -> str:
 
 def _print_human(result: VerifyResult, export_path: str, stream) -> None:
     if result.artifact.get("kind") == "decision_record_pack":
-        status = ("verified" if result.ok
+        outcome_checks = (result.artifact.get("counts") or {}).get("outcome_checks")
+        # A pack that holds outcome checks never ends in one "verified": its answers may say "doesn't match".
+        status = ("records intact; read the outcome answers below" if result.ok and outcome_checks
+                  else "verified" if result.ok
                   else "not fully verified" if result.artifact.get("integrity_verified") else "failed")
         print(f"Decision record pack: {status}", file=stream)
         if result.error:
@@ -1788,6 +1791,14 @@ def _print_human(result: VerifyResult, export_path: str, stream) -> None:
                   f"{offline.get('invalid', 0)} invalid; {offline.get('positions_without_observation', 0)} accepted "
                   "actions without an observation)", file=stream)
             print(f"Unsupported: {counts['unsupported']['records']} records", file=stream)
+            if outcome_checks:
+                from . import outcome_checks as one, outcome_windows as many
+
+                labels = {**many.ANSWER_LABELS, **one.ANSWER_LABELS}
+                answers = ", ".join(f"{count} {labels[answer]}" for answer, count in outcome_checks["answers"].items())
+                print(f"Outcome checks: {outcome_checks['records']} ({outcome_checks['intact']} with an intact record, "
+                      f"{outcome_checks['unsupported']} unsupported, {outcome_checks['invalid']} invalid). Answers recorded: {answers or 'none'}. An intact record "
+                      "is not a matching outcome.", file=stream)
         stated = result.artifact.get("revocation")
         if stated:
             print(f"Revoked after the decision: {stated['revoked']} ({stated['not_revoked']} not revoked, "
@@ -1795,6 +1806,59 @@ def _print_human(result: VerifyResult, export_path: str, stream) -> None:
         for record in result.artifact.get("records", []):
             mode = f", {record['mode']}" if record.get("mode") else ""
             print(f"  {record['id']} ({record['coverage']}{mode})", file=stream)
+            check = record.get("outcome_check")
+            if check:
+                from .outcome_checks import STARTED_BY_LABELS
+
+                origin = STARTED_BY_LABELS.get(check.get("started_by"), "not stated")
+                print(f"    Record is intact: {'yes' if check['record_intact'] else 'NO. ' + check['error']}", file=stream)
+                if check["record_intact"] and check.get("subject") == "system_window":
+                    why = f" ({', '.join(check['reasons'])})" if check["reasons"] else ""
+                    print(f"    Answer recorded: {check['answer_label']}{why}", file=stream)
+                    print(f"    What to list was {check['scope_source']}.", file=stream)
+                    print(f"    Started by: {origin}", file=stream)
+                    if check["window"]:
+                        window, counts = check["window"], check["counts"]
+                        print(f"    {check['system']}, {window['from']} to {window['to']}, list "
+                              f"{'complete' if window['complete'] else 'NOT complete'}, read through "
+                              f"{check['read_through']}: "
+                              + (", ".join(f"{count} {name}" for name, count in counts.items() if count) or "no entries"),
+                              file=stream)
+                    print(f"    Only Keel's word: {'; '.join(check['only_keels_word'])}", file=stream)
+                elif check["record_intact"] and check.get("subject") in ("job", "agent_tree"):
+                    why = f" ({', '.join(check['reasons'])})" if check["reasons"] else ""
+                    print(f"    Answer recorded: {check['answer_label']}{why}", file=stream)
+                    counted = ", ".join(f"{count} {name}" for name, count in check["counts"].items() if count)
+                    print(f"    {check['actions']} actions, list {'complete' if check['complete'] else 'NOT complete'}: "
+                          f"{counted or 'none'}", file=stream)
+                    if check["child_sources"] and check["child_sources"]["weakest"]:
+                        from .outcome_checks import READ_THROUGH
+
+                        print(f"    Weakest source behind it: {READ_THROUGH[check['child_sources']['weakest']]}", file=stream)
+                    if check["subject"] == "agent_tree":
+                        inside = check["agent_counts"]["inside"]
+                        print(f"    {check['agents']} agents below the first, {inside} inside their grants. {check['covers']}",
+                              file=stream)
+                    print("    Facts: " + ", ".join(f"{fact} {result}" for fact, result in check["facts"].items()), file=stream)
+                    print(f"    Started by: {origin}", file=stream)
+                    print(f"    Only Keel's word: {'; '.join(check['only_keels_word'])}", file=stream)
+                elif check["record_intact"]:
+                    why = f" ({', '.join(check['reasons'])})" if check["reasons"] else ""
+                    if check.get("subject") == "customer_action":
+                        print("    Keel sent nothing: the customer's own app ran this, or was to run it. "
+                              f"Reports from the app: {check['reports']}", file=stream)
+                    print(f"    Answer recorded: {check['answer_label']}{why}, provider read at "
+                          f"{check['read_at'] or 'no time: not read'}, through {check['read_through']}", file=stream)
+                    if check["sources_disagree"]:
+                        print("    SOURCES DISAGREE: " + "; ".join(
+                            f"check {said['check']}, {said['source']}: {said['answer']}" for said in check["sources_disagree"]
+                        ) + ". A person should look.", file=stream)
+                    if check["reader"]:
+                        print(f"    Account read: {check['reader']['account']} as the one fixed by "
+                              f"{check['reader']['account_fixed_by']}", file=stream)
+                    print(f"    Only Keel's word: {'; '.join(check['only_keels_word'])}", file=stream)
+                    print(f"    Not checked: {', '.join(check['not_checked'])}", file=stream)
+                    print(f"    Started by: {origin}", file=stream)
             revocation = record.get("revocation") or {}
             if revocation.get("status") == "revoked":
                 print(f"    REVOKED at {revocation['revoked_at']} (reason: {revocation['reason_code']})", file=stream)
