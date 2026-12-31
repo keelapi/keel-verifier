@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.54.1
+
+Trust data refresh. The checks, messages, exit codes and output fields are the same as in 3.54.0.
+
+- Added the newest DigiCert certificate revocation lists (Assured ID Root CA, Trusted Root G4 and Trusted G4 TimeStamping RSA4096 SHA256 2025 CA1) to the bundled timestamp trust data. Earlier lists stay in the bundle, so older timestamps keep verifying. The date by which the lists must be refreshed again moves from 2027-01-06T16:40:26Z to 2027-01-14T23:47:20Z.
+
 ## 3.54.0
 
 Internal reorganisation. The checks, messages, exit codes and output fields are the same as in 3.53.0.
