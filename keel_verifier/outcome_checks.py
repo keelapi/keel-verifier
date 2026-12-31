@@ -480,9 +480,13 @@ def _one_check(
         raise _Refused(f"{name} is dated before the action was sent.")
     if record["read"]["result"] == "read":
         read_at = times(record["read"]["read_at"])
-        if read_at is None or not (
-            moments[0] - READ_TIME_TOLERANCE <= read_at <= moments[1] + READ_TIME_TOLERANCE
-        ):
+        try:
+            fits = read_at is not None and (
+                moments[0] - READ_TIME_TOLERANCE <= read_at <= moments[1] + READ_TIME_TOLERANCE
+            )
+        except OverflowError:  # A time at the very end of the calendar.
+            fits = False
+        if not fits:
             raise _Refused(f"{name} does not say when the provider was read, or states an old read.")
     if (record["answer"], record["reasons"], [fact["result"] for fact in record["facts"]]) != answer:
         raise _Refused(f"The answer of {name[0].lower() + name[1:]} does not follow from its own facts.")

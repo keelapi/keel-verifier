@@ -539,7 +539,7 @@ def own_check(
         answer = judge(record, profile)
     except Unsupported as exc:
         raise _Refused(f"{name} uses {exc}.", "unsupported") from exc
-    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+    except (ArithmeticError, AttributeError, KeyError, TypeError, ValueError) as exc:
         raise _Refused(f"{name} is not an outcome check this verifier can read.") from exc
     if (record["answer"], record["reasons"], [fact["result"] for fact in record["facts"]]) != answer:
         raise _Refused(f"The answer of {name[0].lower() + name[1:]} does not follow from its own facts.")

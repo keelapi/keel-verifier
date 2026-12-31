@@ -11,11 +11,13 @@ import pytest
 from keel_verifier import cli
 from keel_verifier.decision_records import verify_decision_record_pack
 from keel_verifier.outcome_checks import ACCOUNT_BASIS, CUSTOMER_REPORTED, SOURCE_CLASS, WITHOUT_PROFILE_OPEN, known_profiles
-from keel_verifier.outcome_own_app import OWN_APP_RULE, _said_together, judge, what_the_app_says
+from keel_verifier.outcome_own_app import OWN_APP_RULE, _said_together, judge, part_of_a_rollup, what_the_app_says
+from keel_verifier.outcome_rollups import ROLLUP_OWN_APP_VERSION, _OPEN_OWN_APP
 from keel_verifier.verifier import _canonical_json_bytes
 from standing_approval_vectors import decision_evidence, sign_payload
 from test_decision_record_pack import _mixed_window, _sign_record
 from test_outcome_checks import SERVER, _commit
+import test_outcome_rollups as whole
 from test_outcome_rollups import _signed_text
 
 FINGERPRINT = "sha256:" + "5" * 64
@@ -392,6 +394,52 @@ def test_nothing_malformed_passes_or_raises(case):
             target[path[-1]] = value
             case.checks = [*before, _sign_record(changed)[0]]
             assert not _verify(case.entry())[0].ok, (path, value)
+
+
+def _tree_with(said_at, ran_at="2026-11-13T10:01:00Z"):
+    """An agent tree in which one line says that the app itself acted at ``ran_at``."""
+
+    def change(entry, record):
+        record["rules_version"] = ROLLUP_OWN_APP_VERSION
+        record["child_sources"] = {}
+        record["does_not_establish"] = [*record["does_not_establish"], *_OPEN_OWN_APP]
+        for grant in (record["members"]["top"], *record["members"]["items"]):
+            grant["app_actions"] = 0
+        for item in record["members"]["actions"]["items"]:
+            item["own_app"] = {**part_of_a_rollup(None), "check": None}
+            item["check"].update(source_class=SOURCE_CLASS, disagrees_with=None)
+        item["own_app"].update(
+            report_count=1, said_done=True, ran_at=ran_at, ran_at_from="app", said_at=said_at,
+            check={"digest": "sha256:" + "1" * 64, "answer": "not_confirmed_yet", "check_sequence": 1,
+                   "read_at": None, "source_class": CUSTOMER_REPORTED, "disagrees_with": None})
+
+    return whole._changed(whole._tree(), change, rejudge=False)
+
+
+@pytest.mark.parametrize("said_at", [[], ["zz"], [None], [5], "x", None, [[]], {}, ["2026-11-13T10:02:00Z"]])
+def test_times_of_the_app_that_cannot_be_are_refused_in_a_tree(said_at):
+    result, seen = whole._verify(_tree_with(said_at))
+    assert not result.ok and seen["coverage"] == "invalid"
+    assert "states a report this verifier cannot read" in seen["outcome_check"]["error"]
+
+
+def test_a_tree_with_a_time_of_the_app_is_read_this_far():
+    """The same tree with a time that fits passes the check of its shape. Its answer was not worked out again."""
+
+    _, seen = whole._verify(_tree_with(["2026-11-13T10:01:00Z"]))
+    assert "does not follow from its own values" in seen["outcome_check"]["error"]
+
+
+@pytest.mark.parametrize("names, value", [
+    (("requested_at",), "0001-01-01T00:00:00Z"), (("received_at", "recorded_at"), "9999-12-31T23:59:59Z"),
+    (("requested_at", "received_at", "recorded_at"), "0001-01-01T00:00:00Z"),
+    (("requested_at", "received_at", "recorded_at"), "9999-12-31T23:59:59Z"),
+])
+def test_times_at_the_ends_of_the_calendar_are_refused(case, names, value):
+    case.report()
+    case.check(**dict.fromkeys(names, value))
+    result, entry = _verify(case.entry())
+    assert not result.ok and entry["outcome_check"]["record_intact"] is False
 
 
 def test_a_person_must_have_approved_what_was_held(case):

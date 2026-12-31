@@ -424,6 +424,17 @@ def test_checks_need_the_decision_and_attempt_they_name(action):
         assert not _verify(_entry(other, its_attempt, [_record(action, other, its_attempt)]))[0].ok, changes
 
 
+@pytest.mark.parametrize("names, value", [
+    (("received_at", "recorded_at"), "9999-12-31T23:59:59Z"),
+    (("requested_at", "received_at", "recorded_at"), "9999-12-31T23:59:59Z"),
+    (("requested_at",), "0001-01-01T00:00:00Z"),
+])
+def test_times_at_the_ends_of_the_calendar_are_refused(action, names, value):
+    decision, attempt = _decision(action)
+    result, entry = _verify(_entry(decision, attempt, _chain(action, decision, attempt, dict.fromkeys(names, value))))
+    assert not result.ok and entry["outcome_check"]["record_intact"] is False
+
+
 def test_an_old_permit_without_a_signed_attempt_only_says_it_cannot_be_checked(action):
     decision, attempt = _decision(action)
     subject = {**_record(action, decision, attempt)["subject"], "attempt_digest": None, "attempt_sequence": None}

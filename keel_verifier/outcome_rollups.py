@@ -735,7 +735,7 @@ def _check_own_app(item: dict[str, Any], read_at: Any, times: Any) -> None:
         and own["ran_at_from"] in (None, "reader", "app")
         and isinstance(own["said_at"], list) and all(times(at) is not None for at in own["said_at"])
         and own["said_at"] == sorted(set(own["said_at"]), key=lambda at: (times(at), at))
-        and (own["ran_at_from"] != "app" or own["ran_at"] == own["said_at"][-1:][0])
+        and (own["ran_at_from"] != "app" or own["said_at"][-1:] == [own["ran_at"]])
         and (own["ran_at"] is None) == (own["ran_at_from"] is None)
         and (own["known_at"] is not None) == (own["ran_at_from"] == "reader")
         and item["decision_digest"] is not None
