@@ -52,6 +52,8 @@ READ_BY = "customer_app_reader"
 OWN_APP_RULE = "keel.not_known_which_machine_acted.v1"
 RECORD_TIME_TOLERANCE = timedelta(minutes=5)
 _CLOCKS = timedelta(seconds=5)
+#: The approval ended sooner than the signed decision says. No signed record shows when.
+ENDED_SOONER = "ended_sooner"
 
 _KEEL_SENDS = ("keel_sent_it", "made_for_keel_to_send")
 _BLOCKERS = frozenset({
@@ -61,7 +63,8 @@ _BLOCKERS = frozenset({
 _LINKS = ("free", "taken", "reported_twice", "maybe_sent_by_keel")
 _APPROVAL = {"answer", "from", "until", "until_how", "approval_event_digest", "end_event_digest"}
 _REPORT_PART = {
-    "count", "digest", "result", "received_at", "done_at", "first_done_at", "record", "records_named", "names_approved",
+    "count", "digest", "result", "received_at", "said_failed", "said_at", "first_done_at", "record", "records_named",
+    "names_approved",
 }
 _REPORT_FIELDS = {
     "kind", "key_id", "project_id", "permit_id", "decision_digest", "report_sequence", "previous_report_digest",
@@ -83,7 +86,7 @@ def _time_result(stated: Any, limits: dict[str, Any], told_at: str | None) -> st
     """Whether a record was made while the action was approved. ``told_at``: when a reader told Keel of it."""
 
     at, begin, end, told = (_moment(value) for value in (stated, limits["from"], limits["until"], told_at))
-    if at is None or begin is None:
+    if at is None or begin is None or cannot_be(at, told):
         return "unclear"
     begin = begin.replace(microsecond=0)
     if at < begin:
@@ -91,6 +94,49 @@ def _time_result(stated: Any, limits: dict[str, Any], told_at: str | None) -> st
     if end is None or end - at >= RECORD_TIME_TOLERANCE or (told is not None and told <= end):
         return "same"
     return "unclear" if at - end <= RECORD_TIME_TOLERANCE else "different"
+
+
+def cannot_be(at: datetime, told: datetime | None) -> bool:
+    """A record from after the moment Keel was told of it. No clock is that wrong, so its time says nothing."""
+
+    return told is not None and at - told > RECORD_TIME_TOLERANCE
+
+
+def _differs(entry: dict[str, Any], stated: Any) -> bool:
+    if entry["operator"] == "within":
+        return _time_result(stated, entry["approved"], None) == "different"
+    return not _identical(stated, entry["approved"])
+
+
+def what_the_app_says(entries: list[dict[str, Any]], statements: list[dict[str, Any]]) -> dict[str, Any]:
+    """Of each fact, over all reports: the last statement that differs from the approved one, or the last one."""
+
+    together: dict[str, Any] = {}
+    for entry in entries:
+        name, differs = entry["fact"], False
+        for statement in statements:
+            stated = statement.get(name)
+            if stated is not None and (not differs or _differs(entry, stated)):
+                together[name], differs = stated, _differs(entry, stated)
+    return together
+
+
+def contradicts(record: dict[str, Any], reports: list[dict[str, Any]]) -> bool:
+    """Whether a report behind a reader's check visibly states something else than was approved.
+
+    Ids are commitments under another secret than the reader's, so of them only this shows:
+    that two reports name two, and one of them must be wrong.
+    """
+
+    mine = [envelope["record"] for envelope in reports[: record["report"]["count"]]]
+    for entry in record["facts"]:
+        stated = [item["facts"][entry["fact"]] for item in mine if item["facts"].get(entry["fact"]) is not None]
+        if entry["operator"] == "equal_commitment":
+            if len({item["digest"] for item in stated}) > 1:
+                return True
+        elif entry["operator"] in ("equal", "within") and any(_differs(entry, value) for value in stated):
+            return True
+    return any(item["result"] == "failed" for item in mine)
 
 
 def judge(record: dict[str, Any], profile: dict[str, Any] | None) -> tuple[str, list[str], list[str]]:
@@ -154,7 +200,7 @@ def judge(record: dict[str, Any], profile: dict[str, Any] | None) -> tuple[str, 
             wrong.append(name + "_differs")
         elif results[index] == "unclear":
             unsure.append(name + "_unclear")
-    if only_said and report["result"] == "failed":
+    if only_said and report["said_failed"]:
         wrong.append("reported_as_failed")
     if wrong:
         return ends(DOES_NOT_MATCH, *wrong)
@@ -343,7 +389,9 @@ def _said_together(envelopes: list[dict[str, Any]]) -> dict[str, Any] | None:
     last = records[-1]
     return {
         "count": len(records), "digest": envelopes[-1]["digest"], "result": last["result"],
-        "received_at": last["received_at"], "done_at": last["done_at"],
+        "received_at": last["received_at"], "said_failed": any(record["result"] == "failed" for record in records),
+        "said_at": sorted({record["done_at"] for record in records if record["done_at"] is not None},
+                          key=lambda at: (_moment(at), at)),
         "first_done_at": next((record["received_at"] for record in records if record["result"] == "done"), None),
         "record": named[-1] if named else None, "records_named": len({item["digest"] for item in named}),
     }
@@ -420,6 +468,12 @@ def _approval_fits(
     if answer != "yes":
         return all(stated[name] is None for name in _APPROVAL - {"answer"})
     limit = times(payload["expires_at"]) if payload.get("expires_at") else None
+    if stated["until_how"] == ENDED_SOONER:
+        # Only Keel's word, and it can only take time away.
+        until = times(stated["until"])
+        if until is None or (limit is not None and until >= limit) or stated["end_event_digest"] is not None:
+            return False
+        limit = until
     cut_short = end is not None and (limit is None or times(end[0]) < limit)
     if stated["end_event_digest"] is not None:
         until_fits = (cut_short and stated["until_how"] == "revoked" and stated["end_event_digest"] == end[1]
@@ -428,7 +482,7 @@ def _approval_fits(
         until_fits = (
             # Nor can an end from before it.
             not (cut_short and times(end[0]) < made - _CLOCKS)
-            and stated["until_how"] == ("expires" if limit else None)
+            and stated["until_how"] in ((ENDED_SOONER, "expires") if limit else (None,))
             and (times(stated["until"]) if stated["until"] else None) == limit
         )
     return until_fits and times(stated["from"]) is not None and times(stated["from"]) == times(start)
@@ -511,11 +565,24 @@ def _reports_fit(
     if mine and times(mine[-1]["record"]["received_at"]) > recorded:
         raise _Refused(f"{name} is dated before a report it rests on.")
     if record["source"]["class"] == CUSTOMER_REPORTED and record["facts"]:
-        said = mine[-1]["record"]["facts"]
-        if set(said) - {entry["fact"] for entry in record["facts"]} or any(
+        statements = [report["record"]["facts"] for report in mine]
+        said = what_the_app_says(record["facts"], statements)
+        if set().union(*statements) - {entry["fact"] for entry in record["facts"]} or any(
             not _identical(entry["found"], said.get(entry["fact"])) for entry in record["facts"]
         ):
             raise _Refused(f"{name} states something else than the reports.")
+
+
+def _beside(record: dict[str, Any], word: dict[str, Any] | None) -> bool:
+    """Whether the same reports were held against the same approved facts before a reader was asked."""
+
+    return (
+        word is not None and word["report"]["digest"] == record["report"]["digest"]
+        and all(
+            _identical(mine["approved"], other["approved"])
+            for mine, other in zip(record["facts"], word["facts"], strict=True) if mine["operator"] == "equal"
+        )
+    )
 
 
 def keels_word(record: dict[str, Any]) -> list[str]:
@@ -526,6 +593,10 @@ def keels_word(record: dict[str, Any]) -> list[str]:
         "whether another action in the project holds or names the same outside record",
         "that a report names the approved record, where the two can be compared",
     ]
+    if record["approval"]["until_how"] == ENDED_SOONER:
+        said.append("that the approval ended when stated, which is sooner than the signed decision says")
+    elif record["approval"]["answer"] == "yes":
+        said.append("that Keel did not end the approval sooner than the signed records say")
     if "reader" in record:
         said += [
             "that the reader relayed the provider's record truthfully",
@@ -559,7 +630,7 @@ def verify_own_app_checks(
     payload = decision["canonical_payload"]
     if payload.get("is_dry_run") is True:
         return failed("The decision these checks belong to was only a test of the rules.")
-    previous = None
+    previous, word = None, None
     try:
         approved = approval_that_holds(
             event.get("signed_event") if isinstance(event, dict) else None, payload=payload, key=key, times=times,
@@ -570,12 +641,16 @@ def verify_own_app_checks(
         reports = reports_that_hold(
             entry.get("reports"), project_id=project_id, decision=decision, key_for=key_for, signed=signed, times=times)
         for position, envelope in enumerate(checks, start=1):
-            own_check(
+            record = own_check(
                 envelope, f"Check {position}", project_id=project_id, permit_id=entry.get("id"), decision=decision,
                 approved=approved, end=end, reports=reports, key_for=key_for, signed=signed, times=times,
                 place=(position, previous),
             )
             previous = envelope["digest"]
+            if record["facts"] and record["source"]["class"] == CUSTOMER_REPORTED:
+                word = record
+            elif record["read"]["result"] != "not_attempted" and not _beside(record, word):
+                raise _Refused(f"Check {position} leaves out what the app itself reported about the approved facts.")
     except _Refused as exc:
         return failed(exc.reason, exc.coverage)
     records = [check["record"] for check in checks]
@@ -595,16 +670,17 @@ def part_of_a_rollup(record: dict[str, Any] | None) -> dict[str, Any]:
 
     report = record["report"] if record is not None else None
     if report is None:
-        report = {"count": 0, "first_done_at": None, "done_at": None}
+        report = {"count": 0, "first_done_at": None, "said_at": []}
     read = None
     if record is not None and record["source"]["class"] != CUSTOMER_REPORTED:
         read = next((entry["found"] for entry in record["facts"] if entry["operator"] == "within"), None)
-    said = report["done_at"] if report["first_done_at"] is not None else None
+    said = report["said_at"][-1] if report["first_done_at"] is not None and report["said_at"] else None
     return {
-        "report_count": report["count"], "said_done": report["first_done_at"] is not None, "ran_at": read or said,
+        "report_count": report["count"], "said_done": report["first_done_at"] is not None,
+        "said_at": report["said_at"], "ran_at": read or said,
         "ran_at_from": "reader" if read else "app" if said else None,
         "known_at": record["received_at"] if read else None,
     }
 
 
-__all__ = ["OWN_APP_RULES_VERSION", "SUBJECT", "judge", "own_check", "part_of_a_rollup", "verify_own_app_checks"]
+__all__ = ["OWN_APP_RULES_VERSION", "SUBJECT", "cannot_be", "contradicts", "judge", "own_check", "part_of_a_rollup", "verify_own_app_checks"]

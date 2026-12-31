@@ -102,7 +102,7 @@ _ORDER: tuple[tuple[str, tuple[str, ...]], ...] = (
     (CANNOT_BE_CHECKED, (
         "decision_not_verified", "approval_not_verified", "grant_not_verified", "grant_not_recorded",
         "holder_is_not_an_agent", "scope_not_known", "send_time_not_known", "sent_close_to_end",
-        "sent_close_to_stop", "stop_time_not_known", "app_time_not_known", "app_time_unclear", "reported_and_sent", "delegated_close_to_end", "job_end_not_signed", "use_not_recorded", "no_signed_attempt", "send_was_settled", "send_failed",
+        "sent_close_to_stop", "stop_time_not_known", "app_time_not_known", "app_time_unclear", "app_says_another_time", "reported_and_sent", "delegated_close_to_end", "job_end_not_signed", "use_not_recorded", "no_signed_attempt", "send_was_settled", "send_failed",
         "action_cannot_be_checked", "sources_disagree", "nothing_was_sent",
     )),
 )
@@ -113,7 +113,7 @@ _WHILE_STOPPED = {
     "permit": "active_after_permit_revoked",
 }
 _APP_LATE = ("app_acted_after_end", "app_acted_after_stop", "app_acted_before_start")
-_APP_UNCLEAR = ("app_time_not_known", "app_time_unclear")
+_APP_UNCLEAR = ("app_time_not_known", "app_time_unclear", "app_says_another_time")
 _APP_TIMING = {
     "after_end": "app_acted_after_end", "before_start": "app_acted_before_start",
     "close_to_end": "app_time_unclear", "not_known": "app_time_not_known",
@@ -135,7 +135,7 @@ _ITEM = {
     "agent_id", "timing", "stopped",
 }
 _ITEM_FIELDS = {JOB: _ITEM | {"authority_id"}, AGENT_TREE: _ITEM | {"grant_digest", "scope"}}
-_OWN_APP_FIELDS = {"report_count", "said_done", "ran_at", "ran_at_from", "known_at", "check"}
+_OWN_APP_FIELDS = {"report_count", "said_done", "said_at", "ran_at", "ran_at_from", "known_at", "check"}
 _STOP_FIELDS = {"of", "id", "how", "from", "until", "event_id"}
 _CHECK_FIELDS = {"digest", "answer", "check_sequence", "read_at"}
 _COMPARED = (MATCHES, DOES_NOT_MATCH)
@@ -266,39 +266,69 @@ def _doubted(facts: list[dict[str, Any]], result: str) -> None:
             fact["result"] = result
 
 
+def _app_said(item: dict[str, Any], start: Any, end: Any, times: Any) -> str:
+    """What the app's own times show, all of them. Only that it was too late or too early, never that it was in time."""
+
+    apart = outcome_own_app.RECORD_TIME_TOLERANCE
+    given = [times(at) for at in item["own_app"]["said_at"]]
+    if given and max(given) - end > apart:
+        return "after_end"
+    return "before_start" if given and start is not None and start - min(given) > apart else "not_known"
+
+
+def _other_time(item: dict[str, Any], start: Any, end: Any, times: Any) -> set[str]:
+    """Where a reader found one time and the app had given one outside."""
+
+    found = _by_app(item) and item["own_app"]["ran_at_from"] == "reader"
+    return {"app_says_another_time"} if found and _app_said(item, start, end, times) != "not_known" else set()
+
+
+def _reader_time(own: dict[str, Any], times: Any) -> Any:
+    """A reader's time, or None when it cannot be."""
+
+    at = times(own["ran_at"])
+    return None if outcome_own_app.cannot_be(at, times(own["known_at"])) else at
+
+
 def _app_time(item: dict[str, Any], start: Any, end: Any, times: Any) -> str:
     """When the app did it, against a grant or a job. Its own clock can only show that it was too late."""
 
     own = item["own_app"]
-    if own["ran_at"] is None:
+    if own["ran_at_from"] != "reader":
+        return _app_said(item, start, end, times)
+    at, apart = _reader_time(own, times), outcome_own_app.RECORD_TIME_TOLERANCE
+    if at is None:
         return "not_known"
-    at, apart = times(own["ran_at"]), outcome_own_app.RECORD_TIME_TOLERANCE
     if start is not None and start - at > apart:
         return "before_start"
-    if own["known_at"] is not None and times(own["known_at"]) <= end:
+    if times(own["known_at"]) <= end:
         return "in_time"
     if at - end > apart:
         return "after_end"
-    if own["ran_at_from"] != "reader":
-        return "not_known"
     return "close_to_end" if end - at <= apart else "in_time"
 
 
-def _app_ran_into(item: dict[str, Any], begin: Any, until: Any, times: Any) -> str | None:
+def _app_ran_into(item: dict[str, Any], begin: Any, until: Any, times: Any) -> set[str]:
     """What one stop says about something the app did itself."""
 
     own, apart = item["own_app"], outcome_own_app.RECORD_TIME_TOLERANCE
-    if own["ran_at"] is None:
-        return "app_time_not_known"
-    at, by_reader = times(own["ran_at"]), own["ran_at_from"] == "reader"
-    if begin is not None and own["known_at"] is not None and times(own["known_at"]) <= begin:
-        return None if by_reader else "app_time_not_known"
+
+    def inside(at: Any) -> bool:
+        return begin is not None and at - begin > apart and (until is None or until - at > apart)
+
+    said_inside = any(inside(times(at)) for at in own["said_at"])
+    if own["ran_at_from"] != "reader":
+        return {"app_acted_after_stop" if said_inside else "app_time_not_known"}
+    found = {"app_says_another_time"} if said_inside else set()
+    at = _reader_time(own, times)
+    if at is None:
+        return found | {"app_time_not_known"}
     outside = (until is not None and at - until > apart) or (begin is not None and begin - at > apart)
-    if not outside and begin is not None and at - begin > apart and (until is None or until - at > apart):
-        return "app_acted_after_stop"
-    if not by_reader:
-        return "app_time_not_known"
-    return None if outside else "stop_time_not_known" if begin is None else "app_time_unclear"
+    if outside or (begin is not None and times(own["known_at"]) <= begin):
+        return found
+    if inside(at):
+        return found | {"app_acted_after_stop"}
+    return found | {"stop_time_not_known" if begin is None else "app_time_unclear"}
 
 
 def _run_into(item: dict[str, Any], stops: list[dict[str, Any]], over: set[str], whole_chain: bool, times: Any) -> set[str]:
@@ -317,7 +347,7 @@ def _run_into(item: dict[str, Any], stops: list[dict[str, Any]], over: set[str],
         begin = times(stop["from"]) if stop["from"] is not None else None
         end = times(stop["until"]) if stop["until"] is not None else None
         if _by_app(item):
-            found |= {_app_ran_into(item, begin, end, times)} - {None}
+            found |= _app_ran_into(item, begin, end, times)
             continue
         if item["sent_at"] is None:
             found.add("send_time_not_known")
@@ -373,7 +403,7 @@ def _judge_job(members: dict[str, Any], as_of: Any, times: Any) -> tuple[set[str
         item["timing"], ran_into = None, _run_into(item, members["stops"], holder, False, times)
         if _by_app(item) and end is not None:
             item["timing"] = _app_time(item, None, end, times)
-            reasons |= {_APP_TIMING.get(item["timing"])} - {None}
+            reasons |= {_APP_TIMING.get(item["timing"])} - {None} | _other_time(item, None, end, times)
         elif _sent(item) and end is not None:
             at = times(item["sent_at"]) if item["sent_at"] is not None else None
             item["timing"] = (
@@ -467,6 +497,7 @@ def _judge_tree(members: dict[str, Any], as_of: Any, times: Any, *, own_app: boo
                 why[digest].add("outside_scope" if item["scope"] == "not_inside" else "scope_not_known")
             if ends[digest] is not None:
                 item["timing"] = _when(item, times(tree.links[digest]["starts_at"]), ends[digest][0], times)
+                why[digest] |= _other_time(item, times(tree.links[digest]["starts_at"]), ends[digest][0], times)
                 if item["timing"] != "in_time":
                     why[digest].add(_APP_TIMING[item["timing"]] if _by_app(item) else {
                         "after_end": past(digest), "close_to_end": "sent_close_to_end",
@@ -702,6 +733,9 @@ def _check_own_app(item: dict[str, Any], read_at: Any, times: Any) -> None:
         set(own) == _OWN_APP_FIELDS and _whole(own["report_count"]) and type(own["said_done"]) is bool
         and _time_or_none(own["ran_at"], times) and _time_or_none(own["known_at"], times)
         and own["ran_at_from"] in (None, "reader", "app")
+        and isinstance(own["said_at"], list) and all(times(at) is not None for at in own["said_at"])
+        and own["said_at"] == sorted(set(own["said_at"]), key=lambda at: (times(at), at))
+        and (own["ran_at_from"] != "app" or own["ran_at"] == own["said_at"][-1:][0])
         and (own["ran_at"] is None) == (own["ran_at_from"] is None)
         and (own["known_at"] is not None) == (own["ran_at_from"] == "reader")
         and item["decision_digest"] is not None
@@ -918,6 +952,8 @@ class _Pack:
                   "names another child check than the pack holds")
             payload, where = decision["canonical_payload"], {"key_for": self.key_for, "times": self.times}
             try:
+                reports = outcome_own_app.reports_that_hold(
+                    behind["reports"], project_id=self.project_id, decision=decision, signed=self.signed, **where)
                 record = outcome_own_app.own_check(
                     envelope, "The check of one of its actions", project_id=self.project_id, permit_id=permit_id,
                     decision=decision, signed=self.signed, place=None, **where,
@@ -926,14 +962,16 @@ class _Pack:
                     end=outcome_own_app.revocation_that_holds(
                         behind["end_event"], project_id=self.project_id, permit_id=permit_id, key_for=self.key_for,
                     ) if behind["end_event"] is not None else None,
-                    reports=outcome_own_app.reports_that_hold(
-                        behind["reports"], project_id=self.project_id, decision=decision, signed=self.signed, **where),
+                    reports=reports,
                 )
             except _Refused as exc:
                 if exc.coverage == "unsupported":
                     raise Unsupported("a check of one of its actions that this version cannot judge") from exc
                 raise ValueError("names a child that does not hold. " + exc.reason.rstrip(".")) from exc
             self.says_the_same(record, named)
+            if named is own["check"] and record["answer"] == MATCHES and own["check"]["disagrees_with"] is None:
+                _need(not outcome_own_app.contradicts(record, reports),
+                      "leaves out that the app itself reported something else about an action")
             counted = record if named is own["check"] else counted
         if counted is not None:
             _need(_identical({name: value for name, value in own.items() if name != "check"},

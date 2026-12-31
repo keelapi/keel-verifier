@@ -11,7 +11,7 @@ import pytest
 from keel_verifier import cli
 from keel_verifier.decision_records import verify_decision_record_pack
 from keel_verifier.outcome_checks import ACCOUNT_BASIS, CUSTOMER_REPORTED, SOURCE_CLASS, WITHOUT_PROFILE_OPEN, known_profiles
-from keel_verifier.outcome_own_app import OWN_APP_RULE, _said_together, judge
+from keel_verifier.outcome_own_app import OWN_APP_RULE, _said_together, judge, what_the_app_says
 from keel_verifier.verifier import _canonical_json_bytes
 from standing_approval_vectors import decision_evidence, sign_payload
 from test_decision_record_pack import _mixed_window, _sign_record
@@ -74,18 +74,25 @@ class Case:
         }
         self.end = event
 
-    def check(self, clock="10:30:00", *, found=None, asks=True, blocker=None, judged=True, **changes):
+    def check(self, clock="10:30:00", *, found=None, asks=True, blocker=None, judged=True, word=True, until=None, **changes):
+        """One check. Before a reader is asked, what the app itself said is held against the approval."""
+
+        if asks and word and self.reports:
+            self.check(clock, asks=False, until=until)
         hour = clock[:-2]
-        limits = {"from": self.payload["issued_at"], "until": self.payload["expires_at"]}
+        limits = {"from": self.payload["issued_at"], "until": until or self.payload["expires_at"]}
         values = {**self.approved, **self.done, "record_time": self.at("10:05:00"), **(found or {})}
         facts = [
             {"fact": rule["fact"], "operator": rule["operator"],
              "approved": limits if rule["operator"] == "within" else self.approved[rule["fact"]] if rule["operator"] != "state"
              else sorted(name for name, state in rule["states"].items() if state["means"] == "done"),
-             "found": values.get(rule["fact"]) if asks else self.reports[-1]["record"]["facts"][rule["fact"]] if self.reports else None}
+             "found": values.get(rule["fact"]) if asks else None}
             for rule in self.profile["facts"]
         ] + [{"fact": rule["fact"], "operator": "not_compared", "approved": None, "found": None}
              for rule in self.profile["not_compared"]]
+        if not asks:
+            for name, stated in what_the_app_says(facts, [report["record"]["facts"] for report in self.reports]).items():
+                next(fact for fact in facts if fact["fact"] == name)["found"] = stated
         said = _said_together(self.reports)
         record = {
             "kind": "keel.outcome_check.v1", "key_id": self.payload["binding_key_id"], "project_id": self.payload["project_id"],
@@ -97,7 +104,7 @@ class Case:
             "source": {"class": SOURCE_CLASS, "reader_id": SERVER, "tool": "outcome.read"} if asks
             else {"class": CUSTOMER_REPORTED, "reader_id": None, "tool": None},
             "requested_at": self.at(hour + "00"), "received_at": self.at(hour + "02") if asks else None,
-            "recorded_at": self.at(hour + "03"), "blocker": blocker,
+            "recorded_at": self.at(hour + ("03" if asks else "01")), "blocker": blocker,
             "approved_environment": self.profile["environment"]["allowed"][0] if asks else None,
             "lookup": {"kind": self.profile["lookup"]["kind"], "by": self.profile["lookup"]["by"], "id": _commit("b")} if asks else None,
             "read": {"result": "read", "complete": True, "read_at": self.at(hour + "01"), "environment": self.environment,
@@ -107,7 +114,7 @@ class Case:
             "check_sequence": len(self.checks) + 1,
             "previous_check_digest": self.checks[-1]["digest"] if self.checks else None,
             "does_not_establish": list(self.profile["does_not_establish"]),
-            "approval": {"answer": "yes", **limits, "until_how": "expires", "approval_event_digest": None, "end_event_digest": None},
+            "approval": {"answer": "yes", **limits, "until_how": "ended_sooner" if until else "expires", "approval_event_digest": None, "end_event_digest": None},
             "report": {**said, "names_approved": True} if said else None,
             "request": {"fingerprint": FINGERPRINT, "compared": "keel_kept_request" if said else None}, "link": "free",
         }
@@ -185,6 +192,66 @@ def test_what_the_app_states_cannot_be_left_out(case):
     case.report(facts=case.wrong)
     record = case.check(asks=False, facts=[])
     assert record["reasons"] == ["only_your_app_says_so"]
+    assert not _verify(case.entry())[0].ok
+
+
+def test_an_earlier_report_that_differs_still_counts(case):
+    case.report(facts=case.wrong)
+    case.report("10:12:00", facts=case.approved)
+    record = case.check(asks=False)
+    assert record["answer"] == "does_not_match"
+    assert _verify(case.entry())[0].ok
+    # The same signed reports, and a check that only names the last one.
+    case.checks = []
+    clean = [{**fact, "found": fact["approved"] if fact["fact"] in case.approved else None} for fact in record["facts"]]
+    assert case.check(asks=False, facts=clean)["answer"] == "not_confirmed_yet"
+    assert not _verify(case.entry())[0].ok
+
+
+@pytest.mark.parametrize("first", ["wrong", "failed"])
+def test_a_readers_match_never_stands_without_what_the_app_said(case, first):
+    case.report(**({"facts": case.wrong} if first == "wrong" else {"result": "failed"}))
+    case.report("10:12:00")
+    assert case.check()["answer"] == "matches"
+    result, entry = _verify(case.entry())
+    assert result.ok and entry["outcome_check"]["sources_disagree"]
+    case.checks = []
+    case.check(word=False)
+    result, entry = _verify(case.entry())
+    assert not result.ok and "what the app itself reported" in entry["outcome_check"]["error"]
+
+
+def test_an_end_only_keel_knows_can_only_be_sooner(case):
+    case.report()
+    sooner, later = case.at("10:15:00"), case.at("11:30:00")
+    assert case.check(until=sooner)["answer"] == "matches"
+    result, entry = _verify(case.entry())
+    assert result.ok and any("sooner than the signed decision" in line for line in entry["outcome_check"]["only_keels_word"])
+    case.checks = []
+    assert case.check(until=sooner, found={"record_time": case.at("10:25:00")})["answer"] == "does_not_match"
+    assert _verify(case.entry())[0].ok
+    for until in (later, case.payload["expires_at"]):
+        case.checks = []
+        case.check(until=until)
+        assert not _verify(case.entry())[0].ok
+
+
+def test_an_end_only_keel_knows_never_hides_a_signed_one(case):
+    case.report()
+    case.revoke("10:10:00")
+    case.check(until=case.at("10:15:00"))
+    assert not _verify(case.entry())[0].ok
+
+
+def test_a_record_from_after_keel_was_told_of_it_never_matches(case):
+    case.report()
+    for clock, answer in (("10:34:00", "matches"), ("10:36:00", "cannot_be_checked"), ("23:00:00", "cannot_be_checked")):
+        case.checks = []
+        record = case.check(found={"record_time": case.at(clock)})
+        assert record["answer"] == answer, clock
+        assert _verify(case.entry())[0].ok
+    case.checks = []
+    case.check(judged=False, answer="matches", reasons=[], facts=[{**fact, "result": "same"} for fact in record["facts"]])
     assert not _verify(case.entry())[0].ok
 
 
@@ -313,6 +380,7 @@ def _leaves(value, path=()):
 def test_nothing_malformed_passes_or_raises(case):
     case.report()
     record = case.check()
+    before = case.checks[:-1]
     for path in _leaves({name: value for name, value in record.items() if name != "key_id"}):
         for value in (None, [], {}, "x", -1, True):
             changed = deepcopy(record)
@@ -322,7 +390,7 @@ def test_nothing_malformed_passes_or_raises(case):
             if type(target[path[-1]]) is type(value) and target[path[-1]] == value:
                 continue
             target[path[-1]] = value
-            case.checks = [_sign_record(changed)[0]]
+            case.checks = [*before, _sign_record(changed)[0]]
             assert not _verify(case.entry())[0].ok, (path, value)
 
 
