@@ -273,6 +273,8 @@ def _well_formed(record: dict[str, Any], profile: dict[str, Any] | None) -> bool
             and read["result"] == "not_attempted" and read["environment"] is None and read["account"] is None
             and lookup is None and record["received_at"] is None and record["approved_environment"] is None
             and blocker not in READER_BLOCKERS and (not record["facts"] or record["report"] is not None)
+            # What the app states cannot be left out, or a difference would be too.
+            and (bool(record["facts"]) or not (record["report"] and blocker is None and record["approval"]["answer"] == "yes"))
         )
     if profile is None or not _reader_fits(record, profile):
         return False

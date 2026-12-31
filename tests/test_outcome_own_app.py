@@ -181,6 +181,13 @@ def test_what_the_app_itself_says_differs(case):
     assert [item["answer"] for item in entry["outcome_check"]["history"]] == ["does_not_match"] * 2
 
 
+def test_what_the_app_states_cannot_be_left_out(case):
+    case.report(facts=case.wrong)
+    record = case.check(asks=False, facts=[])
+    assert record["reasons"] == ["only_your_app_says_so"]
+    assert not _verify(case.entry())[0].ok
+
+
 def test_no_report_is_an_answer(case):
     record = case.check(asks=False)
     assert (record["answer"], record["reasons"]) == ("not_confirmed_yet", ["no_report"])
