@@ -933,8 +933,9 @@ def _execution_case(name: str, note: str, expected: tuple[str, str], write, *, c
         del journal.entries[leave_out - 1]
     expected_out: dict = {"verdict": expected[0], "reason_code": expected[1]}
     if counts is not None:
-        expected_out["calls"] = {"allows": 2, "confirmed_run": [], "confirmed_not_run": [], "resolved_by_operator": [],
-                                 "without_receipt": [], "unknown_records": 0, **counts}
+        expected_out["calls"] = {"allows": 2, "confirmed_run": [], "confirmed_not_run": [],
+                                 "tool_reported_failure": [], "tool_refused_stage_unknown": [],
+                                 "resolved_by_operator": [], "without_receipt": [], "unknown_records": 0, **counts}
     return {"name": name, "note": note, "export": _site_export(bundle, journal), "expected": expected_out}
 
 
@@ -986,10 +987,55 @@ def execution() -> dict:
         "issuer_manifest": fx.manifest(),
         "cases": [
             case("every_call_answered", "a receipt for each call", confirmed, both, counts=run),
-            case("tool_refused_and_not_forwarded", "the tool refused one call, the receiver the other", confirmed,
+            # Before 0.3.0 the receiver wrote tool_refused for a tool that reported a failure (and may have
+            # acted first), for a call it never sent and for its own refusal of a money-moving tool. The receipt
+            # does not say which, so entry 1 is not shown as not run. Entry 2 was refused before forwarding.
+            case("tool_refused_and_not_forwarded", "an older receiver's tool_refused does not say whether the tool was "
+                 "sent the call; the receiver refused the other call itself", unconfirmed,
                  lambda journal, first, second: (journal.answer(first, "tool_refused"),
                                                  journal.answer(second, "stale_sequence", revision=0)),
-                 counts={"confirmed_not_run": [1, 2]}),
+                 counts={"tool_refused_stage_unknown": [1], "confirmed_not_run": [2]}),
+            case("tool_refused_never_shows_not_run", "nor does it without an output, or with revision 0", unconfirmed,
+                 lambda journal, first, second: (
+                     journal.answer(first, "tool_refused", without=("output_sha256",)),
+                     journal.answer(second, "tool_refused", revision=0, without=("output_sha256",))),
+                 counts={"tool_refused_stage_unknown": [1, 2]}),
+            case("tool_failed_after_forward", "the tool was sent call 1 and reported a failure: it may have acted first",
+                 unconfirmed, lambda journal, first, second: (journal.answer(first, "tool_failed"), journal.answer(second)),
+                 counts={"tool_reported_failure": [1], "confirmed_run": [2]}),
+            case("tool_not_called", "the receiver took call 1 up and never sent it to the tool", confirmed,
+                 lambda journal, first, second: (
+                     journal.answer(first, "tool_not_called", without=("output_sha256",)), journal.answer(second),
+                     journal.state(used=2, highest_sequence=2)),
+                 counts={"confirmed_not_run": [1], "confirmed_run": [2]}),
+            case("money_moving_refused_by_receiver", "the receiver refused call 2 before taking it up", confirmed,
+                 lambda journal, first, second: (
+                     journal.answer(first),
+                     journal.answer(second, "money_moving_offline", revision=0, without=("output_sha256",)),
+                     journal.state(used=1, highest_sequence=1)),
+                 counts={"confirmed_run": [1], "confirmed_not_run": [2]}),
+            case("tool_failure_is_not_undone_by_a_refusal", "a later refusal of call 1 does not show that the tool, "
+                 "which was sent it, did nothing", unconfirmed,
+                 lambda journal, first, second: (
+                     journal.answer(first, "tool_failed"), journal.answer(first, "stale_sequence", revision=0),
+                     journal.answer(second)),
+                 counts={"tool_reported_failure": [1], "confirmed_run": [2]}),
+            case("resolution_is_not_undone_by_a_refusal", "an operator resolved call 1, which the receiver had "
+                 "pending: a later refusal of it does not show that it did not run", unconfirmed,
+                 lambda journal, first, second: (
+                     journal.resolve(first), journal.answer(first, "deadline", revision=0), journal.answer(second)),
+                 counts={"resolved_by_operator": [1], "confirmed_run": [2]}),
+            case("refusal_then_duplicate", "the receiver refused call 1 and later says it has seen it before, so it "
+                 "took it up after all", unconfirmed,
+                 lambda journal, first, second: (
+                     journal.answer(first, "deadline", revision=0), journal.answer(first, "duplicate"),
+                     journal.answer(second)),
+                 counts={"without_receipt": [1], "confirmed_run": [2]}),
+            case("refusal_then_committed", "the receiver refused call 1 and forwarded it when it was sent again",
+                 confirmed, lambda journal, first, second: (
+                     journal.answer(first, "deadline", revision=0), journal.answer(first), journal.answer(second),
+                     journal.state(used=2, highest_sequence=2)),
+                 counts=run),
             case("receipts_from_older_receiver", "no sequence or decision_digest: matched on id and digest", confirmed,
                  lambda *of: both(*of, without=before), counts=run),
             case("honest_receiver_state", "the receiver's count is the journal's", confirmed,
@@ -1027,6 +1073,19 @@ def execution() -> dict:
                  unjournaled, lambda journal, first, second: (
                      both(journal, first, second), journal.answer(unlisted(journal, first, second), "tool_refused"),
                      refused_entry(journal))),
+            case("tool_failed_without_allow_entry", "the tool was sent a call, and the journal does not show it",
+                 unjournaled, lambda journal, first, second: (
+                     both(journal, first, second), journal.answer(unlisted(journal, first, second), "tool_failed"),
+                     refused_entry(journal))),
+            case("tool_not_called_without_allow_entry", "the receiver took a call up, and the journal does not show it",
+                 unjournaled, lambda journal, first, second: (
+                     both(journal, first, second), journal.answer(unlisted(journal, first, second), "tool_not_called"),
+                     refused_entry(journal))),
+            case("state_counts_a_call_it_never_sent", "a call taken up and never sent is still one of the receiver's "
+                 "two", confirmed,
+                 lambda journal, first, second: (journal.answer(first), journal.answer(second, "tool_not_called"),
+                                                 journal.state(used=2, highest_sequence=2)),
+                 counts={"confirmed_run": [1], "confirmed_not_run": [2]}),
             case("decision_digest_of_another_entry", "the receipt for call 1 names entry 2's digest", unjournaled,
                  lambda journal, first, second: journal.answer(first, decision_digest=inspection.digest(second))),
             case("sequence_of_another_entry", "the receipt for call 1 names entry 2", unjournaled,

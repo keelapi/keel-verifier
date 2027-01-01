@@ -9,7 +9,7 @@ from typing import Any
 
 import rfc8785
 
-from keel_verifier import standing_approval
+from keel_verifier import outcome_checks, outcome_rollups, outcome_windows, standing_approval
 from keel_verifier.verifier import (
     PERMIT_BINDING_SIGNING_PURPOSE,
     VerifyResult,
@@ -57,6 +57,8 @@ def _mode(entry):
         return "online"
     if entry.get("kind") == OBSERVATION_KIND:
         return "offline"
+    if entry.get("kind") == outcome_checks.ENTRY_KIND:
+        return "later_check"
     if entry.get("kind") != "decision":
         return None
     state = entry.get("current_state")
@@ -68,6 +70,7 @@ def _counts(results):
 
     online = {"records": 0, "verified": 0, "unsigned_legacy": 0, "unavailable": 0, "invalid": 0}
     offline = {"records": 0, "observations_signed": 0, "unsupported": 0, "invalid": 0}
+    later = {"records": 0, "intact": 0, "unsupported": 0, "invalid": 0, "answers": {}}
     unsupported = {"records": 0, "kinds": {}}
     for result in results:
         if result["mode"] == "online":
@@ -80,12 +83,19 @@ def _counts(results):
             coverage = result["coverage"]
             offline["observations_signed" if coverage == "signed" else coverage
                     if coverage in {"unsupported", "invalid"} else "invalid"] += 1
+        elif result["mode"] == "later_check":
+            later["records"] += 1
+            later[{"signed": "intact", "unsupported": "unsupported"}.get(result["coverage"], "invalid")] += 1
+            if result["coverage"] == "signed":
+                answer = result["outcome_check"]["answer_recorded"]
+                later["answers"][answer] = later["answers"].get(answer, 0) + 1
         if result["coverage"] == "unsupported":
             unsupported["records"] += 1
             kind = (f"{result['kind']} ({result['source_coverage']})" if result["kind"] == OBSERVATION_KIND
                     else result["kind"] if result["mode"] != "offline" else "decision (offline_observed)")
             unsupported["kinds"][kind] = unsupported["kinds"].get(kind, 0) + 1
-    return {"online": online, "offline": offline, "unsupported": unsupported}
+    return {"online": online, "offline": offline, "unsupported": unsupported,
+            **({"outcome_checks": later} if later["records"] else {})}
 
 
 def _revocation(entry):
@@ -626,6 +636,36 @@ def _verify_records(record, public_key, artifact, authority_keys):
             verified = _observation(entry, record, result, key_for, (start, end))
             integrity &= verified is not False
             signed_observations += verified is True
+            continue
+        if mode == "later_check":
+            of_a_window = entry.get("subject_type") == outcome_windows.SUBJECT_WINDOW
+            of_a_whole = entry.get("subject_type") in outcome_rollups.SUBJECTS
+            verify = (outcome_windows.verify_window_check if of_a_window
+                      else outcome_rollups.verify_rollup if of_a_whole else outcome_checks.verify_checks)
+            coverage, summary = verify(
+                entry, project_id=record["project_id"], key_for=key_for, verify_decision=verify_decision,
+                signed=_signed, times=_parse_iso_or_none, **({"authority_keys": authority_keys} if of_a_whole else {}),
+            )
+            intact = coverage == "signed"
+            integrity &= coverage != "invalid"
+            result.update(coverage=coverage, grants_authority=False, outcome_check=summary)
+            reason = ("A later outcome check. It is not the decision and grants no authority." if intact
+                      else summary["error"])
+            result["answers"] = {question: _answer(False, reason) for question in QUESTIONS}
+            if intact:
+                result["answers"]["tamper_evidence"] = _answer(
+                    True, "Keel signed every check, and each answer follows from the facts recorded in it.")
+                only_said = summary.get("source_class") == outcome_checks.CUSTOMER_REPORTED
+                relayed = ("a list read through " + summary["read_through"] if of_a_window
+                           else f"the provider's record through {summary.get('read_through')}")
+                # Never "verified": the record is intact, and what it says is reported beside it.
+                result["answers"]["outcome"] = _answer(
+                    False, f"Answer recorded: {summary['answer_label']}. " + (
+                        "Keel put this together from its own records and the checks named in it; "
+                        "the summary lists what is only Keel's word." if of_a_whole else
+                        "Keel sent nothing here, and holds only what the customer's own app told it, if anything. "
+                        "That is a statement, not a record of what happened." if only_said else
+                        f"Keel relayed {relayed}; this does not show that the provider said it."), summary)
             continue
         if mode is None or mode == "offline":
             if mode == "offline":

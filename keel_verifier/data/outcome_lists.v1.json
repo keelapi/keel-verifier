@@ -1,0 +1,62 @@
+{
+ "version": "keel.outcome_lists.v1",
+ "lists": [
+  {
+   "id": "keel.outcome_list.github_merges",
+   "version": 1,
+   "system": "github",
+   "connector_identity": "github",
+   "outcome_profile": {
+    "id": "keel.outcome.repository_pull_request_merge",
+    "version": 1,
+    "digest": "sha256:7a1961118e4d2f8cb4ae6a7793e8b2c9b4c0684db35810105c8b00337012e354"
+   },
+   "environment": {
+    "allowed": ["dedicated_demo"],
+    "provider_states_it": false
+   },
+   "lookup": {
+    "kind": "github.merged_pull_requests",
+    "by": "repository_commitment",
+    "source": "github_api"
+   },
+   "named_scope": {
+    "by": "repository_name",
+    "pattern": "[a-z0-9][a-z0-9-]{0,38}/(?!\\.{1,2}$)(?!.*\\.git$)[a-z0-9._-]{1,100}",
+    "ignore_case": true,
+    "example": "owner/repository",
+    "environment": {"sandbox": "dedicated_demo"},
+    "does_not_establish": [
+     "that the name an admin gave is the repository they meant, or the one the reader listed",
+     "that this is a test repository; Keel takes that from the project's sandbox setting"
+    ]
+   },
+   "scope_fact": "repository",
+   "listed_states": ["merged"],
+   "uses": "max_uses",
+   "reference": "pull_request_number",
+   "near": [["repository", "pull_request"], ["commit"]],
+   "refusal_facts": ["asset_summary", "mcp", "trusted_facts"],
+   "clock_tolerance_seconds": 300,
+   "done_within_seconds": 900,
+   "late_entry_seconds": 3600,
+   "look_back_days": 7,
+   "max_window_days": 31,
+   "does_not_establish": [
+    "that the reader relayed the provider's list truthfully",
+    "that the reader left nothing out",
+    "who or what caused an entry with no Permit, or that it was wrong",
+    "that a Permit was not also used at a time or place that no check has covered",
+    "that nothing was pushed to the repository without a pull request",
+    "anything about other repositories or other times"
+   ],
+   "words": {
+    "system": "GitHub",
+    "entry": "merge",
+    "entries": "merges",
+    "scope": "this repository",
+    "shown": "pull_request"
+   }
+  }
+ ]
+}

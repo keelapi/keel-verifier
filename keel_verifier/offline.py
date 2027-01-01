@@ -1289,17 +1289,43 @@ def witnessed_verdict(walk: Mapping[str, Any], witnessed: int) -> tuple[str, str
 # --- offline.execution.v1 -----------------------------------------------------
 
 
-# What the receiver answers when it did not forward the call, now or before. Its other refusals
-# (blocked, duplicate, conflict, invalid, superseded, state_missing) can follow a delivery that ran.
-NOT_FORWARDED = frozenset({"deadline", "destination_mismatch", "exhausted", "policy_refused", "revoked",
-                           "stale_sequence"})
+# A receipt says how far a call got, and what the tool answered if it was sent. What the tool answered is
+# the tool's word: a tool can act and then report an error, so its error never shows that nothing happened.
+#
+# What the receiver answers when it refused the call before taking it up, now or before: nothing was sent
+# and it does not count the call. Its other refusals (blocked, duplicate, conflict, invalid, superseded,
+# state_missing) can follow a delivery that ran.
+NOT_FORWARDED = frozenset({"deadline", "destination_mismatch", "exhausted", "money_moving_offline",
+                           "policy_refused", "revoked", "stale_sequence"})
+# The receiver took the call up and never sent tools/call. It counts the call, and the tool did not get it.
+NOT_CALLED = "tool_not_called"
+# tools/call was sent and the tool answered with a failure. It may have acted first.
+TOOL_FAILED = "tool_failed"
+# Receivers before keel-enforcer 0.3.0 wrote this for a tool's failure, for a call never sent and for their
+# own refusal of a money-moving tool alike. The receipt does not say which.
+LEGACY_TOOL_REFUSED = "tool_refused"
+# Dispositions of a call the receiver took up and counts, whatever became of it. One for a call the
+# journal does not allow is a contradiction.
+TAKEN_UP = frozenset({"committed", TOOL_FAILED, NOT_CALLED, LEGACY_TOOL_REFUSED})
 
 
 def check_execution(lease: Mapping[str, Any], walk: Mapping[str, Any]) -> dict[str, Any]:
     """Hold the receiver's records in a checked journal to its allow entries. Raises ``Finding`` for a contradiction.
 
     Only the unbroken start of the journal is read: past a gap, the entry a record answers may be a missing one.
-    Returns the allow entries by what the receiver said of them, as sequences.
+    Returns the allow entries by what the receiver said of them, as sequences:
+
+    - ``confirmed_run``: the tool was sent the call and reported success.
+    - ``confirmed_not_run``: the receiver did not send the call to the tool.
+    - ``tool_reported_failure``: the tool was sent the call and reported a failure. It may have acted first.
+    - ``tool_refused_stage_unknown``: an older receiver's ``tool_refused``, which does not say whether the
+      tool was sent the call.
+    - ``resolved_by_operator``: the outcome was unknown and a person stated one.
+    - ``without_receipt``: nothing that settles the call.
+
+    Only the first two settle a call. A later record never makes a call more settled than an earlier one
+    left it: once the receiver has shown that it took a call up, a refusal of that call does not show that
+    the call did not run.
     """
 
     invalid, unjournaled = "OFFLINE_EXECUTION_RECORD_INVALID", "OFFLINE_EXECUTION_CALL_NOT_JOURNALED"
@@ -1365,21 +1391,35 @@ def check_execution(lease: Mapping[str, Any], walk: Mapping[str, Any]) -> dict[s
                 _check(record["order"] > order or disposition == "state_missing", "OFFLINE_EXECUTION_ORDER",
                        f"entry {sequence} carries receiver receipt {record['order']} after receipt {order}")
                 order = record["order"]
-            if disposition in {"committed", "tool_refused"}:
+            if disposition in TAKEN_UP:
                 _check(entry is not None, unjournaled,
                        f"at entry {sequence} the receiver reports call {record['id']!r} as {disposition}, and no "
                        "earlier entry allows that call")
             if entry is None:
                 continue
-            if disposition in {"committed", "tool_refused"}:
-                refused.discard(entry["sequence"])
-            elif disposition in NOT_FORWARDED and said.get(entry["sequence"]) is None:
-                refused.add(entry["sequence"])
+            number, before = entry["sequence"], said.get(entry["sequence"])
+            if disposition in TAKEN_UP:
+                refused.discard(number)
             if disposition == "committed":
-                said[entry["sequence"]] = "run"
-            elif (disposition == "tool_refused" or disposition in NOT_FORWARDED) \
-                    and said.get(entry["sequence"]) != "run":
-                said[entry["sequence"]] = "not_run"
+                said[number] = "run"
+            elif disposition == TOOL_FAILED:
+                if before != "run":
+                    said[number] = "failed"
+            elif disposition == LEGACY_TOOL_REFUSED:
+                # Never "not_run": the receipt does not say that the tool was not sent the call.
+                if before in (None, "not_run"):
+                    said[number] = "stage_unknown"
+            elif disposition == NOT_CALLED or disposition in NOT_FORWARDED:
+                # Only for a call nothing was known of. After a tool failure, an operator's resolution or an
+                # older tool_refused, the receiver has shown that it took the call up.
+                if before is None:
+                    said[number] = "not_run"
+                    if disposition in NOT_FORWARDED:
+                        refused.add(number)
+            elif disposition == "duplicate" and before == "not_run" and number in refused:
+                # It refused the call, and now says it has a record of taking it up.
+                del said[number]
+                refused.discard(number)
         if decision["decision"] == "allow":
             allows[decision["request"]["id"]] = {"sequence": sequence, "decision_digest": digest(envelope),
                                                  "request_digest": decision["request_digest"]}
@@ -1388,6 +1428,8 @@ def check_execution(lease: Mapping[str, Any], walk: Mapping[str, Any]) -> dict[s
         "allows": len(sequences),
         "confirmed_run": [number for number in sequences if said.get(number) == "run"],
         "confirmed_not_run": [number for number in sequences if said.get(number) == "not_run"],
+        "tool_reported_failure": [number for number in sequences if said.get(number) == "failed"],
+        "tool_refused_stage_unknown": [number for number in sequences if said.get(number) == "stage_unknown"],
         "resolved_by_operator": [number for number in sequences if said.get(number) == "operator"],
         "without_receipt": [number for number in sequences if number not in said],
         "unknown_records": unknown,
@@ -1418,6 +1460,12 @@ def execution_verdict(walk: Mapping[str, Any], calls: Mapping[str, Any], *, comp
         return ("insufficient_evidence", "OFFLINE_EXECUTION_JOURNAL_INCOMPLETE",
                 f"the journal has a gap after entry {walk['contiguous']}; before it, {counts}")
     open_calls = []
+    if calls["tool_reported_failure"]:
+        open_calls.append(f"entries {calls['tool_reported_failure']} were sent to the tool, which reported a failure, "
+                          "which does not show that it did nothing")
+    if calls["tool_refused_stage_unknown"]:
+        open_calls.append(f"entries {calls['tool_refused_stage_unknown']} have a tool_refused receipt from an older "
+                          "receiver, which does not say whether the tool was sent the call")
     if calls["resolved_by_operator"]:
         open_calls.append(f"entries {calls['resolved_by_operator']} rest on an operator's word")
     if calls["without_receipt"]:
@@ -2004,7 +2052,8 @@ def verify_offline_export(document: Mapping[str, Any], *, issuer_keys: Iterable[
                      "no_receipt": "not_checked"}
     execution_state = {
         **{name: str(sum(len(row[name]) for row in execution))
-           for name in ("confirmed_run", "confirmed_not_run", "resolved_by_operator", "without_receipt")},
+           for name in ("confirmed_run", "confirmed_not_run", "tool_reported_failure", "tool_refused_stage_unknown",
+                        "resolved_by_operator", "without_receipt")},
         "unknown_records": str(sum(row["unknown_records"] for row in execution))}
     if labels["file"]:
         for state in (journal_state, execution_state):

@@ -908,17 +908,33 @@ instead. It prints four claims:
   under `receiver_records`; each is signed by the lease's `service_key`. A record that
   does not verify or names another lease is disproved
   (`OFFLINE_EXECUTION_RECORD_INVALID`). So is one that shows a call the journal does not
-  (`OFFLINE_EXECUTION_CALL_NOT_JOURNALED`): a `committed` or `tool_refused` receipt, or an
+  (`OFFLINE_EXECUTION_CALL_NOT_JOURNALED`): a `committed`, `tool_failed`, `tool_not_called` or
+  `tool_refused` receipt, or an
   operator's resolution, without an earlier allow entry of the same request id and digest,
   and of the `sequence` and `decision_digest` the receipt states; or a receiver state with
   more calls, or a later entry, than the journal shows. Receipts must come in the
   receiver's own order (`OFFLINE_EXECUTION_ORDER`).
-  Each allowed call is then `confirmed_run`, `confirmed_not_run`, `resolved_by_operator`
-  (a person's word) or `without_receipt`; the output lists the entries under `execution`.
-  It is supported when every call is confirmed, and `insufficient_evidence` otherwise
-  (`OFFLINE_EXECUTION_UNCONFIRMED`), which is also the result for journals from before
-  these records. A missing record never shows that nothing ran: the holder of the
-  enforcer key can leave it out.
+  Each allowed call is then one of these, and the output lists the entries under `execution`:
+
+  | List | The receiver's record | What it shows |
+  |---|---|---|
+  | `confirmed_run` | `committed` | the tool was sent the call and reported success |
+  | `confirmed_not_run` | `tool_not_called`, or a refusal before the call was taken up (`deadline`, `destination_mismatch`, `exhausted`, `money_moving_offline`, `policy_refused`, `revoked`, `stale_sequence`) | the receiver did not send the call to the tool |
+  | `tool_reported_failure` | `tool_failed` | the tool was sent the call and reported a failure; it may have acted first |
+  | `tool_refused_stage_unknown` | `tool_refused`, from a receiver before keel-enforcer 0.3.0 | that receiver wrote it for a tool's failure and for a call it never sent alike, so it does not say whether the tool was sent the call |
+  | `resolved_by_operator` | an operator's resolution | the outcome was unknown and a person stated one |
+  | `without_receipt` | none that settles the call | nothing |
+
+  A tool that reports an error may have acted before it failed, so a tool's error is never
+  counted as not run. A later record does not make a call more settled: after a tool's
+  failure, an operator's resolution or an older `tool_refused`, a refusal of the same call
+  changes nothing.
+  The claim is supported when every call is in one of the first two lists, and
+  `insufficient_evidence` otherwise (`OFFLINE_EXECUTION_UNCONFIRMED`), which is also the
+  result for journals from before these records. A missing record never shows that nothing
+  ran: the holder of the enforcer key can leave it out. `confirmed_run` is the tool's own
+  word that it succeeded. Nothing in an export shows what the call changed outside the tool,
+  such as whether a provider settled a payment.
 
 A journal shows what the site's enforcer key signed. It does not show that the
 site was honest, or that a call's effect happened. Keel's receipts show a journal that was
